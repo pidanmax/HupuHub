@@ -40,6 +40,7 @@ struct RootView: View {
         NavigationSplitView {
             List(MacSection.allCases, selection: $selection) { section in
                 Label(section.rawValue, systemImage: section.systemImage)
+                    .scaledFont(13)
                     .tag(section)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
@@ -65,6 +66,9 @@ struct RootView: View {
                               : AppearanceSetting(rawValue: appearanceRaw)?.colorScheme)
         .dynamicTypeSize(FontSizeSetting(rawValue: fontSizeRaw)?.dynamicTypeSize
                          ?? .medium)
+        // 真正生效的字号缩放：各页面 scaledFont 读取此系数
+        .environment(\.fontScale,
+                     FontSizeSetting(rawValue: fontSizeRaw)?.scale ?? 1)
     }
 }
 
@@ -77,10 +81,10 @@ struct PortingPlaceholderView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: section.systemImage)
-                .font(.system(size: 44))
+                .scaledFont(44)
                 .foregroundStyle(.secondary)
             Text("\(section.rawValue) · 移植中")
-                .font(.title2.weight(.semibold))
+                .scaledFont(17, weight: .semibold)
             Text(detail)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

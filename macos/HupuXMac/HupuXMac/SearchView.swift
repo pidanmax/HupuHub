@@ -201,7 +201,7 @@ struct SearchView: View {
                     if !store.history.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("搜索历史").font(.headline)
+                                Text("搜索历史").scaledFont(13, weight: .semibold)
                                 Spacer()
                                 Button("清空") { store.clearHistory() }
                                     .buttonStyle(.link)
@@ -211,7 +211,7 @@ struct SearchView: View {
                     }
                     if !store.hotSearches.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("热门搜索").font(.headline)
+                            Text("热门搜索").scaledFont(13, weight: .semibold)
                             chipGrid(store.hotSearches)
                         }
                     }
@@ -238,7 +238,7 @@ struct SearchView: View {
                                 PostRowView(post: hit.post)
                                 if !hit.excerpt.isEmpty {
                                     Text(HTMLText.parse(hit.excerpt).text)
-                                        .font(.callout)
+                                        .scaledFont(12)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
                                 }
@@ -265,7 +265,7 @@ struct SearchView: View {
                                 Spacer()
                                 if !zone.count.isEmpty {
                                     Text(zone.count)
-                                        .font(.caption)
+                                        .scaledFont(11)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -285,15 +285,15 @@ struct SearchView: View {
                             .frame(width: 40, height: 40)
                             .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(user.nickname).font(.body.weight(.medium))
+                                Text(user.nickname).scaledFont(13, weight: .medium)
                                 Text("ID \(user.uid)")
-                                    .font(.caption)
+                                    .scaledFont(11)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             if !user.levelDesc.isEmpty {
                                 Text(user.levelDesc)
-                                    .font(.caption)
+                                    .scaledFont(11)
                                     .foregroundStyle(.secondary)
                             }
                         }

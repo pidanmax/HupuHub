@@ -85,14 +85,23 @@ struct ScoreView: View {
             HStack(spacing: 8) {
                 ForEach(MatchTag.entries, id: \.businessId) { tag in
                     let selected = tag.businessId == store.tag.businessId
-                    Button(tag.label) { store.tag = tag }
-                        .buttonStyle(.plain)
-                        .font(.body.weight(selected ? .bold : .regular))
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(selected ? Color.red : Color.secondary.opacity(0.1),
-                                    in: Capsule())
+                    Button {
+                        store.tag = tag
+                    } label: {
+                        Text(tag.label)
+                            .scaledFont(13, weight: selected ? .bold : .medium)
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(selected ? Color.red : Color.secondary.opacity(0.1),
+                                        in: Capsule())
+                            .overlay(
+                                Capsule().stroke(
+                                    selected ? Color.clear : Color.secondary.opacity(0.15),
+                                    lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -116,24 +125,37 @@ struct ScoreView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    ForEach(visibleDays(schedule), id: \.date) { day in
-                        Section {
-                            ForEach(day.matches, id: \.matchId) { match in
-                                NavigationLink {
-                                    MatchDetailView(match: match)
-                                } label: {
-                                    MatchRowView(match: match)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(visibleDays(schedule), id: \.date) { day in
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(spacing: 8) {
+                                    Text(day.label)
+                                        .scaledFont(15, weight: .bold)
+                                        .foregroundStyle(day.isToday ? Color.red : Color.primary)
+                                    if day.isToday {
+                                        StatusBadge(text: "今天", color: .red)
+                                    }
+                                    Text("\(day.matches.count) 场")
+                                        .scaledFont(11)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                ForEach(day.matches, id: \.matchId) { match in
+                                    NavigationLink {
+                                        MatchDetailView(match: match)
+                                    } label: {
+                                        MatchRowView(match: match)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
-                        } header: {
-                            Text(day.label)
-                                .font(.headline)
-                                .foregroundStyle(day.isToday ? Color.red : Color.primary)
                         }
                     }
+                    .padding(16)
+                    .frame(maxWidth: 980, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-                .listStyle(.inset)
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -145,66 +167,73 @@ private struct MatchRowView: View {
     let match: MatchItem
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
-                    HStack(spacing: 8) {
-                        AsyncImage(url: URL(string: side.logo)) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFit()
-                            } else {
-                                Color.secondary.opacity(0.12)
-                            }
-                        }
-                        .frame(width: 24, height: 24)
-                        Text(side.name)
-                            .font(.body.weight(isWinner(side) ? .bold : .regular))
-                            .lineLimit(1)
-                        if !side.seriesScore.isEmpty {
-                            Text(side.seriesScore)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 12)
-                        Text(side.score)
-                            .font(.body.weight(.bold).monospacedDigit())
-                    }
-                }
-            }
-            .frame(maxWidth: 340)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(match.statusDesc.isEmpty ? match.status : match.statusDesc)
-                        .font(.caption.weight(match.isLive ? .bold : .regular))
-                        .foregroundStyle(match.isLive ? Color.red : Color.secondary)
-                    if !match.competition.isEmpty {
-                        Text(match.competition)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if match.startTimeMillis > 0 {
-                        Text(Self.timeText(match.startTimeMillis))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if !match.topScoreName.isEmpty {
-                    Text("\(match.topScoreName) \(match.topScoreNum) 分"
-                         + (match.topScoreComment.isEmpty ? "" : " · \(match.topScoreComment)"))
-                        .font(.callout)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                StatusBadge(text: match.statusDesc.isEmpty ? match.status : match.statusDesc,
+                            color: match.isLive ? .red
+                                : (match.isFinished ? .secondary : .blue))
+                if !match.competition.isEmpty {
+                    Text(match.competition)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                if !match.scoreCountText.isEmpty {
-                    Text(match.scoreCountText)
-                        .font(.caption)
+                Spacer()
+                if match.startTimeMillis > 0 {
+                    Text(Self.timeText(match.startTimeMillis))
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
+                Image(systemName: "chevron.right")
+                    .scaledFont(11, weight: .semibold)
+                    .foregroundStyle(.tertiary)
             }
-            Spacer()
+
+            ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
+                HStack(spacing: 10) {
+                    RemoteLogoView(urlString: side.logo, size: 28)
+                    Text(side.name)
+                        .scaledFont(14, weight: isWinner(side) ? .bold : .medium)
+                        .lineLimit(1)
+                    if !side.seriesScore.isEmpty {
+                        Text(side.seriesScore)
+                            .scaledFont(11)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 16)
+                    Text(side.score.isEmpty ? "-" : side.score)
+                        .scaledFont(19, weight: .bold, monospacedDigit: true)
+                        .foregroundStyle(isWinner(side) ? Color.primary : Color.secondary)
+                }
+            }
+
+            if !match.topScoreName.isEmpty || !match.scoreCountText.isEmpty {
+                Divider()
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .scaledFont(11)
+                        .foregroundStyle(Color.orange)
+                    if !match.topScoreName.isEmpty {
+                        Text("\(match.topScoreName) \(match.topScoreNum) 分"
+                             + (match.topScoreComment.isEmpty ? "" : " · \(match.topScoreComment)"))
+                            .scaledFont(12)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if !match.scoreCountText.isEmpty {
+                        Text(match.scoreCountText)
+                            .scaledFont(11)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
         }
-        .padding(.vertical, 6)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(cornerRadius: 14)
+        .contentShape(Rectangle())
     }
 
     private func isWinner(_ side: MatchSide) -> Bool {
