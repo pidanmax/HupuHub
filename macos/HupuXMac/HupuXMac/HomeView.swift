@@ -2,7 +2,8 @@
 //  HomeView.swift
 //  HupuXMac
 //
-//  首页：推荐流 + 热榜，数据走 Shared 层（与 iOS 版同一接口）。
+//  首页：官方频道资讯（热榜/推荐/NBA/国际足球/…/步行街），
+//  频道顺序与默认落点对齐 iOS 版（默认 NBA）。
 //
 
 import Shared
@@ -16,7 +17,7 @@ final class HomeStore: ObservableObject {
         var id: String { rawValue }
     }
 
-    @Published var tab: Tab = .recommend
+    var tab: Tab = .recommend
     @Published var posts: [Post] = []
     @Published var hotItems: [HotItem] = []
     @Published var loading = false
@@ -51,69 +52,173 @@ final class HomeStore: ObservableObject {
 
 struct HomeView: View {
     @StateObject private var store = HomeStore()
+    @StateObject private var channelStore = HomeChannelStore()
+    @State private var showChannelManage = false
 
     var body: some View {
         NavigationStack {
-        VStack(spacing: 0) {
-            Picker("", selection: $store.tab) {
-                ForEach(HomeStore.Tab.allCases) { tab in
-                    Text(tab.rawValue).tag(tab)
+            VStack(spacing: 0) {
+                HomeChannelBar(selection: $channelStore.channel) { channel in
+                    Task { await channelChanged(channel) }
+                }
+                Divider()
+                content
+            }
+            .navigationTitle("首页")
+            .toolbar {
+                ToolbarItem {
+                    Button {
+                        showChannelManage = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .help("频道管理")
+                }
+                ToolbarItem {
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("刷新 (⌘R)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 280)
-            .padding(.vertical, 10)
+            .sheet(isPresented: $showChannelManage) {
+                HomeChannelManageView()
+            }
+            .task { await channelChanged(channelStore.channel) }
+            .navigationDestination(for: String.self) { tid in
+                PostDetailView(tid: tid)
+            }
+        }
+    }
 
-            if store.loading && store.posts.isEmpty && store.hotItems.isEmpty {
-                Spacer()
-                ProgressView()
-                Spacer()
-            } else if let error = store.errorMessage,
-                      store.posts.isEmpty && store.hotItems.isEmpty {
-                Spacer()
-                VStack(spacing: 12) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("重试") { Task { await store.load() } }
-                }
-                Spacer()
-            } else {
-                List {
-                    switch store.tab {
-                    case .recommend:
-                        ForEach(store.posts, id: \.tid) { post in
-                            NavigationLink(value: post.tid) {
-                                PostRowView(post: post)
-                            }
-                        }
-                    case .hot:
-                        ForEach(store.hotItems, id: \.tagId) { item in
-                            HotRowView(item: item)
+    @ViewBuilder
+    private var content: some View {
+        switch channelStore.channel {
+        case .hot, .recommend:
+            recommendHotContent
+        case .gambia:
+            walkingContent
+        case .ai:
+            VStack(spacing: 10) {
+                Image(systemName: "cpu").font(.largeTitle).foregroundStyle(.secondary)
+                Text("AI工坊频道暂未移植").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        default:
+            newsContent
+        }
+    }
+
+    @ViewBuilder
+    private var recommendHotContent: some View {
+        if store.loading && store.posts.isEmpty && store.hotItems.isEmpty {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = store.errorMessage,
+                  store.posts.isEmpty && store.hotItems.isEmpty {
+            errorView(error) { Task { await store.load() } }
+        } else {
+            List {
+                if channelStore.channel == .recommend {
+                    ForEach(store.posts, id: \.tid) { post in
+                        NavigationLink(value: post.tid) {
+                            PostRowView(post: post)
                         }
                     }
+                } else {
+                    ForEach(store.hotItems, id: \.tagId) { item in
+                        HotRowView(item: item)
+                    }
                 }
-                .listStyle(.inset)
             }
+            .listStyle(.inset)
         }
-        .navigationTitle("首页")
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await store.load() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+    }
+
+    @ViewBuilder
+    private var newsContent: some View {
+        if channelStore.loading && channelStore.newsItems.isEmpty {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = channelStore.errorMessage,
+                  channelStore.newsItems.isEmpty {
+            errorView(error) { Task { await channelStore.load(reset: true) } }
+        } else if channelStore.newsItems.isEmpty {
+            Text("暂无资讯").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(channelStore.newsItems) { item in
+                    NavigationLink(value: item.tid) {
+                        HomeNewsRowView(item: item)
+                    }
                 }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("刷新 (⌘R)")
+                if channelStore.hasMore {
+                    Button(channelStore.loadingMore ? "加载中…" : "加载更多") {
+                        Task { await channelStore.loadMore() }
+                    }
+                    .disabled(channelStore.loadingMore)
+                    .frame(maxWidth: .infinity)
+                }
             }
+            .listStyle(.inset)
         }
-        .task { await store.load() }
-        .onChange(of: store.tab) { _, _ in
-            Task { await store.load() }
+    }
+
+    @ViewBuilder
+    private var walkingContent: some View {
+        if channelStore.loading && channelStore.walkingPosts.isEmpty {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = channelStore.errorMessage,
+                  channelStore.walkingPosts.isEmpty {
+            errorView(error) { Task { await channelStore.load(reset: true) } }
+        } else {
+            List {
+                ForEach(channelStore.walkingPosts, id: \.tid) { post in
+                    NavigationLink(value: post.tid) {
+                        PostRowView(post: post)
+                    }
+                }
+                if channelStore.hasMore {
+                    Button(channelStore.loadingMore ? "加载中…" : "加载更多") {
+                        Task { await channelStore.loadMore() }
+                    }
+                    .disabled(channelStore.loadingMore)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .listStyle(.inset)
         }
-        .navigationDestination(for: String.self) { tid in
-            PostDetailView(tid: tid)
+    }
+
+    private func errorView(_ error: String, retry: @escaping () -> Void) -> some View {
+        VStack(spacing: 12) {
+            Text(error).foregroundStyle(.secondary)
+            Button("重试", action: retry)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func channelChanged(_ channel: HomeChannel) async {
+        switch channel {
+        case .recommend:
+            store.tab = .recommend
+            if store.posts.isEmpty { await store.load() }
+        case .hot:
+            store.tab = .hot
+            if store.hotItems.isEmpty { await store.load() }
+        default:
+            await channelStore.select(channel)
+        }
+    }
+
+    private func refresh() async {
+        switch channelStore.channel {
+        case .hot, .recommend:
+            await store.load()
+        default:
+            await channelStore.load(reset: true)
         }
     }
 }

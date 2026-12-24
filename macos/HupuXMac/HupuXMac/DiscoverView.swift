@@ -73,6 +73,14 @@ struct DiscoverView: View {
             .searchable(text: $query, prompt: "搜索专区")
             .toolbar {
                 ToolbarItem {
+                    NavigationLink {
+                        LeagueStandingsView()
+                    } label: {
+                        Label("联赛榜单", systemImage: "list.number")
+                    }
+                    .help("积分榜 / 战绩榜 / 球员榜")
+                }
+                ToolbarItem {
                     Picker("分类", selection: $selectedCategoryId) {
                         Text("全部").tag(Int32?.none)
                         ForEach(store.categories, id: \.categoryId) { category in
