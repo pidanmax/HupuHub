@@ -71,6 +71,15 @@ struct ScoreView: View {
         }
     }
 
+    /// 只显示近 3 天及之后的赛程，今天在最上面附近，不用整季滚动定位。
+    private func visibleDays(_ schedule: MatchSchedule) -> [MatchDay] {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let cutoff = fmt.string(from: Date().addingTimeInterval(-3 * 86400))
+        let filtered = schedule.days.filter { $0.date >= cutoff }
+        return filtered.isEmpty ? schedule.days : filtered
+    }
+
     private var tagBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -107,38 +116,27 @@ struct ScoreView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollViewReader { proxy in
-                    List {
-                        ForEach(schedule.days, id: \.date) { day in
-                            Section {
-                                ForEach(day.matches, id: \.matchId) { match in
-                                    NavigationLink {
-                                        MatchDetailView(match: match)
-                                    } label: {
-                                        MatchRowView(match: match)
-                                    }
-                                    .id(match.matchId)
+                List {
+                    ForEach(visibleDays(schedule), id: \.date) { day in
+                        Section {
+                            ForEach(day.matches, id: \.matchId) { match in
+                                NavigationLink {
+                                    MatchDetailView(match: match)
+                                } label: {
+                                    MatchRowView(match: match)
                                 }
-                            } header: {
-                                Text(day.label)
-                                    .font(.headline)
-                                    .foregroundStyle(day.isToday ? Color.red : Color.primary)
                             }
-                            .id("day-\(day.date)")
-                        }
-                    }
-                    .listStyle(.inset)
-                    .onAppear {
-                        // 赛程横跨整季：进来先定位到今天（没有今天就定位锚点比赛）
-                        if let today = schedule.days.first(where: { $0.isToday }) {
-                            proxy.scrollTo("day-\(today.date)", anchor: .top)
-                        } else if !schedule.anchorMatchId.isEmpty,
-                                  schedule.anchorMatchId != "0" {
-                            proxy.scrollTo(schedule.anchorMatchId, anchor: .center)
+                        } header: {
+                            Text(day.label)
+                                .font(.headline)
+                                .foregroundStyle(day.isToday ? Color.red : Color.primary)
                         }
                     }
                 }
+                .listStyle(.inset)
             }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

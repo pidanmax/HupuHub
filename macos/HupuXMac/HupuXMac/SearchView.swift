@@ -233,7 +233,7 @@ struct SearchView: View {
                 switch store.scope {
                 case .posts:
                     ForEach(store.postHits, id: \.post.tid) { hit in
-                        NavigationLink(value: hit.post.tid) {
+                        NavigationLink { PostDetailView(tid: hit.post.tid) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 PostRowView(post: hit.post)
                                 if !hit.excerpt.isEmpty {
@@ -247,10 +247,10 @@ struct SearchView: View {
                     }
                 case .zones:
                     ForEach(store.zones, id: \.topicId) { zone in
-                        NavigationLink(value: ZoneRoute(
+                        NavigationLink { ZoneDetailView(route: ZoneRoute(
                             topicId: zone.topicId,
                             name: zone.topicName,
-                            logo: zone.topicLogo)) {
+                            logo: zone.topicLogo)) } label: {
                             HStack(spacing: 10) {
                                 AsyncImage(url: URL(string: zone.topicLogo)) { phase in
                                     if let image = phase.image {

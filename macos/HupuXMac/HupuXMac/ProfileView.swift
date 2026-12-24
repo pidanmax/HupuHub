@@ -286,7 +286,7 @@ struct UserThreadListView: View {
     var body: some View {
         List {
             ForEach(items, id: \.tid) { item in
-                NavigationLink(value: String(item.tid)) {
+                NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
                                   replies: item.replies, lights: item.lights)
                 }
@@ -337,7 +337,7 @@ struct UserReplyListView: View {
     var body: some View {
         List {
             ForEach(items, id: \.pid) { item in
-                NavigationLink(value: String(item.tid)) {
+                NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         if !item.threadTitle.isEmpty {
                             Text(item.threadTitle)
@@ -412,7 +412,7 @@ struct UserRecommendListView: View {
     var body: some View {
         List {
             ForEach(items, id: \.tid) { item in
-                NavigationLink(value: String(item.tid)) {
+                NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
                                   replies: item.replies, lights: item.lights)
                 }
@@ -456,7 +456,7 @@ struct UserFavoriteListView: View {
     var body: some View {
         List {
             ForEach(items, id: \.tid) { item in
-                NavigationLink(value: String(item.tid)) {
+                NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
                                   replies: item.replies, lights: item.lights)
                 }
@@ -532,7 +532,7 @@ struct MessageView: View {
                 List {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         if item.tid > 0 {
-                            NavigationLink(value: String(item.tid)) {
+                            NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                                 messageRow(item)
                             }
                         } else {
@@ -652,7 +652,7 @@ struct PostHistoryView: View {
             } else {
                 List {
                     ForEach(session.history.entries) { entry in
-                        NavigationLink(value: entry.id) {
+                        NavigationLink { PostDetailView(tid: entry.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.title)
                                     .font(.body.weight(.medium))
