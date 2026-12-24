@@ -63,8 +63,21 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HomeChannelBar(selection: $channelStore.channel) { channel in
-                    Task { await channelChanged(channel) }
+                HStack(spacing: 2) {
+                    HomeChannelBar(selection: $channelStore.channel) { channel in
+                        Task { await channelChanged(channel) }
+                    }
+                    Button { showChannelManage = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .buttonStyle(.plain).help("频道管理")
+                    Button { Task { await refresh() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help("刷新 (⌘R)")
+                    .padding(.trailing, 12)
                 }
                 Divider()
                 if let tag = scheduleTag {
@@ -72,25 +85,6 @@ struct HomeView: View {
                         .id(tag.businessId)
                 }
                 content
-            }
-            .toolbar {
-                ToolbarItem {
-                    Button {
-                        showChannelManage = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                    }
-                    .help("频道管理")
-                }
-                ToolbarItem {
-                    Button {
-                        Task { await refresh() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .keyboardShortcut("r", modifiers: .command)
-                    .help("刷新 (⌘R)")
-                }
             }
             .sheet(isPresented: $showChannelManage) {
                 HomeChannelManageView()

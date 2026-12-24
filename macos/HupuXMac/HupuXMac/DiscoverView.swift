@@ -58,6 +58,37 @@ struct DiscoverView: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("搜索专区", text: $query)
+                            .textFieldStyle(.plain)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color.secondary.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: 260)
+                    Spacer()
+                    NavigationLink { LeagueStandingsView() } label: {
+                        Label("联赛榜单", systemImage: "list.number")
+                    }
+                    .help("积分榜 / 战绩榜 / 球员榜")
+                    Picker("分类", selection: $selectedCategoryId) {
+                        Text("全部").tag(Int32?.none)
+                        ForEach(store.categories, id: \.categoryId) { category in
+                            Text(category.name).tag(Int32?.some(category.categoryId))
+                        }
+                    }
+                    .pickerStyle(.menu).frame(width: 130)
+                    Button { Task { await store.load() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain).help("刷新")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider()
             Group {
                 if store.loading && store.categories.isEmpty {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,25 +112,6 @@ struct DiscoverView: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "搜索专区")
-            .toolbar {
-                ToolbarItem {
-                    NavigationLink {
-                        LeagueStandingsView()
-                    } label: {
-                        Label("联赛榜单", systemImage: "list.number")
-                    }
-                    .help("积分榜 / 战绩榜 / 球员榜")
-                }
-                ToolbarItem {
-                    Picker("分类", selection: $selectedCategoryId) {
-                        Text("全部").tag(Int32?.none)
-                        ForEach(store.categories, id: \.categoryId) { category in
-                            Text(category.name).tag(Int32?.some(category.categoryId))
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
             }
             .navigationDestination(for: ZoneRoute.self) { route in
                 ZoneDetailView(route: route)

@@ -107,6 +107,12 @@ struct LeagueStandingsView: View {
 
                 Spacer()
                 if store.loading { ProgressView().controlSize(.small) }
+                Button { Task { await store.load(refresh: true) } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("r", modifiers: .command)
+                .help("刷新 (⌘R)")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -115,17 +121,6 @@ struct LeagueStandingsView: View {
             switch tab {
             case .table: tableContent
             case .players: playersContent
-            }
-        }
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await store.load(refresh: true) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("刷新 (⌘R)")
             }
         }
         .task { if store.standings == nil { await store.load() } }
