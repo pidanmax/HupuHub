@@ -53,9 +53,6 @@ struct RootView: View {
     @AppStorage("display_mode") private var displayModeRaw = DisplayModeSetting.auto.rawValue
     /// 自动模式下按窗口尺寸检测到的竖屏状态
     @State private var autoPortrait = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var sidebarNS
-    @Namespace private var floatingNS
 
     var body: some View {
         GeometryReader { geo in
@@ -98,10 +95,11 @@ struct RootView: View {
                     .background(Color.secondary.opacity(0.06))
                 Divider()
             }
-            // 板块切换不做淡入淡出：新旧页面交叉淡化会重影叠字，
-            // 直接干净切换，动画只保留在侧边栏选中指示上。
+            // 板块切换瞬间干净替换：无过渡、无动画，
+            // 标题栏不显示标题，左上角位置纹丝不动。
             detailView
                 .id(selection ?? .home)
+                .toolbar(removing: .title)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
@@ -158,11 +156,7 @@ struct RootView: View {
     private func sidebarRow(_ section: MacSection) -> some View {
         let selected = selection == section
         return Button {
-            // 只动画侧边栏指示，详情页切换动画由 detail 容器统一驱动，
-            // 避免 withAnimation 把整页重建也卷进动画导致卡顿
-            withAnimation(reduceMotion ? nil : Motion.select) {
-                selection = section
-            }
+            selection = section
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: section.systemImage)
@@ -185,8 +179,6 @@ struct RootView: View {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(Color.hupuRed)
                         .frame(width: 4, height: 18)
-                        .matchedGeometryEffect(id: "sidebarIndicator",
-                                               in: sidebarNS)
                 }
             }
             .padding(.horizontal, 10)
@@ -195,13 +187,11 @@ struct RootView: View {
                 if selected {
                     RoundedRectangle(cornerRadius: 10)
                         .fill(Color.primary.opacity(0.06))
-                        .matchedGeometryEffect(id: "sidebarSelection",
-                                               in: sidebarNS)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(PressableButtonStyle())
+        .buttonStyle(.plain)
         .help(section.rawValue)
     }
 
@@ -280,7 +270,7 @@ struct RootView: View {
             frame.origin.y = min(max(frame.origin.y, visible.minY),
                                  visible.maxY - frame.size.height)
         }
-        window.setFrame(frame, display: true, animate: true)
+        window.setFrame(frame, display: true, animate: false)
     }
 
     private func applyLayout(portrait: Bool) {
@@ -288,9 +278,7 @@ struct RootView: View {
                 || (portrait && columnVisibility != .detailOnly)
                 || (!portrait && columnVisibility != .all) else { return }
         isPortrait = portrait
-        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
-            columnVisibility = portrait ? .detailOnly : .all
-        }
+        columnVisibility = portrait ? .detailOnly : .all
     }
 
     /// 竖屏悬浮菜单栏：底部液态玻璃胶囊条，六大板块一键切换。
@@ -298,9 +286,7 @@ struct RootView: View {
         HStack(spacing: 2) {
             ForEach(MacSection.allCases) { section in
                 Button {
-                    withAnimation(reduceMotion ? nil : Motion.select) {
-                        selection = section
-                    }
+                    selection = section
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: section.systemImage)
@@ -320,20 +306,17 @@ struct RootView: View {
                         if selection == section {
                             Capsule()
                                 .fill(Color.hupuRed.opacity(0.14))
-                                .matchedGeometryEffect(
-                                    id: "floatingSelection", in: floatingNS)
                         }
                     }
                     .contentShape(Capsule())
                 }
-                .buttonStyle(PressableButtonStyle())
+                .buttonStyle(.plain)
                 .help(section.rawValue)
             }
         }
         .padding(5)
         .modifier(LiquidGlassCapsule())
         .padding(.bottom, 14)
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
 }
 
@@ -356,7 +339,6 @@ struct PortingPlaceholderView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(section.rawValue)
     }
 }
 
@@ -367,7 +349,7 @@ struct LiquidGlassCapsule: ViewModifier {
         if #available(macOS 26.0, *) {
             content
                 .glassEffect(.regular, in: Capsule())
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
         } else {
             content
                 .background(.ultraThinMaterial, in: Capsule())
@@ -381,7 +363,7 @@ struct LiquidGlassCapsule: ViewModifier {
                             endPoint: .bottomTrailing),
                         lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.20), radius: 14, y: 5)
+                .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
         }
     }
 }

@@ -359,7 +359,6 @@ struct UserThreadListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无发帖").foregroundStyle(.secondary) }
         }
-        .navigationTitle(embedded ? "" : "我的发帖")
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -438,7 +437,6 @@ struct UserReplyListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无回帖").foregroundStyle(.secondary) }
         }
-        .navigationTitle(embedded ? "" : "我的回帖")
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -492,7 +490,6 @@ struct UserRecommendListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无推荐").foregroundStyle(.secondary) }
         }
-        .navigationTitle("我的推荐")
         .task { if items.isEmpty { await loadMore(first: true) } }
     }
 
@@ -539,7 +536,6 @@ struct UserFavoriteListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无收藏").foregroundStyle(.secondary) }
         }
-        .navigationTitle("我的收藏")
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -618,7 +614,6 @@ struct MessageView: View {
                 }
             }
         }
-        .navigationTitle("消息中心")
         .task { if items.isEmpty { await reload() } }
         .onChange(of: selected) { _, _ in
             Task { await reload() }
@@ -751,7 +746,6 @@ struct PostHistoryView: View {
                 }
             }
         }
-        .navigationTitle("浏览历史")
         .toolbar {
             if !session.history.entries.isEmpty {
                 ToolbarItem {

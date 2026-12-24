@@ -209,7 +209,6 @@ struct PostDetailView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(store.detail?.title ?? "帖子详情")
         .toolbar {
             ToolbarItem {
                 Button {
