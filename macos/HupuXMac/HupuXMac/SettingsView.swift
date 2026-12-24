@@ -400,7 +400,7 @@ struct SettingsView: View {
             ForEach(options, id: \.self) { option in
                 let selected = selection.wrappedValue == option
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(Motion.select) {
                         selection.wrappedValue = option
                     }
                 } label: {
@@ -416,7 +416,7 @@ struct SettingsView: View {
                                     in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
             }
         }
         .padding(3)
