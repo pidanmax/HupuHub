@@ -155,14 +155,12 @@ struct RootView: View {
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: section.systemImage)
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(section.tintColor,
-                                in: RoundedRectangle(cornerRadius: 7))
+                    .scaledFont(15, weight: selected ? .semibold : .regular)
+                    .foregroundStyle(selected ? Color.hupuRed : .secondary)
+                    .frame(width: 24, height: 24)
                 Text(section.rawValue)
                     .scaledFont(14, weight: selected ? .bold : .medium)
-                    .foregroundStyle(selected ? Color.hupuRed : .primary)
+                    .foregroundStyle(selected ? Color.primary : .secondary)
                 Spacer()
                 if section == .profile, session.unreadCount > 0 {
                     Text("\(session.unreadCount)")
@@ -180,7 +178,7 @@ struct RootView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(selected ? Color.hupuRed.opacity(0.12)
+            .background(selected ? Color.primary.opacity(0.06)
                                  : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
