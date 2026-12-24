@@ -74,7 +74,6 @@ struct LeagueStandingsView: View {
     @StateObject private var store: LeagueStandingsStore
     @State private var groupIndex = 0
     @State private var tab: Tab = .table
-    @Environment(\.topBarLeadingInset) private var leadingInset
 
     enum Tab: String, CaseIterable, Identifiable {
         case table = "榜单"
@@ -116,8 +115,7 @@ struct LeagueStandingsView: View {
                 .keyboardShortcut("r", modifiers: .command)
                 .help("刷新 (⌘R)")
             }
-            .padding(.leading, 12 + leadingInset)
-            .padding(.trailing, 12)
+            .padding(.horizontal, 12)
             .topBarRow()
             Divider()
 

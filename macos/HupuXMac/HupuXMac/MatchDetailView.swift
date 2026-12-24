@@ -97,15 +97,8 @@ struct MatchDetailView: View {
         }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
-                VStack(spacing: 0) {
-                    HStack {
-                        Button("关闭") { selectedPlayer = nil }
-                            .keyboardShortcut(.cancelAction)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14).topBarRow()
-                    Divider()
-                    PlayerDetailView(route: route, showsBackButton: false)
+                PlayerDetailView(route: route, showsBackButton: false) {
+                    selectedPlayer = nil
                 }
             }
             .frame(minWidth: 760, minHeight: 560)

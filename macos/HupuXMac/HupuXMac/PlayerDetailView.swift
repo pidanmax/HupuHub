@@ -131,16 +131,25 @@ final class PlayerDetailStore: ObservableObject {
 struct PlayerDetailView: View {
     @StateObject private var store: PlayerDetailStore
     var showsBackButton = true
+    /// 弹窗呈现时传关闭回调，关闭钮并入本页顶栏，避免双层顶栏。
+    var onClose: (() -> Void)?
 
-    init(route: PlayerRoute, showsBackButton: Bool = true) {
+    init(route: PlayerRoute, showsBackButton: Bool = true,
+         onClose: (() -> Void)? = nil) {
         _store = StateObject(wrappedValue: PlayerDetailStore(route: route))
         self.showsBackButton = showsBackButton
+        self.onClose = onClose
     }
 
     var body: some View {
         VStack(spacing: 0) {
         DetailTopBar(title: store.profile?.name ?? store.route.name,
-                     showsBackButton: showsBackButton)
+                     showsBackButton: showsBackButton) {
+            if let onClose {
+                Button("关闭", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
         Group {
             if store.loading && store.head == nil {
                 LoadingErrorView()
