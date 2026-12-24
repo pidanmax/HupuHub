@@ -175,7 +175,6 @@ struct PostDetailView: View {
     @StateObject private var store: PostDetailStore
     @State private var bodyHeight: CGFloat = 120
     @State private var viewerItem: ImageViewerItem?
-    @Environment(\.topBarLeadingInset) private var leadingInset
 
     init(tid: String) {
         _store = StateObject(wrappedValue: PostDetailStore(tid: tid))
@@ -206,8 +205,7 @@ struct PostDetailView: View {
                 } label: { Image(systemName: "safari") }
                 .buttonStyle(.plain).help("在浏览器打开原帖")
             }
-            .padding(.leading, 12 + leadingInset)
-            .padding(.trailing, 12)
+            .padding(.horizontal, 12)
             .topBarRow()
             Divider()
         Group {
