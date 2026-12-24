@@ -329,6 +329,7 @@ private struct ThreadRowView: View {
 
 struct UserThreadListView: View {
     let uid: String
+    var embedded = false
     @State private var items: [UserThread] = []
     @State private var maxTime: Int64 = 0
     @State private var hasMore = true
@@ -359,7 +360,7 @@ struct UserThreadListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无发帖").foregroundStyle(.secondary) }
         }
-        .navigationTitle("我的发帖")
+        .navigationTitle(embedded ? "" : "我的发帖")
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -383,6 +384,7 @@ struct UserThreadListView: View {
 
 struct UserReplyListView: View {
     let uid: String
+    var embedded = false
     @State private var items: [UserReply] = []
     @State private var maxTime: Int64 = 0
     @State private var hasMore = true
@@ -437,7 +439,7 @@ struct UserReplyListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无回帖").foregroundStyle(.secondary) }
         }
-        .navigationTitle("我的回帖")
+        .navigationTitle(embedded ? "" : "我的回帖")
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
