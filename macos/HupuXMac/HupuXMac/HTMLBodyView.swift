@@ -4,7 +4,7 @@
 //
 //  帖子正文 HTML 渲染：WKWebView（NSViewRepresentable 版，对应 iOS 的
 //  UIViewRepresentable 实现），随内容自适应高度；点链接用默认浏览器打开，
-//  点图片在浏览器打开原图。
+//  点图片回调 onImageTap 在 App 内大图查看（未设置时浏览器打开原图）。
 //
 
 import SwiftUI
@@ -13,12 +13,14 @@ import WebKit
 struct HTMLBodyView: NSViewRepresentable {
     let html: String
     @Binding var height: CGFloat
+    var onImageTap: ((URL) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "bodySize")
+        config.userContentController.add(context.coordinator, name: "imageTap")
         config.userContentController.addUserScript(
             WKUserScript(source: Self.sizeScript,
                          injectionTime: .atDocumentEnd,
@@ -66,7 +68,8 @@ struct HTMLBodyView: NSViewRepresentable {
       document.querySelectorAll('img').forEach(function(img) {
         img.addEventListener('load', report);
         img.addEventListener('click', function() {
-          window.open(img.getAttribute('data-gif') || img.src, '_blank');
+          window.webkit.messageHandlers.imageTap.postMessage(
+            img.getAttribute('data-gif') || img.src);
         });
       });
       report();
@@ -82,6 +85,16 @@ struct HTMLBodyView: NSViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
+            if message.name == "imageTap",
+               let src = message.body as? String,
+               let url = URL(string: src) {
+                if let onImageTap = parent.onImageTap {
+                    onImageTap(url)
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
+                return
+            }
             guard message.name == "bodySize",
                   let value = message.body as? NSNumber else { return }
             let newHeight = CGFloat(value.doubleValue)

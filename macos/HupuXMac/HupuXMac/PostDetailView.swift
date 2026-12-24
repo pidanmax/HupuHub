@@ -41,6 +41,9 @@ final class PostDetailStore: ObservableObject {
         do {
             let post = try await Deps.shared.hupuScraper.fetchPost(tid: tid)
             detail = post
+            Session.shared.recordHistory(
+                tid: tid, title: post.title,
+                topic: post.topicName, author: post.author)
             isRecommended = post.isRecommended
             var seen = Set<String>()
             comments = post.initialReplies.filter { seen.insert($0.pid).inserted }
@@ -170,6 +173,7 @@ final class PostDetailStore: ObservableObject {
 struct PostDetailView: View {
     @StateObject private var store: PostDetailStore
     @State private var bodyHeight: CGFloat = 120
+    @State private var viewerItem: ImageViewerItem?
 
     init(tid: String) {
         _store = StateObject(wrappedValue: PostDetailStore(tid: tid))
@@ -189,8 +193,10 @@ struct PostDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         header(detail)
-                        HTMLBodyView(html: detail.content, height: $bodyHeight)
-                            .frame(height: bodyHeight)
+                        HTMLBodyView(html: detail.content, height: $bodyHeight) { url in
+                            viewerItem = ImageViewerItem(url: url)
+                        }
+                        .frame(height: bodyHeight)
                         Divider()
                         commentsSection(detail)
                         Divider()
@@ -231,6 +237,9 @@ struct PostDetailView: View {
                 }
                 .help("在浏览器打开原帖")
             }
+        }
+        .sheet(item: $viewerItem) { item in
+            ImageViewerView(url: item.url)
         }
         .task { await store.load() }
     }
@@ -322,7 +331,8 @@ struct PostDetailView: View {
                         Task { await store.toggleSubReplies(for: comment) }
                     },
                     onLike: { Task { await store.toggleLike(comment) } },
-                    onReply: { store.replyTarget = comment }
+                    onReply: { store.replyTarget = comment },
+                    onImageTap: { viewerItem = ImageViewerItem(url: $0) }
                 )
                 Divider()
             }
@@ -353,6 +363,7 @@ private struct CommentRowView: View {
     var onToggleSubReplies: (() -> Void)? = nil
     var onLike: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
+    var onImageTap: ((URL) -> Void)? = nil
     var isSubReply = false
 
     var body: some View {
@@ -431,7 +442,14 @@ private struct CommentRowView: View {
                         }
                         .frame(maxWidth: 420, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .onTapGesture { NSWorkspace.shared.open(url) }
+                        .onTapGesture {
+                            if let onImageTap {
+                                onImageTap(url)
+                            } else {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .help("点击查看大图")
                     }
                 }
 
@@ -461,7 +479,9 @@ private struct CommentRowView: View {
                                 .padding(.vertical, 6)
                         }
                         ForEach(subReplies, id: \.pid) { sub in
-                            CommentRowView(comment: sub, isSubReply: true)
+                            CommentRowView(comment: sub,
+                                           onImageTap: onImageTap,
+                                           isSubReply: true)
                             Divider()
                         }
                     }

@@ -112,6 +112,11 @@ struct ProfileView: View {
                     .buttonStyle(.borderedProminent)
                 Button("粘贴 Cookie") { showCookieLogin = true }
             }
+            NavigationLink {
+                PostHistoryView()
+            } label: {
+                Label("浏览历史", systemImage: "clock.arrow.circlepath")
+            }
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -212,6 +217,18 @@ struct ProfileView: View {
                         UserFavoriteListView()
                     } label: {
                         Label("我的收藏", systemImage: "star")
+                    }
+                    NavigationLink {
+                        PostHistoryView()
+                    } label: {
+                        HStack {
+                            Label("浏览历史", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            if !session.history.entries.isEmpty {
+                                Text("\(session.history.entries.count)")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -608,5 +625,78 @@ struct MessageView: View {
         items += page.items
         hasMore = page.hasNextPage
         pageStr = page.nextPageStr
+    }
+}
+
+
+// MARK: - 浏览历史
+
+struct PostHistoryView: View {
+    @ObservedObject private var session = Session.shared
+    @State private var showClearConfirm = false
+
+    var body: some View {
+        Group {
+            if session.history.entries.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text("暂无浏览历史").foregroundStyle(.secondary)
+                    Text("看过的帖子会保存在本机，最多保留最近 \(PostHistory.limit) 条。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(session.history.entries) { entry in
+                        NavigationLink(value: entry.id) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.title)
+                                    .font(.body.weight(.medium))
+                                    .lineLimit(2)
+                                HStack(spacing: 8) {
+                                    if !entry.topic.isEmpty { Text(entry.topic) }
+                                    if !entry.author.isEmpty { Text(entry.author) }
+                                    Text(entry.viewedAt.formatted(
+                                        .relative(presentation: .named)))
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .contextMenu {
+                            Button("删除这条记录", role: .destructive) {
+                                session.removeHistory(entry)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets {
+                            session.removeHistory(session.history.entries[index])
+                        }
+                    }
+                }
+                .listStyle(.inset)
+            }
+        }
+        .navigationTitle("浏览历史")
+        .toolbar {
+            if !session.history.entries.isEmpty {
+                ToolbarItem {
+                    Button("清空", role: .destructive) {
+                        showClearConfirm = true
+                    }
+                }
+            }
+        }
+        .confirmationDialog("清空全部浏览历史？",
+                            isPresented: $showClearConfirm,
+                            titleVisibility: .visible) {
+            Button("清空", role: .destructive) { session.clearHistory() }
+            Button("取消", role: .cancel) {}
+        }
     }
 }

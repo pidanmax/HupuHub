@@ -2,7 +2,7 @@
 //  Session.swift
 //  HupuXMac
 //
-//  全局登录态（对应 iOS Session，Mac 版暂不带阅读历史）。
+//  全局登录态 + 浏览历史（对应 iOS Session / PostHistory）。
 //  Cookie 存在 Shared 层的 IosCookieStorage（NSUserDefaults），
 //  登录后打分、评论、我的页等自动可用。
 //
@@ -18,15 +18,43 @@ final class Session: ObservableObject {
 
     @Published var isLoggedIn: Bool
     @Published private(set) var unreadCount = 0
+    @Published private(set) var history: PostHistory
 
     private init() {
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
+        history = Self.currentHistory()
+    }
+
+    private static func currentHistory() -> PostHistory {
+        let storage = Deps.shared.cookieStorage
+        let uid = storage.extractUid()
+        // 登录凭据不完整时不把账号数据混入游客记录（与 iOS 一致）。
+        return PostHistory(
+            accountID: uid,
+            defaults: storage.isLoggedIn && uid == nil ? nil : .standard)
+    }
+
+    /// 打开帖子时记录浏览历史（去重、置顶、持久化）。
+    func recordHistory(tid: String, title: String, topic: String, author: String) {
+        history.record(tid: tid, title: title, topic: topic, author: author)
+        objectWillChange.send()
+    }
+
+    func removeHistory(_ entry: PostHistory.Entry) {
+        history.remove(entry)
+        objectWillChange.send()
+    }
+
+    func clearHistory() {
+        history.clear()
+        objectWillChange.send()
     }
 
     var uid: String? { Deps.shared.cookieStorage.extractUid() }
 
     func setCookie(_ cookie: String) {
         Deps.shared.cookieStorage.cookie = cookie
+        history = Self.currentHistory()
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
         unreadCount = 0
         Task { await refreshUnreadCount() }
@@ -91,5 +119,65 @@ struct LoginWebView: NSViewRepresentable {
                     }
                 }
         }
+    }
+}
+
+/// 只保存本机看过的帖子摘要。每个账号和游客分别使用自己的记录。
+/// 对应 iOS PostHistory，Mac 版不带阅读位置恢复。
+@MainActor
+final class PostHistory: ObservableObject {
+    struct Entry: Codable, Identifiable, Equatable {
+        let id: String          // tid
+        let title: String
+        let topic: String
+        let author: String
+        let viewedAt: Date
+    }
+
+    static let limit = 300
+    @Published private(set) var entries: [Entry]
+    private let key: String
+    private let defaults: UserDefaults?
+
+    init(accountID: String?, defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        key = "postHistory.v1." + (accountID.map { "user." + $0 } ?? "guest")
+        if let data = defaults?.data(forKey: key),
+           let saved = try? JSONDecoder().decode([Entry].self, from: data) {
+            entries = saved
+        } else {
+            entries = []
+        }
+    }
+
+    func record(tid: String, title: String, topic: String, author: String,
+                now: Date = .now) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (Int64(tid) ?? 0) > 0, !title.isEmpty else { return }
+        entries.removeAll { $0.id == tid }
+        entries.insert(
+            Entry(id: tid, title: title, topic: topic,
+                  author: author, viewedAt: now),
+            at: 0)
+        if entries.count > Self.limit {
+            entries.removeLast(entries.count - Self.limit)
+        }
+        persist()
+    }
+
+    func remove(_ entry: Entry) {
+        entries.removeAll { $0.id == entry.id }
+        persist()
+    }
+
+    func clear() {
+        entries.removeAll()
+        defaults?.removeObject(forKey: key)
+    }
+
+    private func persist() {
+        guard let defaults,
+              let data = try? JSONEncoder().encode(entries) else { return }
+        defaults.set(data, forKey: key)
     }
 }
