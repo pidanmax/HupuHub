@@ -18,7 +18,7 @@ class IosCookieStorage : CookieStorage {
         set(value) { defaults.setObject(value, forKey = KEY_COOKIE) }
 
     override var replySignature: String
-        get() = defaults.stringForKey(KEY_SIGNATURE) ?: DEFAULT_SIGNATURE
+        get() = defaults.stringForKey(KEY_SIGNATURE)?.takeIf { it != LEGACY_DEFAULT_SIGNATURE } ?: ""
         set(value) { defaults.setObject(value, forKey = KEY_SIGNATURE) }
 
     /**
@@ -55,6 +55,6 @@ class IosCookieStorage : CookieStorage {
         private const val KEY_COOKIE = "cookie"
         private const val KEY_SIGNATURE = "signature"
         private const val KEY_MOBILE_CLIENT_ID = "mobile_client_id"
-        private const val DEFAULT_SIGNATURE = "------\n发自我的超级无敌hupuX客户端"
+        private const val LEGACY_DEFAULT_SIGNATURE = "------\n发自我的超级无敌hupuX客户端"
     }
 }

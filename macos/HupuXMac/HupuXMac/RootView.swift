@@ -206,7 +206,7 @@ struct RootView: View {
                     .lineLimit(1)
             }
             Spacer()
-            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.19")")
+            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")")
                 .scaledFont(10)
                 .foregroundStyle(.secondary)
         }

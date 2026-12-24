@@ -77,7 +77,7 @@ struct SettingsView: View {
     @State private var windowReset = false
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.19"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
 
     var body: some View {
@@ -336,7 +336,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button("GitHub 仓库") {
-                    if let url = URL(string: "https://github.com/Mavskero/hupuX") {
+                    if let url = URL(string: "https://github.com/pidanmax/hupuX") {
                         NSWorkspace.shared.open(url)
                     }
                 }
