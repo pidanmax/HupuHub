@@ -320,39 +320,75 @@ private struct HotRowView: View {
 }
 
 
-/// 首页频道顶部赛程条：今天（无则最近一天）比赛横向滚动，点进比赛详情。
-/// 放在 List 外的 VStack 里：List 行内空视图会让 .task 不触发、行高为 0。
+/// 首页频道顶部赛程条：今天起未来几天比赛横向滑动，标题点进完整赛程。
 struct HomeScheduleStrip: View {
     let tag: MatchTag
-    @State private var matches: [MatchItem] = []
-    @State private var dayLabel = ""
+    @State private var days: [MatchDay] = []
+    @State private var scrollTarget: String?
+
+    private var flatMatches: [(day: MatchDay, match: MatchItem)] {
+        days.flatMap { day in day.matches.map { (day, $0) } }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !matches.isEmpty {
+            if !days.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "sportscourt")
-                        .foregroundStyle(Color.red)
-                    Text(dayLabel.isEmpty ? "赛程" : "赛程 · \(dayLabel)")
-                        .scaledFont(12, weight: .semibold)
-                        .foregroundStyle(.secondary)
+                    NavigationLink {
+                        ScheduleListView(tag: tag)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sportscourt")
+                                .foregroundStyle(Color.hupuRed)
+                            Text("赛程")
+                                .scaledFont(13, weight: .bold)
+                            Image(systemName: "chevron.right")
+                                .scaledFont(10, weight: .bold)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("查看完整赛程")
                     Spacer()
+                    Button { scroll(by: -3) } label: {
+                        Image(systemName: "chevron.left.circle.fill")
+                            .scaledFont(16)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("向左滑动")
+                    Button { scroll(by: 3) } label: {
+                        Image(systemName: "chevron.right.circle.fill")
+                            .scaledFont(16)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("向右滑动")
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(matches, id: \.matchId) { match in
-                            NavigationLink {
-                                MatchDetailView(match: match)
-                            } label: {
-                                matchCard(match)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        HStack(spacing: 10) {
+                            ForEach(flatMatches, id: \.match.matchId) { entry in
+                                NavigationLink {
+                                    MatchDetailView(match: entry.match)
+                                } label: {
+                                    matchCard(entry.match, dayLabel: entry.day.label)
+                                }
+                                .buttonStyle(.plain)
+                                .id(entry.match.matchId)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    }
+                    .onChange(of: scrollTarget) { _, target in
+                        if let target {
+                            withAnimation { proxy.scrollTo(target, anchor: .leading) }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
                 }
                 Divider()
             }
@@ -360,17 +396,23 @@ struct HomeScheduleStrip: View {
         .task(id: tag.businessId) { await load() }
     }
 
-    private func matchCard(_ match: MatchItem) -> some View {
+    private func scroll(by offset: Int) {
+        let ids = flatMatches.map(\.match.matchId)
+        guard !ids.isEmpty else { return }
+        let current = scrollTarget.flatMap { ids.firstIndex(of: $0) } ?? 0
+        let next = min(max(current + offset, 0), ids.count - 1)
+        scrollTarget = ids[next]
+    }
+
+    private func matchCard(_ match: MatchItem, dayLabel: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 StatusBadge(text: match.statusDesc.isEmpty ? match.competition : match.statusDesc,
-                            color: match.isLive ? .red : .secondary)
-                if !match.competition.isEmpty {
-                    Text(match.competition)
-                        .scaledFont(11)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                            color: match.isLive ? .hupuRed : .secondary)
+                Text(dayLabel)
+                    .scaledFont(11)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
             ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
@@ -392,20 +434,113 @@ struct HomeScheduleStrip: View {
     }
 
     private func load() async {
-        matches = []
-        dayLabel = ""
+        days = []
         guard let schedule = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag)
         else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
-        let today = fmt.string(from: Date())
-        let tomorrow = fmt.string(from: Date().addingTimeInterval(86400))
-        // 今天优先，没有就明天，再没有就最近的未来一天，最后兜底最近一天
-        let day = schedule.days.first { $0.date == today }
-            ?? schedule.days.first { $0.date == tomorrow }
-            ?? schedule.days.first { $0.date > today }
-            ?? schedule.days.last
-        matches = day?.matches ?? []
-        dayLabel = day?.label ?? ""
+        let yesterday = fmt.string(from: Date().addingTimeInterval(-86400))
+        // 昨天起未来 7 天，连续卡片带日期标签
+        let upcoming = schedule.days.filter { $0.date >= yesterday }
+        days = Array((upcoming.isEmpty ? schedule.days.suffix(3) : upcoming.prefix(7)))
+    }
+}
+
+/// 完整赛程页：某分区近几天全部比赛（首页赛程标题点入）。
+struct ScheduleListView: View {
+    let tag: MatchTag
+    @State private var days: [MatchDay] = []
+    @State private var loading = true
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Group {
+            if loading && days.isEmpty {
+                LoadingErrorView()
+            } else if let errorMessage, days.isEmpty {
+                LoadingErrorView(error: errorMessage) { Task { await load() } }
+            } else if days.isEmpty {
+                LoadingErrorView(error: "这个分区暂时没有赛程")
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(days, id: \.date) { day in
+                            VStack(alignment: .leading, spacing: 10) {
+                                SectionHeaderView(
+                                    title: day.label,
+                                    subtitle: "\(day.matches.count) 场")
+                                ForEach(day.matches, id: \.matchId) { match in
+                                    NavigationLink {
+                                        MatchDetailView(match: match)
+                                    } label: {
+                                        ScheduleMatchRow(match: match)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: 860, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .navigationTitle("\(tag.label)赛程")
+        .task(id: tag.businessId) { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        errorMessage = nil
+        defer { loading = false }
+        do {
+            let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
+            let fmt = DateFormatter()
+            fmt.dateFormat = "yyyy-MM-dd"
+            let cutoff = fmt.string(from: Date().addingTimeInterval(-3 * 86400))
+            let filtered = schedule.days.filter { $0.date >= cutoff }
+            days = Array((filtered.isEmpty ? schedule.days : filtered).prefix(14))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct ScheduleMatchRow: View {
+    let match: MatchItem
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
+                    HStack(spacing: 8) {
+                        RemoteLogoView(urlString: side.logo, size: 22)
+                        Text(side.name).scaledFont(13, weight: .medium).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(side.score.isEmpty ? "-" : side.score)
+                            .scaledFont(15, weight: .bold, monospacedDigit: true)
+                    }
+                }
+            }
+            Divider().frame(height: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                StatusBadge(text: match.statusDesc.isEmpty ? "未开始" : match.statusDesc,
+                            color: match.isLive ? .hupuRed : .secondary)
+                if !match.competition.isEmpty {
+                    Text(match.competition)
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: 110, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .scaledFont(11, weight: .semibold)
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .cardStyle()
+        .contentShape(Rectangle())
     }
 }

@@ -106,3 +106,63 @@ struct RemoteLogoView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
+
+// MARK: - 官方风格组件
+
+extension Color {
+    /// 虎扑红
+    static let hupuRed = Color(red: 0.918, green: 0.055, blue: 0.125)
+}
+
+/// 区块标题：左侧红竖条 + 粗体标题（官方 App 风格）。
+struct SectionHeaderView: View {
+    let title: String
+    var subtitle: String = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.hupuRed)
+                .frame(width: 4, height: 16)
+            Text(title).scaledFont(15, weight: .bold)
+            if !subtitle.isEmpty {
+                Text(subtitle)
+                    .scaledFont(11)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+    }
+}
+
+/// 详情页统一兜底：加载中 / 出错重试，绝不纯空白。
+struct LoadingErrorView: View {
+    var error: String? = nil
+    var retry: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let error {
+                Image(systemName: "exclamationmark.triangle")
+                    .scaledFont(26)
+                    .foregroundStyle(.secondary)
+                Text(error)
+                    .scaledFont(13)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if let retry {
+                    Button("重试", action: retry)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.hupuRed)
+                }
+            } else {
+                ProgressView()
+                Text("加载中…")
+                    .scaledFont(12)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

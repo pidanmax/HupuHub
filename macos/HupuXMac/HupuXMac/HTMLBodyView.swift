@@ -48,13 +48,18 @@ struct HTMLBodyView: NSViewRepresentable {
         <!DOCTYPE html><html><head>
         <meta charset="utf-8">
         <style>
-        body{background:transparent;color:#1A1C2E;font-size:\(Int(15 * fontScale))px;line-height:1.65;
+        body{background:transparent;color:#1A1C2E;font-size:\(Int(14 * fontScale))px;line-height:1.6;
              font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
              margin:0;padding:0;word-break:break-word}
         @media(prefers-color-scheme:dark){body{color:#EBEBF0}}
-        p{margin:6px 0}a{color:#EA0E20}
-        img{max-width:100%;height:auto;display:block;margin:8px 0;border-radius:6px;cursor:zoom-in}
-        video{width:100%;height:auto;border-radius:6px;margin:8px 0;display:block}
+        p{margin:5px 0}a{color:#EA0E20;text-decoration:none}
+        img{max-width:min(100%,560px);height:auto;display:block;margin:8px auto;
+            border-radius:8px;cursor:zoom-in}
+        img.emoji{height:22px;width:auto;display:inline-block;vertical-align:-4px;
+                  margin:0 2px;border-radius:0;cursor:default}
+        video{max-width:min(100%,560px);width:100%;height:auto;border-radius:8px;
+              margin:8px auto;display:block}
+        table{max-width:100%}
         </style></head><body>\(html)</body></html>
         """
     }
@@ -68,7 +73,16 @@ struct HTMLBodyView: NSViewRepresentable {
       }
       new ResizeObserver(report).observe(document.body);
       document.querySelectorAll('img').forEach(function(img) {
-        img.addEventListener('load', report);
+        function classify() {
+          // 虎扑表情是小图：原图宽高都不大时内联小尺寸，不占整行
+          if (img.naturalWidth > 0 && img.naturalWidth <= 160 &&
+              img.naturalHeight <= 160) {
+            img.classList.add('emoji');
+          }
+          report();
+        }
+        if (img.complete) { classify(); }
+        img.addEventListener('load', classify);
         img.addEventListener('click', function() {
           window.webkit.messageHandlers.imageTap.postMessage(
             img.getAttribute('data-gif') || img.src);
