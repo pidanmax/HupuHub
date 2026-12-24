@@ -36,6 +36,9 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         self.window = window
 
         window.minSize = Self.minSize
+        // 标题栏不显示标题，左上角只留红绿灯，与侧边栏头部对齐不跳
+        window.titleVisibility = .hidden
+        window.title = ""
         window.isRestorable = true
         window.identifier = NSUserInterfaceItemIdentifier(Self.autosaveName)
         // AppKit 原生 frame 持久化：之后每次 resize/move 系统都会自动保存。

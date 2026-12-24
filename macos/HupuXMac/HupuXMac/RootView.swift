@@ -101,7 +101,6 @@ struct RootView: View {
             // 板块切换瞬间干净替换：无过渡、无动画，
             // 标题栏不显示标题，左上角位置纹丝不动。
             detailView
-                .toolbar(removing: .title)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
