@@ -71,13 +71,14 @@ struct ScoreView: View {
         }
     }
 
-    /// 只显示近 3 天及之后的赛程，今天在最上面附近，不用整季滚动定位。
+    /// 显示近 14 天及之后的赛程；电竞休赛期无未来赛程时显示最近 14 天，
+    /// 而不是从几个月前整季排起（看起来像赛程不全/过期）。
     private func visibleDays(_ schedule: MatchSchedule) -> [MatchDay] {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
-        let cutoff = fmt.string(from: Date().addingTimeInterval(-3 * 86400))
+        let cutoff = fmt.string(from: Date().addingTimeInterval(-14 * 86400))
         let filtered = schedule.days.filter { $0.date >= cutoff }
-        return filtered.isEmpty ? schedule.days : filtered
+        return filtered.isEmpty ? Array(schedule.days.suffix(14)) : filtered
     }
 
     private var tagBar: some View {

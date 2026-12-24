@@ -135,8 +135,10 @@ class HupuMatchScraper(
                     val name = match.competition
                     when (tag) {
                         MatchTag.CBA -> name.startsWith("CBA", ignoreCase = true)
-                        MatchTag.LPL, MatchTag.LCK -> name.startsWith(tag.label, ignoreCase = true)
-                        MatchTag.KOG, MatchTag.LOL, MatchTag.VAL -> !name.startsWith("讨论室") && !name.startsWith("休赛期")
+                        // 电竞分区只滤非比赛条目，保留全明星/杯赛/世界赛等全部官方赛程
+                        MatchTag.LOL, MatchTag.LPL, MatchTag.LCK, MatchTag.KOG,
+                        MatchTag.VAL, MatchTag.PUBG, MatchTag.CS2 ->
+                            !name.startsWith("讨论室") && !name.startsWith("休赛期")
                         else -> true
                     }
                 }
@@ -185,8 +187,10 @@ class HupuMatchScraper(
             topScoreNum = scoreItem?.str("scoreNum") ?: "",
             topScoreComment = scoreItem?.str("hotComment") ?: "",
             topScoreLogo = scoreItem?.str("logo") ?: "",
-            scoreBizType = scoreItem?.str("scoreOutBizType") ?: "",
-            scoreBizNo = scoreItem?.str("scoreOutBizNo") ?: "",
+            scoreBizType = scoreItem?.str("scoreOutBizType")?.takeIf { it.isNotBlank() }
+                ?: o.obj("scoreItemKey")?.str("outBizType") ?: "",
+            scoreBizNo = scoreItem?.str("scoreOutBizNo")?.takeIf { it.isNotBlank() }
+                ?: o.obj("scoreItemKey")?.str("outBizNo") ?: "",
             businessType = o.str("businessType") ?: "",
             subBusinessType = o.str("subMatchBusinessType") ?: "",
             liveRoomLink = o.str("liveRoomLink") ?: "",
@@ -1131,6 +1135,39 @@ class HupuMatchScraper(
         val groups = parseSubGroups(groupsDeferred.await())
 
         val list = data.obj("pageResult")?.arr("data") ?: EmptyJsonArray
+        // 电竞整场 match 节点的子节点是各单局 bo（本身无评分），
+        // 需逐局拉取选手评分并聚合，stats 前缀局次（如「第1局 · 9/2/6」）。
+        val boNodes = list.mapNotNull { el ->
+            val node = el.obj.obj("node") ?: return@mapNotNull null
+            val bt = node.str("bizType") ?: ""
+            val bn = node.str("bizId") ?: ""
+            if ((bt.endsWith("_bo") || bt.endsWith("_first")) && bn.isNotEmpty()) {
+                Triple(bt, bn, node.str("name") ?: "")
+            } else null
+        }
+        if (boNodes.isNotEmpty() && boNodes.size == list.size) {
+            val merged = boNodes.flatMap { (bt, bn, boName) ->
+                runCatching { fetchScoreBoardByMatchNode(bt, bn) }.getOrNull()
+                    ?.items.orEmpty()
+                    .map { item ->
+                        if (boName.isBlank()) item
+                        else item.copy(
+                            stats = listOf(boName, item.stats)
+                                .filter { it.isNotBlank() }.joinToString(" · ")
+                        )
+                    }
+            }.sortedByDescending { it.scoreCount }
+            if (merged.isNotEmpty()) {
+                return@coroutineScope MatchScoreBoard(
+                    title = title,
+                    raterText = if (raters > 0) "${formatCount(raters)}人参与评分" else "",
+                    items = merged,
+                    matchBizType = matchType,
+                    matchBizNo = matchNo,
+                    groups = groups
+                )
+            }
+        }
         val items = list.mapNotNull { el ->
             val node = el.obj.obj("node") ?: return@mapNotNull null
             val info = node.obj("infoJson")
@@ -1322,24 +1359,30 @@ class HupuMatchScraper(
 
     /** 条目节点 → 所属比赛节点；拿不到就退回条目本身 */
     private suspend fun resolveMatchNode(bizType: String, bizNo: String): Pair<String, String> {
-        if (bizType.endsWith("_match") || bizType.endsWith("_bo") || bizType.endsWith("_first")) {
-            return bizType to bizNo
+        var type = bizType
+        var no = bizNo
+        // 电竞评分树是三级：选手 item -> 单局 bo -> 整场 match，需上溯到比赛级；
+        // common_sports_first 本身即比赛级。最多上溯 3 层防环。
+        repeat(3) {
+            if (type.endsWith("_match") || type.endsWith("_first")) return type to no
+            val parent = try {
+                val body = fetch(
+                    "$SCORE_API/getSelfByBizKey?outBizType=$type&outBizNo=$no",
+                    "https://m.hupu.com/"
+                )
+                val links = parseJsonObject(body).obj("data")?.arr("linkNodes") ?: EmptyJsonArray
+                links.map { it.obj }
+                    .firstOrNull { it.str("target") == "PARENT" }
+                    ?.obj("outBizKey")
+            } catch (_: Exception) {
+                null
+            } ?: return type to no
+            val t = parent.str("outBizType") ?: return type to no
+            val n = parent.str("outBizNo") ?: return type to no
+            type = t
+            no = n
         }
-        return try {
-            val body = fetch(
-                "$SCORE_API/getSelfByBizKey?outBizType=$bizType&outBizNo=$bizNo",
-                "https://m.hupu.com/"
-            )
-            val links = parseJsonObject(body).obj("data")?.arr("linkNodes") ?: EmptyJsonArray
-            val parent = links.map { it.obj }
-                .firstOrNull { it.str("target") == "PARENT" }
-                ?.obj("outBizKey")
-            val t = parent?.str("outBizType")
-            val n = parent?.str("outBizNo")
-            if (t != null && n != null) t to n else bizType to bizNo
-        } catch (_: Exception) {
-            bizType to bizNo
-        }
+        return type to no
     }
 
     // ── infoJson 里所有值都是字符串数组，取第一个 ────────────────────────────

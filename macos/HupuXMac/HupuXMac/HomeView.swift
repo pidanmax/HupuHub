@@ -536,14 +536,34 @@ struct HomeScheduleStrip: View {
         days = []
         dragOffset = 0
         dragBase = 0
-        guard let schedule = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag)
-        else { return }
+        // 英雄联盟频道合并 LOL/LPL/LCK 三个分区赛程，避免只看到一部分
+        let tags: [MatchTag] = tag.businessId == "lol" ? [.lol, .lpl, .lck] : [tag]
+        var byDate: [String: MatchDay] = [:]
+        var seen = Set<String>()
+        for t in tags {
+            guard let schedule = try? await Deps.shared.matchScraper
+                .fetchSchedule(tag: t) else { continue }
+            for day in schedule.days {
+                let fresh = day.matches.filter { seen.insert($0.matchId).inserted }
+                guard !fresh.isEmpty else { continue }
+                if let existing = byDate[day.date] {
+                    byDate[day.date] = MatchDay(
+                        date: day.date, label: existing.label,
+                        matches: existing.matches + fresh)
+                } else {
+                    byDate[day.date] = MatchDay(
+                        date: day.date, label: day.label, matches: fresh)
+                }
+            }
+        }
+        let allDays = byDate.values.sorted { $0.date < $1.date }
+        guard !allDays.isEmpty else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
         let yesterday = fmt.string(from: Date().addingTimeInterval(-86400))
-        // 昨天起未来 7 天，连续卡片带日期标签
-        let upcoming = schedule.days.filter { $0.date >= yesterday }
-        days = Array((upcoming.isEmpty ? schedule.days.suffix(3) : upcoming.prefix(7)))
+        // 昨天起未来 7 天；休赛期无未来赛程时显示最近 7 天
+        let upcoming = allDays.filter { $0.date >= yesterday }
+        days = Array((upcoming.isEmpty ? allDays.suffix(7) : upcoming.prefix(7)))
     }
 }
 
@@ -599,9 +619,11 @@ struct ScheduleListView: View {
             let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
             let fmt = DateFormatter()
             fmt.dateFormat = "yyyy-MM-dd"
-            let cutoff = fmt.string(from: Date().addingTimeInterval(-3 * 86400))
+            let cutoff = fmt.string(from: Date().addingTimeInterval(-14 * 86400))
             let filtered = schedule.days.filter { $0.date >= cutoff }
-            days = Array((filtered.isEmpty ? schedule.days : filtered).prefix(14))
+            days = filtered.isEmpty
+                ? Array(schedule.days.suffix(14))
+                : Array(filtered.prefix(30))
         } catch {
             errorMessage = error.localizedDescription
         }
