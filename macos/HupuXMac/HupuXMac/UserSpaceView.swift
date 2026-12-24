@@ -39,9 +39,10 @@ struct UserSpaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            DetailTopBar(title: "个人中心")
             headerCard
                 .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .padding(.top, 12)
             tabBar
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)

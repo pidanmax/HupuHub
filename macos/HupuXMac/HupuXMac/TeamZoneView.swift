@@ -64,6 +64,8 @@ struct TeamZoneView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        DetailTopBar(title: store.data?.header.fullName ?? "球队专区")
         Group {
             if store.loading && store.data == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -103,6 +105,7 @@ struct TeamZoneView: View {
                 LoadingErrorView()
             }
         }
+        }
         .task { if store.data == nil { await store.load() } }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
@@ -112,9 +115,9 @@ struct TeamZoneView: View {
                             .keyboardShortcut(.cancelAction)
                         Spacer()
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.horizontal, 14).topBarRow()
                     Divider()
-                    PlayerDetailView(route: route)
+                    PlayerDetailView(route: route, showsBackButton: false)
                 }
             }
             .frame(minWidth: 760, minHeight: 560)
@@ -966,7 +969,7 @@ struct TeamDetailSheetView: View {
                         .keyboardShortcut(.cancelAction)
                     Spacer()
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 14).topBarRow()
                 .background(.bar)
             }
         }

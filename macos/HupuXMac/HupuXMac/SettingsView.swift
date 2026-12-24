@@ -82,6 +82,8 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+        VStack(spacing: 0) {
+        SectionTopBar(title: "设置")
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 appearanceSection
@@ -98,6 +100,7 @@ struct SettingsView: View {
         }
         .onChange(of: signature) { _, _ in signatureSaved = false }
         .onChange(of: cookieText) { _, _ in cookieSaved = false }
+        }
         }
     }
 
