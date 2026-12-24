@@ -335,3 +335,92 @@ struct SkeletonRows: View {
         }
     }
 }
+
+// MARK: - 统一顶栏（高度固定，进出页面不跳）
+
+/// 全软件顶栏统一高度：列表页频道/标签行与详情页返回行同高。
+enum TopBar {
+    static let height: CGFloat = 44
+}
+
+extension View {
+    /// 顶行固定为统一顶栏高度。
+    func topBarRow() -> some View {
+        frame(height: TopBar.height)
+    }
+}
+
+/// 小号返回按钮：chevron +「返回」，替代系统巨大圆形返回钮。
+struct SmallBackButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            HStack(spacing: 2) {
+                Image(systemName: "chevron.left")
+                    .scaledFont(12, weight: .semibold)
+                Text("返回")
+                    .scaledFont(13, weight: .medium)
+            }
+            .foregroundStyle(Color.hupuRed)
+            .frame(height: 28)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("返回")
+    }
+}
+
+/// 详情页统一顶栏：小返回钮 + 标题 + 右侧操作，固定 44 高 + 分隔线。
+struct DetailTopBar<Trailing: View>: View {
+    var title: String = ""
+    var showsBackButton = true
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if showsBackButton { SmallBackButton() }
+                if !title.isEmpty {
+                    Text(title)
+                        .scaledFont(14, weight: .semibold)
+                        .lineLimit(1)
+                }
+                Spacer()
+                trailing()
+            }
+            .padding(.horizontal, 12)
+            .frame(height: TopBar.height)
+            Divider()
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+extension DetailTopBar where Trailing == EmptyView {
+    init(title: String = "", showsBackButton: Bool = true) {
+        self.init(title: title, showsBackButton: showsBackButton) {
+            EmptyView()
+        }
+    }
+}
+
+/// 板块根页统一顶栏：标题行固定 44 高，与详情页顶栏同高。
+struct SectionTopBar: View {
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                    .scaledFont(15, weight: .bold)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .frame(height: TopBar.height)
+            Divider()
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}

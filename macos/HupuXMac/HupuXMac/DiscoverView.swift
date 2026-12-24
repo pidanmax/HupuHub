@@ -87,7 +87,8 @@ struct DiscoverView: View {
                     }
                     .buttonStyle(.plain).help("刷新")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, 16)
+                .topBarRow()
                 Divider()
             Group {
                 if store.loading && store.categories.isEmpty {
