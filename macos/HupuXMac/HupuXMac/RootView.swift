@@ -90,7 +90,10 @@ struct RootView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 270)
         } detail: {
+            // 按板块重建详情列：否则点进帖子后导航栈不释放，
+            // 侧边栏切换板块内容不跟着换。
             detailView
+                .id(selection ?? .home)
                 .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
                 }
