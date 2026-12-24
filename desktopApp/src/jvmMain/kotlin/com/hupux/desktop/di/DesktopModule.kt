@@ -10,6 +10,7 @@ import com.hupux.data.repository.MessageRepository
 import com.hupux.data.repository.ProfileRepository
 import com.hupux.data.repository.ZoneRepository
 import com.hupux.data.scraper.HupuDesktopScraper
+import com.hupux.data.scraper.HupuMatchScraper
 import com.hupux.data.scraper.HupuScraper
 import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
@@ -53,6 +54,7 @@ val desktopModule = module {
 
     single { DesktopImageUploader(get(), get<DesktopCookieStorage>()) }
     single { HupuScraper(get()) }
+    single { HupuMatchScraper(get(), get<CookieStorage>()) }
     single { HupuDesktopScraper(get(), get<CookieStorage>()) }
     single { UpdateChecker(get()) }
 

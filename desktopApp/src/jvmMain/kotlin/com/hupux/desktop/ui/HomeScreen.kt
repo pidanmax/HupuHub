@@ -3,7 +3,9 @@ package com.hupux.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,7 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.hupux.data.model.HotItem
+import com.hupux.data.model.HomeMatch
+import com.hupux.data.model.MatchItem
 import com.hupux.data.model.Post
+import com.hupux.data.scraper.HupuMatchScraper
 import com.hupux.data.repository.FollowedZonesRepository
 import com.hupux.data.repository.HomeRepository
 import com.hupux.data.repository.ZoneRepository
@@ -33,11 +38,17 @@ fun HomeScreen(
     zoneRepo:     ZoneRepository,
     followedRepo: FollowedZonesRepository,
     onPostClick:  (String) -> Unit,
-    onTopicClick: (Long, String) -> Unit = { _, _ -> }
+    onTopicClick: (Long, String) -> Unit = { _, _ -> },
+    matchScraper: HupuMatchScraper? = null,
+    onMatchClick: (MatchItem) -> Unit = {}
 ) {
     var selectedTab by remember { mutableStateOf(0) }
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
+        // 赛程条（官方首页比分卡，点击进比赛详情）
+        if (matchScraper != null) {
+            HomeScheduleStrip(matchScraper, onMatchClick)
+        }
         // Tab 行
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -254,4 +265,64 @@ private fun parseTime(time: String): Long = when {
     time.endsWith("小时前") -> (time.removeSuffix("小时前").trim().toLongOrNull() ?: 999L) * 3600
     time.endsWith("天前")  -> (time.removeSuffix("天前").trim().toLongOrNull() ?: 999L) * 86400
     else                  -> Long.MAX_VALUE
+}
+
+
+@Composable
+private fun HomeScheduleStrip(matchScraper: HupuMatchScraper, onMatchClick: (MatchItem) -> Unit) {
+    var matches by remember { mutableStateOf<List<HomeMatch>>(emptyList()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        matches = withContext(Dispatchers.IO) {
+            runCatching { matchScraper.fetchHomeMatches(30) }.getOrDefault(emptyList())
+        }
+    }
+    if (matches.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("赛程", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary,
+            modifier = Modifier.padding(horizontal = 16.dp))
+        LazyRow(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(matches) { m ->
+                Surface(
+                    modifier = Modifier.width(230.dp).clickable {
+                        scope.launch {
+                            val resolved = withContext(Dispatchers.IO) {
+                                runCatching { matchScraper.resolveHomeMatch(m) }.getOrNull()
+                            }
+                            if (resolved != null) onMatchClick(resolved)
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row {
+                            Text(m.leagueType, fontSize = 11.sp, color = TextTertiary,
+                                modifier = Modifier.weight(1f), maxLines = 1)
+                            Text(m.status, fontSize = 11.sp, color = TextTertiary)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        listOf(m.homeName to m.homeScore, m.awayName to m.awayScore)
+                            .forEach { (name, score) ->
+                                Row(Modifier.padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, fontSize = 13.sp, color = TextPrimary,
+                                        maxLines = 1, modifier = Modifier.weight(1f))
+                                    Text(score, fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold, color = TextPrimary)
+                                }
+                            }
+                        if (m.desc.isNotEmpty()) {
+                            Text(m.desc, fontSize = 11.sp, color = TextTertiary)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
