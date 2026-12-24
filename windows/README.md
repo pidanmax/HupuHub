@@ -64,3 +64,4 @@ gradlew.bat :desktopApp:createDistributable
 ## 数据存放
 
 - 数据库、窗口记忆：`%USERPROFILE%\.hupux\`
+
