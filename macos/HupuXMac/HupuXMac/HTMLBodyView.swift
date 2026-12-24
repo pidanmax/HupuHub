@@ -48,7 +48,7 @@ struct HTMLBodyView: NSViewRepresentable {
         <!DOCTYPE html><html><head>
         <meta charset="utf-8">
         <style>
-        body{background:transparent;color:#1A1C2E;font-size:\(Int(14 * fontScale))px;line-height:1.6;
+        body{background:transparent;color:#1A1C2E;font-size:\(Int(16 * fontScale))px;line-height:1.65;
              font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
              margin:0;padding:0;word-break:break-word}
         @media(prefers-color-scheme:dark){body{color:#EBEBF0}}

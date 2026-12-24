@@ -73,6 +73,30 @@ extension View {
     }
 }
 
+extension View {
+    /// 资讯/帖子行卡片：明显分隔——浅底 + 描边 + 圆角，alternate 时底色略深。
+    func feedCardStyle(alternate: Bool = false) -> some View {
+        self
+            .background(alternate
+                        ? Color.secondary.opacity(0.10)
+                        : Color.secondary.opacity(0.045),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color.secondary.opacity(0.20), lineWidth: 1)
+            )
+    }
+
+    /// 资讯/帖子列表行：隐藏系统细分隔线，靠卡片本身分隔，行间留白。
+    func feedListRow() -> some View {
+        self
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 5, leading: 14,
+                                      bottom: 5, trailing: 14))
+            .listRowBackground(Color.clear)
+    }
+}
+
 /// 小号状态徽标（进行中红、已结束灰、未开始蓝）。
 struct StatusBadge: View {
     let text: String
