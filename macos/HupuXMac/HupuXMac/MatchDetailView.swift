@@ -174,8 +174,13 @@ struct MatchDetailView: View {
         }
     }
 
+    private func playerLeague(_ detail: MatchDetailData) -> String {
+        detail.competition.uppercased().contains("CBA") ? "CBA" : "NBA"
+    }
+
     private func boxScoreSection(title: String,
-                                 players: [BasketballPlayerBoxScore]) -> some View {
+                                 players: [BasketballPlayerBoxScore],
+                                 league: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(title) · 球员数据").font(.headline)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
@@ -188,9 +193,25 @@ struct MatchDetailView: View {
                 .foregroundStyle(.secondary)
                 ForEach(players, id: \.playerId) { player in
                     GridRow {
-                        Text(player.name + (player.starter ? " ·首发" : ""))
-                            .frame(width: 150, alignment: .leading)
-                            .lineLimit(1)
+                        if player.playerId.isEmpty {
+                            Text(player.name + (player.starter ? " ·首发" : ""))
+                                .frame(width: 150, alignment: .leading)
+                                .lineLimit(1)
+                        } else {
+                            NavigationLink {
+                                PlayerDetailView(route: PlayerRoute(
+                                    playerId: player.playerId,
+                                    name: player.name,
+                                    league: league,
+                                    teamName: title))
+                            } label: {
+                                Text(player.name
+                                     + (player.starter ? " ·首发" : ""))
+                                    .frame(width: 150, alignment: .leading)
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.link)
+                        }
                         Text(player.dnp ? "未上场" : player.mins)
                         Text("\(player.pts)")
                         Text("\(player.reb)")
