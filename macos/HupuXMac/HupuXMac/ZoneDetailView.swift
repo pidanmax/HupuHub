@@ -156,6 +156,11 @@ struct ZoneDetailView: View {
                     Button("重试") { Task { await store.loadFirst() } }
                 }
                 Spacer()
+            } else if store.posts.isEmpty {
+                Spacer()
+                Text("这个专区暂时没有帖子")
+                    .foregroundStyle(.secondary)
+                Spacer()
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
