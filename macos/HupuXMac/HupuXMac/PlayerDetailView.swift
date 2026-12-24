@@ -167,7 +167,6 @@ struct PlayerDetailView: View {
                 }
             }
         }
-        .navigationTitle(store.profile?.name ?? store.route.name)
         .task { await store.loadHead() }
         .onChange(of: store.tab) { _, tab in
             Task { await store.loadTab(tab) }

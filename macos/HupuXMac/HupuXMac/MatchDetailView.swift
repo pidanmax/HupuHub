@@ -57,8 +57,6 @@ struct MatchDetailView: View {
     @State private var selectedScoreItem: ScoreItemRoute?
     @State private var tab: MatchTab = .ratings
     @State private var scoreTeamId: String?
-    @Namespace private var tabNS
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum MatchTab: String, CaseIterable, Identifiable {
         case report = "战报"
@@ -85,7 +83,6 @@ struct MatchDetailView: View {
                         tabBar(detail)
                         tabContent(detail)
                             .id(effectiveTab(detail))
-                            .transition(.opacity)
                     }
                     .padding(20)
                     .frame(maxWidth: 920, alignment: .leading)
@@ -95,7 +92,6 @@ struct MatchDetailView: View {
                 LoadingErrorView()
             }
         }
-        .navigationTitle(store.detail?.competition ?? "比赛详情")
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
                 PlayerDetailView(route: route)
@@ -150,9 +146,7 @@ struct MatchDetailView: View {
             ForEach(availableTabs(detail)) { item in
                 let selected = effectiveTab(detail) == item
                 Button {
-                    withAnimation(reduceMotion ? nil : Motion.select) {
-                        tab = item
-                    }
+                    tab = item
                 } label: {
                     VStack(spacing: 6) {
                         Text(item.rawValue)
@@ -164,14 +158,12 @@ struct MatchDetailView: View {
                             if selected {
                                 Capsule().fill(Color.hupuRed)
                                     .frame(height: 3)
-                                    .matchedGeometryEffect(
-                                        id: "matchTabUnderline", in: tabNS)
                             }
                         }
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(PressableButtonStyle())
+                .buttonStyle(.plain)
             }
             Spacer()
         }
@@ -931,7 +923,6 @@ struct ScoreItemView: View {
                 LoadingErrorView()
             }
         }
-        .navigationTitle(store.detail?.name ?? "球员评分")
         .safeAreaInset(edge: .bottom) {
             if store.detail != nil { commentBar }
         }
@@ -1039,15 +1030,11 @@ struct ScoreItemView: View {
                                 .foregroundStyle(star <= shownStars
                                                  ? Color.orange
                                                  : Color.secondary.opacity(0.45))
-                                .scaleEffect(star == shownStars ? 1.18 : 1)
-                                .animation(Motion.select, value: shownStars)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(PressableButtonStyle())
+                        .buttonStyle(.plain)
                         .onHover { hovering in
-                            withAnimation(Motion.quick) {
-                                hoverStars = hovering ? star : 0
-                            }
+                            hoverStars = hovering ? star : 0
                         }
                         .help("\(star * 2) 分")
                     }

@@ -117,7 +117,6 @@ struct LeagueStandingsView: View {
             case .players: playersContent
             }
         }
-        .navigationTitle("\(store.league.label)\(store.league.tableTitle)")
         .toolbar {
             ToolbarItem {
                 Button {
