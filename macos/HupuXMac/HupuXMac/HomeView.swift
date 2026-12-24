@@ -126,22 +126,25 @@ struct HomeView: View {
                   store.posts.isEmpty && store.hotItems.isEmpty {
             errorView(error) { Task { await store.load() } }
         } else {
-            List {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
                 if channelStore.channel == .recommend {
                     ForEach(Array(store.posts.enumerated()), id: \.element.tid) { index, post in
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post, alternate: index % 2 == 1)
                         }
-                        .feedListRow()
-                    }
+                                            }
                 } else {
                     ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
                         HotRowView(item: item, alternate: index % 2 == 1)
-                            .feedListRow()
-                    }
+                                                }
                 }
+            
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .buttonStyle(.plain)
             }
-            .listStyle(.inset)
         }
     }
 
@@ -170,20 +173,24 @@ struct HomeView: View {
             Text("暂无资讯").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(channelStore.newsItems.enumerated()), id: \.element.id) { index, item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item, alternate: index % 2 == 1)
                     }
-                    .feedListRow()
-                }
+                                    }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
                     }
                 }
+            
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .buttonStyle(.plain)
             }
-            .listStyle(.inset)
         }
     }
 
@@ -195,20 +202,24 @@ struct HomeView: View {
                   channelStore.walkingPosts.isEmpty {
             errorView(error) { Task { await channelStore.load(reset: true) } }
         } else {
-            List {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(channelStore.walkingPosts.enumerated()), id: \.element.tid) { index, post in
                     NavigationLink { PostDetailView(tid: post.tid) } label: {
                         PostRowView(post: post, alternate: index % 2 == 1)
                     }
-                    .feedListRow()
-                }
+                                    }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
                     }
                 }
+            
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .buttonStyle(.plain)
             }
-            .listStyle(.inset)
         }
     }
 
