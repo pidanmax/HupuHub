@@ -137,6 +137,7 @@ final class SearchStore: ObservableObject {
 struct SearchView: View {
     @StateObject private var store = SearchStore()
     @FocusState private var searchFocused: Bool
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         NavigationStack {
@@ -212,7 +213,8 @@ struct SearchView: View {
             .disabled(store.query.trimmingCharacters(
                 in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16 + leadingInset)
+        .padding(.trailing, 16)
         .topBarRow()
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
