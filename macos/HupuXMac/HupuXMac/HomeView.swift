@@ -627,6 +627,7 @@ struct ScheduleListView: View {
                 }
             }
         }
+        }
         .task(id: tag.businessId) { await load() }
     }
 
