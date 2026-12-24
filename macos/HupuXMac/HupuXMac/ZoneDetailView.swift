@@ -123,7 +123,7 @@ struct ZoneDetailView: View {
             } else {
                 List {
                     ForEach(store.posts, id: \.tid) { post in
-                        NavigationLink(value: post.tid) {
+                        NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post)
                         }
                     }

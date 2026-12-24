@@ -194,7 +194,7 @@ struct TeamZoneView: View {
                 emptyState("暂无资讯")
             } else {
                 List(data.news) { item in
-                    NavigationLink(value: item.tid) {
+                    NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HStack(spacing: 12) {
                             AsyncImage(url: URL(string: item.img)) { phase in
                                 if let image = phase.image {
