@@ -13,6 +13,9 @@ import AppKit
 
 @MainActor
 final class HomeStore: ObservableObject {
+    /// 常驻单例：切走再切回首页不重建、不重新拉数据，
+    /// 消除侧边栏切首页的卡顿（旧实现每次切换整页重建+重拉）。
+    static let shared = HomeStore()
     enum Tab: String, CaseIterable, Identifiable {
         case recommend = "推荐"
         case hot = "热榜"
@@ -53,8 +56,8 @@ final class HomeStore: ObservableObject {
 }
 
 struct HomeView: View {
-    @StateObject private var store = HomeStore()
-    @StateObject private var channelStore = HomeChannelStore()
+    @StateObject private var store = HomeStore.shared
+    @StateObject private var channelStore = HomeChannelStore.shared
     @State private var showChannelManage = false
 
     var body: some View {
@@ -133,6 +136,8 @@ struct HomeView: View {
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post, alternate: index % 2 == 1)
                         }
+                        .buttonStyle(PressableButtonStyle())
+                        .cardAppear(index: index)
                                             }
                 } else {
                     ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
@@ -179,6 +184,8 @@ struct HomeView: View {
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item, alternate: index % 2 == 1)
                     }
+                    .buttonStyle(PressableButtonStyle())
+                    .cardAppear(index: index)
                                     }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -208,6 +215,8 @@ struct HomeView: View {
                     NavigationLink { PostDetailView(tid: post.tid) } label: {
                         PostRowView(post: post, alternate: index % 2 == 1)
                     }
+                    .buttonStyle(PressableButtonStyle())
+                    .cardAppear(index: index)
                                     }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -282,9 +291,11 @@ struct PostRowView: View {
             }
             Spacer()
             if let first = post.images.first, let url = URL(string: first) {
-                AsyncImage(url: url) { phase in
+                AsyncImage(url: url,
+                           transaction: Transaction(animation: Motion.appear)) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
+                            .transition(.opacity)
                     } else {
                         Color.secondary.opacity(0.15)
                     }
@@ -359,6 +370,8 @@ struct HomeScheduleStrip: View {
     @State private var selectedMatch: MatchItem?
     @State private var containerWidth: CGFloat = 0
     @State private var contentHeight: CGFloat = 104
+    /// 赛程缓存：切回首页直接用缓存渲染，后台再刷新，不闪空不卡
+    private static var cache: [String: [MatchDay]] = [:]
 
     private var flatMatches: [(day: MatchDay, match: MatchItem)] {
         days.flatMap { day in day.matches.map { (day, $0) } }
@@ -446,8 +459,16 @@ struct HomeScheduleStrip: View {
                                 dragOffset = clamped(dragBase + value.translation.width,
                                                      container: geo.size.width)
                             }
-                            .onEnded { _ in
-                                dragBase = dragOffset
+                            .onEnded { value in
+                                let fling = value.predictedEndTranslation.width
+                                    - value.translation.width
+                                let target = clamped(
+                                    dragOffset + fling * 0.55,
+                                    container: geo.size.width)
+                                withAnimation(Motion.fling) {
+                                    dragOffset = target
+                                }
+                                dragBase = target
                                 NSCursor.openHand.set()
                                 // 松手后 300ms 内禁用卡片点击，防拖动误点
                                 suppressTapUntil = Date().addingTimeInterval(0.3)
@@ -497,7 +518,7 @@ struct HomeScheduleStrip: View {
     }
 
     private func scroll(by cards: Int) {
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(Motion.fling) {
             dragOffset = clamped(dragOffset - CGFloat(cards) * 230, container: containerWidth)
         }
         dragBase = dragOffset
@@ -533,9 +554,11 @@ struct HomeScheduleStrip: View {
     }
 
     private func load() async {
-        days = []
-        dragOffset = 0
-        dragBase = 0
+        // 先用缓存立即渲染（切回首页零等待），再后台刷新；
+        // 不清空 days，避免赛程条先消失再出现造成布局跳动
+        if days.isEmpty, let cached = Self.cache[tag.businessId] {
+            days = cached
+        }
         // 英雄联盟频道合并 LOL/LPL/LCK 三个分区赛程，避免只看到一部分
         let tags: [MatchTag] = tag.businessId == "lol" ? [.lol, .lpl, .lck] : [tag]
         var byDate: [String: MatchDay] = [:]
@@ -563,7 +586,13 @@ struct HomeScheduleStrip: View {
         let monthAgo = fmt.string(from: Date().addingTimeInterval(-30 * 86400))
         // 近 30 天 + 全部未来赛程；休赛期无未来时显示最近 30 天（官方约 100 场全量）
         let window = allDays.filter { $0.date >= monthAgo }
-        days = window.isEmpty ? Array(allDays.suffix(30)) : window
+        let fresh = window.isEmpty ? Array(allDays.suffix(30)) : window
+        Self.cache[tag.businessId] = fresh
+        if days.isEmpty {
+            withAnimation(Motion.appear) { days = fresh }
+        } else {
+            days = fresh
+        }
     }
 }
 

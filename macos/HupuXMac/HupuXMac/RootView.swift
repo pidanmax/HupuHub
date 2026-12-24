@@ -53,6 +53,9 @@ struct RootView: View {
     @AppStorage("display_mode") private var displayModeRaw = DisplayModeSetting.auto.rawValue
     /// 自动模式下按窗口尺寸检测到的竖屏状态
     @State private var autoPortrait = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var sidebarNS
+    @Namespace private var floatingNS
 
     var body: some View {
         GeometryReader { geo in
@@ -95,8 +98,15 @@ struct RootView: View {
                     .background(Color.secondary.opacity(0.06))
                 Divider()
             }
-            detailView
-                .id(selection ?? .home)
+            ZStack {
+                detailView
+                    .id(selection ?? .home)
+                    .transition(reduceMotion
+                        ? .opacity
+                        : .opacity.combined(with: .offset(y: 10)))
+            }
+            .animation(Motion.page(reduceMotion: reduceMotion),
+                       value: selection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
@@ -108,11 +118,14 @@ struct RootView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                // 字标为白色，深浅模式都垫虎扑红圆角底才看得见
                 Image("HupuWordmark")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 38, height: 38)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .frame(width: 30, height: 30)
+                    .padding(5)
+                    .background(Color.hupuRed,
+                                in: RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("虎扑 X")
                         .scaledFont(16, weight: .heavy)
@@ -149,7 +162,9 @@ struct RootView: View {
     private func sidebarRow(_ section: MacSection) -> some View {
         let selected = selection == section
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
+            // 只动画侧边栏指示，详情页切换动画由 detail 容器统一驱动，
+            // 避免 withAnimation 把整页重建也卷进动画导致卡顿
+            withAnimation(reduceMotion ? nil : Motion.select) {
                 selection = section
             }
         } label: {
@@ -174,16 +189,23 @@ struct RootView: View {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(Color.hupuRed)
                         .frame(width: 4, height: 18)
+                        .matchedGeometryEffect(id: "sidebarIndicator",
+                                               in: sidebarNS)
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(selected ? Color.primary.opacity(0.06)
-                                 : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 10))
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(Color.primary.opacity(0.06))
+                        .matchedGeometryEffect(id: "sidebarSelection",
+                                               in: sidebarNS)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .help(section.rawValue)
     }
 
@@ -270,7 +292,7 @@ struct RootView: View {
                 || (portrait && columnVisibility != .detailOnly)
                 || (!portrait && columnVisibility != .all) else { return }
         isPortrait = portrait
-        withAnimation(.easeInOut(duration: 0.22)) {
+        withAnimation(Motion.page(reduceMotion: reduceMotion)) {
             columnVisibility = portrait ? .detailOnly : .all
         }
     }
@@ -280,7 +302,7 @@ struct RootView: View {
         HStack(spacing: 2) {
             ForEach(MacSection.allCases) { section in
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
+                    withAnimation(reduceMotion ? nil : Motion.select) {
                         selection = section
                     }
                 } label: {
@@ -298,13 +320,17 @@ struct RootView: View {
                                      ? Color.hupuRed : Color.primary)
                     .frame(width: 56)
                     .padding(.vertical, 7)
-                    .background(selection == section
-                                ? Color.hupuRed.opacity(0.14)
-                                : Color.clear,
-                                in: Capsule())
+                    .background {
+                        if selection == section {
+                            Capsule()
+                                .fill(Color.hupuRed.opacity(0.14))
+                                .matchedGeometryEffect(
+                                    id: "floatingSelection", in: floatingNS)
+                        }
+                    }
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .help(section.rawValue)
             }
         }
