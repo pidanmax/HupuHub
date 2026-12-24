@@ -181,6 +181,29 @@ struct PostDetailView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                Spacer()
+                Button { Task { await store.toggleCollect() } } label: {
+                    Image(systemName: store.isCollected ? "star.fill" : "star")
+                }
+                .buttonStyle(.plain)
+                .help(store.isCollected ? "取消收藏" : "收藏")
+                Button { Task { await store.toggleRecommend() } } label: {
+                    Image(systemName: store.isRecommended
+                          ? "hand.thumbsup.fill" : "hand.thumbsup")
+                }
+                .buttonStyle(.plain)
+                .help(store.isRecommended ? "取消推荐" : "推荐")
+                Button {
+                    if let url = URL(string: "https://bbs.hupu.com/\(store.tid).html") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: { Image(systemName: "safari") }
+                .buttonStyle(.plain).help("在浏览器打开原帖")
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            Divider()
         Group {
             if store.loading && store.detail == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -209,34 +232,6 @@ struct PostDetailView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await store.toggleCollect() }
-                } label: {
-                    Image(systemName: store.isCollected ? "star.fill" : "star")
-                }
-                .help(store.isCollected ? "取消收藏" : "收藏")
-            }
-            ToolbarItem {
-                Button {
-                    Task { await store.toggleRecommend() }
-                } label: {
-                    Image(systemName: store.isRecommended
-                          ? "hand.thumbsup.fill" : "hand.thumbsup")
-                }
-                .help(store.isRecommended ? "取消推荐" : "推荐")
-            }
-            ToolbarItem {
-                Button {
-                    if let url = URL(string: "https://bbs.hupu.com/\(store.tid).html") {
-                        NSWorkspace.shared.open(url)
-                    }
-                } label: {
-                    Image(systemName: "safari")
-                }
-                .help("在浏览器打开原帖")
-            }
         }
         .sheet(item: $viewerItem) { item in
             ImageViewerView(url: item.url)

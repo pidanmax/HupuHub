@@ -94,25 +94,31 @@ struct MatchDetailView: View {
         }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
-                PlayerDetailView(route: route)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭") { selectedPlayer = nil }
-                                .keyboardShortcut(.cancelAction)
-                        }
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("关闭") { selectedPlayer = nil }
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
                     }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    Divider()
+                    PlayerDetailView(route: route)
+                }
             }
             .frame(minWidth: 760, minHeight: 560)
         }
         .sheet(item: $selectedScoreItem) { route in
             NavigationStack {
-                ScoreItemView(bizType: route.bizType, bizNo: route.bizNo)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭") { selectedScoreItem = nil }
-                                .keyboardShortcut(.cancelAction)
-                        }
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("关闭") { selectedScoreItem = nil }
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
                     }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    Divider()
+                    ScoreItemView(bizType: route.bizType, bizNo: route.bizNo)
+                }
             }
             .frame(minWidth: 680, minHeight: 560)
         }

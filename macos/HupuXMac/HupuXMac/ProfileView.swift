@@ -700,6 +700,18 @@ struct PostHistoryView: View {
     @State private var showClearConfirm = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            if !session.history.entries.isEmpty {
+                HStack {
+                    Spacer()
+                    Button("清空", role: .destructive) {
+                        showClearConfirm = true
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                Divider()
+            }
         Group {
             if session.history.entries.isEmpty {
                 VStack(spacing: 10) {
@@ -746,14 +758,6 @@ struct PostHistoryView: View {
                 }
             }
         }
-        .toolbar {
-            if !session.history.entries.isEmpty {
-                ToolbarItem {
-                    Button("清空", role: .destructive) {
-                        showClearConfirm = true
-                    }
-                }
-            }
         }
         .confirmationDialog("清空全部浏览历史？",
                             isPresented: $showClearConfirm,
