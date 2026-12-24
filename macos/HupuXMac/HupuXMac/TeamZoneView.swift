@@ -969,7 +969,6 @@ struct TeamDetailSheetView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             }
-            }
         }
         .frame(minWidth: 480, minHeight: 420)
     }
