@@ -47,7 +47,6 @@ struct DiscoverView: View {
     @StateObject private var store = DiscoverStore()
     @State private var selectedCategoryId: Int32? = nil
     @State private var query = ""
-    @Environment(\.topBarLeadingInset) private var leadingInset
 
     private var visibleCategories: [ZoneCategory] {
         store.categories.filter { category in
@@ -88,8 +87,7 @@ struct DiscoverView: View {
                     }
                     .buttonStyle(.plain).help("刷新")
                 }
-                .padding(.leading, 16 + leadingInset)
-                .padding(.trailing, 16)
+                .padding(.horizontal, 16)
                 .topBarRow()
                 Divider()
             Group {
@@ -99,6 +97,16 @@ struct DiscoverView: View {
                     VStack(spacing: 12) {
                         Text(error).foregroundStyle(.secondary)
                         Button("重试") { Task { await store.load() } }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if visibleCategories.isEmpty && selectedCategoryId != nil {
+                    VStack(spacing: 12) {
+                        Text(query.isEmpty ? "这个分类暂时没有专区"
+                                           : "没有找到「\(query)」相关专区")
+                            .foregroundStyle(.secondary)
+                        if !query.isEmpty {
+                            Button("清除搜索") { query = "" }
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

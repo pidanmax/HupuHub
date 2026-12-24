@@ -59,7 +59,6 @@ struct HomeView: View {
     @StateObject private var store = HomeStore.shared
     @StateObject private var channelStore = HomeChannelStore.shared
     @State private var showChannelManage = false
-    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         NavigationStack {
@@ -80,7 +79,6 @@ struct HomeView: View {
                     .help("刷新 (⌘R)")
                     .padding(.trailing, 12)
                 }
-                .padding(.leading, leadingInset)
                 .topBarRow()
                 Divider()
                 if let tag = scheduleTag {
@@ -124,6 +122,10 @@ struct HomeView: View {
         } else if let error = store.errorMessage,
                   store.posts.isEmpty && store.hotItems.isEmpty {
             errorView(error) { Task { await store.load() } }
+        } else if (channelStore.channel == .recommend && store.posts.isEmpty)
+                    || (channelStore.channel == .hot && store.hotItems.isEmpty) {
+            Text("暂无内容").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -202,6 +204,9 @@ struct HomeView: View {
         } else if let error = channelStore.errorMessage,
                   channelStore.walkingPosts.isEmpty {
             errorView(error) { Task { await channelStore.load(reset: true) } }
+        } else if channelStore.walkingPosts.isEmpty {
+            Text("暂无帖子").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
