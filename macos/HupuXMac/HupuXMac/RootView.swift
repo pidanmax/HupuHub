@@ -86,14 +86,18 @@ struct RootView: View {
     /// 同一个 NavigationSplitView 只切换栏可见性，竖/横屏切换
     /// 不重建详情页，各板块导航栈与滚动状态保持不变。
     private var splitView: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 270)
-        } detail: {
-            // 按板块重建详情列：否则点进帖子后导航栈不释放，
-            // 侧边栏切换板块内容不跟着换。
+        // 自定义分栏而非 NavigationSplitView：后者会接管详情列导航栈，
+        // 点进帖子后侧边栏切换板块内容不跟着换。
+        HStack(spacing: 0) {
+            if !isPortrait {
+                sidebar
+                    .frame(width: 220)
+                    .background(Color.secondary.opacity(0.06))
+                Divider()
+            }
             detailView
                 .id(selection ?? .home)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
                 }
