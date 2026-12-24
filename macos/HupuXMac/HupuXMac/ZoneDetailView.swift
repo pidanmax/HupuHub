@@ -122,10 +122,11 @@ struct ZoneDetailView: View {
                 Spacer()
             } else {
                 List {
-                    ForEach(store.posts, id: \.tid) { post in
+                    ForEach(Array(store.posts.enumerated()), id: \.element.tid) { index, post in
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
-                            PostRowView(post: post)
+                            PostRowView(post: post, alternate: index % 2 == 1)
                         }
+                        .feedListRow()
                     }
                     if store.hasMore {
                         LoadMoreSentinel(isLoading: store.loadingMore) {
@@ -210,7 +211,7 @@ struct ZoneDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(detail.name).scaledFont(15, weight: .bold)
+                Text(detail.name).scaledFont(17, weight: .bold)
                 if !detail.desc.isEmpty {
                     Text(detail.desc)
                         .scaledFont(12)
