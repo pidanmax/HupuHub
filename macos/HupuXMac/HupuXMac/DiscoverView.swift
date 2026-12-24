@@ -81,7 +81,6 @@ struct DiscoverView: View {
                     }
                 }
             }
-            .navigationTitle("发现专区")
             .searchable(text: $query, prompt: "搜索专区")
             .toolbar {
                 ToolbarItem {

@@ -53,7 +53,6 @@ struct ScoreView: View {
                 Divider()
                 content
             }
-            .navigationTitle("评分")
             .toolbar {
                 ToolbarItem {
                     Button {

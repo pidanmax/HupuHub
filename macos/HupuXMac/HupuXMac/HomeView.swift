@@ -73,7 +73,6 @@ struct HomeView: View {
                 }
                 content
             }
-            .navigationTitle("首页")
             .toolbar {
                 ToolbarItem {
                     Button {
