@@ -146,7 +146,6 @@ struct SearchView: View {
                 Divider()
                 content
             }
-            .navigationTitle("搜索")
             .navigationDestination(for: String.self) { tid in
                 PostDetailView(tid: tid)
             }

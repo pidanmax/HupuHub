@@ -95,7 +95,6 @@ struct SettingsView: View {
             .frame(maxWidth: 720, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("设置")
         .onChange(of: signature) { _, _ in signatureSaved = false }
         .onChange(of: cookieText) { _, _ in cookieSaved = false }
     }

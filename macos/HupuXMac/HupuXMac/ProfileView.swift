@@ -49,7 +49,6 @@ struct ProfileView: View {
                     loggedOutContent
                 }
             }
-            .navigationTitle("我的")
             .navigationDestination(for: String.self) { tid in
                 PostDetailView(tid: tid)
             }
