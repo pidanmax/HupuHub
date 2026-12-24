@@ -45,8 +45,16 @@ final class MatchDetailStore: ObservableObject {
     }
 }
 
+private struct ScoreItemRoute: Identifiable {
+    let bizType: String
+    let bizNo: String
+    var id: String { bizType + "/" + bizNo }
+}
+
 struct MatchDetailView: View {
     @StateObject private var store: MatchDetailStore
+    @State private var selectedPlayer: PlayerRoute?
+    @State private var selectedScoreItem: ScoreItemRoute?
 
     init(match: MatchItem) {
         _store = StateObject(wrappedValue: MatchDetailStore(match: match))
@@ -55,13 +63,9 @@ struct MatchDetailView: View {
     var body: some View {
         Group {
             if store.loading && store.detail == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView()
             } else if let error = store.errorMessage, store.detail == nil {
-                VStack(spacing: 12) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("重试") { Task { await store.load() } }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView(error: error) { Task { await store.load() } }
             } else if let detail = store.detail {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
@@ -93,10 +97,20 @@ struct MatchDetailView: View {
                     .frame(maxWidth: .infinity)
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView()
             }
         }
         .navigationTitle(store.detail?.competition ?? "比赛详情")
+        .sheet(item: $selectedPlayer) { route in
+            NavigationStack { PlayerDetailView(route: route) }
+                .frame(minWidth: 760, minHeight: 560)
+        }
+        .sheet(item: $selectedScoreItem) { route in
+            NavigationStack {
+                ScoreItemView(bizType: route.bizType, bizNo: route.bizNo)
+            }
+            .frame(minWidth: 680, minHeight: 560)
+        }
         .task { await store.load() }
     }
 
@@ -109,8 +123,9 @@ struct MatchDetailView: View {
                 if !detail.stageDesc.isEmpty {
                     Text(detail.stageDesc).foregroundStyle(.secondary)
                 }
-                Text(detail.statusDesc.isEmpty ? detail.status : detail.statusDesc)
-                    .foregroundStyle(.secondary)
+                StatusBadge(
+                    text: detail.statusDesc.isEmpty ? detail.status : detail.statusDesc,
+                    color: detail.statusDesc.contains("进行") ? .hupuRed : .secondary)
             }
             HStack(alignment: .center, spacing: 24) {
                 teamColumn(name: detail.awayName, logo: detail.awayLogo)
@@ -152,7 +167,7 @@ struct MatchDetailView: View {
     private func quarterTable(_ detail: MatchDetailData,
                               quarter: MatchQuarterScore) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("单节比分").scaledFont(13, weight: .semibold)
+            SectionHeaderView(title: "单节比分")
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("").frame(width: 120, alignment: .leading)
@@ -178,19 +193,73 @@ struct MatchDetailView: View {
     }
 
     private func teamStatsSection(_ detail: MatchDetailData) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("球队统计").scaledFont(13, weight: .semibold)
-            ForEach(Array(detail.teamStats.enumerated()), id: \.offset) { _, stat in
-                HStack {
-                    Text(stat.away).monospacedDigit().frame(width: 80, alignment: .trailing)
-                    Text(stat.name)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                    Text(stat.home).monospacedDigit().frame(width: 80, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderView(title: "球队统计")
+            VStack(spacing: 0) {
+                ForEach(Array(detail.teamStats.enumerated()), id: \.offset) { index, stat in
+                    statRow(stat, awayName: detail.awayName, homeName: detail.homeName)
+                    if index < detail.teamStats.count - 1 { Divider() }
                 }
-                .scaledFont(12)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .cardStyle()
+        }
+    }
+
+    /// 一行统计：客队数值 | 对比条+标签 | 主队数值，紧凑居中。
+    private func statRow(_ stat: MatchTeamStat,
+                         awayName: String, homeName: String) -> some View {
+        let away = Self.numericValue(stat.away)
+        let home = Self.numericValue(stat.home)
+        let total = max(away + home, 0.0001)
+        let awayShare = away / total
+        return HStack(spacing: 12) {
+            Text(stat.away)
+                .scaledFont(13, weight: away >= home ? .bold : .regular,
+                            monospacedDigit: true)
+                .foregroundStyle(away >= home ? Color.hupuRed : Color.primary)
+                .frame(width: 92, alignment: .trailing)
+                .lineLimit(1)
+            VStack(spacing: 4) {
+                Text(stat.name)
+                    .scaledFont(11)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                GeometryReader { geo in
+                    HStack(spacing: 2) {
+                        Capsule()
+                            .fill(Color.hupuRed)
+                            .frame(width: max(geo.size.width * awayShare - 1, 0))
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.35))
+                    }
+                }
+                .frame(height: 5)
+            }
+            .frame(maxWidth: 320)
+            Text(stat.home)
+                .scaledFont(13, weight: home > away ? .bold : .regular,
+                            monospacedDigit: true)
+                .foregroundStyle(home > away ? Color.hupuRed : Color.primary)
+                .frame(width: 92, alignment: .leading)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+    }
+
+    /// "44.7%(34-76)" 这类取开头数字；无数字返回 0。
+    private static func numericValue(_ text: String) -> Double {
+        var digits = ""
+        for ch in text {
+            if ch.isNumber || ch == "." {
+                digits.append(ch)
+            } else if !digits.isEmpty {
+                break
             }
         }
+        return Double(digits) ?? 0
     }
 
     private func playerLeague(_ detail: MatchDetailData) -> String {
@@ -201,7 +270,7 @@ struct MatchDetailView: View {
                                  players: [BasketballPlayerBoxScore],
                                  league: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(title) · 球员数据").scaledFont(13, weight: .semibold)
+            SectionHeaderView(title: "\(title) · 球员数据")
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                 GridRow {
                     Text("球员").frame(width: 150, alignment: .leading)
@@ -217,12 +286,12 @@ struct MatchDetailView: View {
                                 .frame(width: 150, alignment: .leading)
                                 .lineLimit(1)
                         } else {
-                            NavigationLink {
-                                PlayerDetailView(route: PlayerRoute(
+                            Button {
+                                selectedPlayer = PlayerRoute(
                                     playerId: player.playerId,
                                     name: player.name,
                                     league: league,
-                                    teamName: title))
+                                    teamName: title)
                             } label: {
                                 Text(player.name
                                      + (player.starter ? " ·首发" : ""))
@@ -250,7 +319,7 @@ struct MatchDetailView: View {
 
     private func battleReportSection(_ report: MatchBattleReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("战报").scaledFont(13, weight: .semibold)
+            SectionHeaderView(title: "战报")
             if !report.summary.isEmpty {
                 Text(report.summary).textSelection(.enabled)
             }
@@ -268,9 +337,9 @@ struct MatchDetailView: View {
     }
 
     private func scoreBoardSection(_ board: MatchScoreBoard) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("球员评分").scaledFont(13, weight: .semibold)
+                SectionHeaderView(title: "球员评分")
                 if !board.raterText.isEmpty {
                     Text(board.raterText)
                         .scaledFont(11)
@@ -284,14 +353,14 @@ struct MatchDetailView: View {
                 if item.bizType.isEmpty || item.bizNo.isEmpty {
                     ScoredItemRowView(item: item)
                 } else {
-                    NavigationLink {
-                        ScoreItemView(bizType: item.bizType, bizNo: item.bizNo)
+                    Button {
+                        selectedScoreItem = ScoreItemRoute(
+                            bizType: item.bizType, bizNo: item.bizNo)
                     } label: {
                         ScoredItemRowView(item: item)
                     }
                     .buttonStyle(.plain)
                 }
-                Divider()
             }
         }
     }
@@ -343,7 +412,8 @@ private struct ScoredItemRowView: View {
                 .scaledFont(17, weight: .bold, monospacedDigit: true)
                 .foregroundStyle(item.score >= 9 ? Color.red : Color.primary)
         }
-        .padding(.vertical, 8)
+        .padding(12)
+        .cardStyle()
         .contentShape(Rectangle())
     }
 }
@@ -460,13 +530,9 @@ struct ScoreItemView: View {
     var body: some View {
         Group {
             if store.loading && store.detail == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView()
             } else if let error = store.errorMessage, store.detail == nil {
-                VStack(spacing: 12) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("重试") { Task { await store.load() } }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView(error: error) { Task { await store.load() } }
             } else if let detail = store.detail {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -479,6 +545,8 @@ struct ScoreItemView: View {
                     .frame(maxWidth: 820, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
+            } else {
+                LoadingErrorView()
             }
         }
         .navigationTitle(store.detail?.name ?? "球员评分")
@@ -568,7 +636,7 @@ struct ScoreItemView: View {
 
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("评论").scaledFont(13, weight: .semibold).padding(.bottom, 8)
+            SectionHeaderView(title: "评论").padding(.bottom, 4)
             ForEach(store.comments, id: \.commentId) { comment in
                 HStack(alignment: .top, spacing: 10) {
                     AsyncImage(url: URL(string: comment.userHead)) { phase in

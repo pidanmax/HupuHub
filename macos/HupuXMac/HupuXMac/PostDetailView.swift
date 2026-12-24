@@ -200,8 +200,6 @@ struct PostDetailView: View {
                         .frame(height: bodyHeight)
                         Divider()
                         commentsSection(detail)
-                        Divider()
-                        replySection
                     }
                     .padding(20)
                     .frame(maxWidth: 860, alignment: .leading)
@@ -244,6 +242,9 @@ struct PostDetailView: View {
         .sheet(item: $viewerItem) { item in
             ImageViewerView(url: item.url)
         }
+        .safeAreaInset(edge: .bottom) {
+            if store.detail != nil { replyBar }
+        }
         .task { await store.load() }
     }
 
@@ -281,8 +282,9 @@ struct PostDetailView: View {
         }
     }
 
-    private var replySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// 底部固定回复栏：随时可见，不用滚到评论最底。
+    private var replyBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
             if let target = store.replyTarget {
                 HStack(spacing: 8) {
                     Text("回复 \(target.username)：\(HTMLText.parse(target.content).text)")
@@ -291,38 +293,38 @@ struct PostDetailView: View {
                         .lineLimit(1)
                     Button("取消") { store.replyTarget = nil }
                         .buttonStyle(.link)
+                        .scaledFont(12)
                 }
             }
             if let notice = store.notice {
-                Text(notice).scaledFont(12).foregroundStyle(Color.red)
+                Text(notice).scaledFont(12).foregroundStyle(Color.hupuRed)
             }
-            HStack(alignment: .top, spacing: 10) {
-                TextEditor(text: $store.replyDraft)
-                    .scaledFont(13)
-                    .frame(height: 64)
-                    .overlay(RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.secondary.opacity(0.3)))
+            HStack(alignment: .center, spacing: 10) {
+                TextField(store.isLoggedIn ? "写下你的回复…" : "登录后可回复",
+                          text: $store.replyDraft, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .onSubmit { Task { await store.submitReply() } }
                 Button(store.sendingReply ? "发送中…" : "回复") {
                     Task { await store.submitReply() }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.hupuRed)
                 .disabled(store.sendingReply
                           || store.replyDraft.trimmingCharacters(
                               in: .whitespacesAndNewlines).isEmpty)
             }
-            if !store.isLoggedIn {
-                Text("登录后可回复、收藏、推荐和点亮评论")
-                    .scaledFont(11)
-                    .foregroundStyle(.secondary)
-            }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private func commentsSection(_ detail: PostDetail) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("全部评论 · \(detail.replies)")
-                .scaledFont(13, weight: .semibold)
-                .padding(.bottom, 8)
+            SectionHeaderView(title: "全部评论", subtitle: "\(detail.replies) 条")
+                .padding(.bottom, 4)
 
             ForEach(store.comments, id: \.pid) { comment in
                 CommentRowView(
@@ -440,10 +442,10 @@ private struct CommentRowView: View {
                                 image.resizable().scaledToFit()
                             } else {
                                 Color.secondary.opacity(0.1)
-                                    .frame(height: 120)
+                                    .frame(width: 200, height: 120)
                             }
                         }
-                        .frame(maxWidth: 420, alignment: .leading)
+                        .frame(maxWidth: 360, maxHeight: 320, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .onTapGesture {
                             if let onImageTap {

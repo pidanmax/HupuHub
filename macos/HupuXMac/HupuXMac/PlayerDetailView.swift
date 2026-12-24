@@ -11,7 +11,8 @@
 import Combine
 import SwiftUI
 
-struct PlayerRoute: Hashable {
+struct PlayerRoute: Hashable, Identifiable {
+    var id: String { league + "/" + playerId }
     let playerId: String
     let name: String
     let league: String
@@ -134,13 +135,9 @@ struct PlayerDetailView: View {
     var body: some View {
         Group {
             if store.loading && store.head == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView()
             } else if let error = store.errorMessage, store.head == nil {
-                VStack(spacing: 12) {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("重试") { Task { await store.loadHead() } }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingErrorView(error: error) { Task { await store.loadHead() } }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
