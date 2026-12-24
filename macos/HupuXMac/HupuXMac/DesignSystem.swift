@@ -338,15 +338,32 @@ struct SkeletonRows: View {
 
 // MARK: - 统一顶栏（高度固定，进出页面不跳）
 
-/// 全软件顶栏统一高度：列表页频道/标签行与详情页返回行同高。
+/// 全软件顶栏统一高度：与标题栏同高（52），返回键/频道行
+/// 与红绿灯同一行，进出页面不跳。
 enum TopBar {
-    static let height: CGFloat = 44
+    static let height: CGFloat = 52
+    /// 竖屏无侧边栏时顶行左侧需额外避开的红绿灯宽度。
+    static let trafficLightExtraInset: CGFloat = 64
+}
+
+private struct TopBarLeadingInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// 竖屏（无侧边栏）时顶行左侧额外内边距，避开红绿灯；
+    /// 横屏有侧边栏挡着红绿灯，为 0。RootView 注入。
+    var topBarLeadingInset: CGFloat {
+        get { self[TopBarLeadingInsetKey.self] }
+        set { self[TopBarLeadingInsetKey.self] = newValue }
+    }
 }
 
 extension View {
-    /// 顶行固定为统一顶栏高度。
+    /// 顶行固定为统一顶栏高度，空白处可拖动窗口。
     func topBarRow() -> some View {
         frame(height: TopBar.height)
+            .background(WindowDragArea())
     }
 }
 
@@ -372,11 +389,14 @@ struct SmallBackButton: View {
     }
 }
 
-/// 详情页统一顶栏：小返回钮 + 标题 + 右侧操作，固定 44 高 + 分隔线。
+/// 详情页统一顶栏：小返回钮 + 标题 + 右侧操作，与红绿灯同排，
+/// 固定 52 高 + 分隔线。返回钮在最左（紧挨侧边栏分隔线右侧），
+/// 竖屏时额外右移避开红绿灯；弹窗内（无返回钮）不偏移。
 struct DetailTopBar<Trailing: View>: View {
     var title: String = ""
     var showsBackButton = true
     @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         VStack(spacing: 0) {
@@ -390,11 +410,15 @@ struct DetailTopBar<Trailing: View>: View {
                 Spacer()
                 trailing()
             }
-            .padding(.horizontal, 12)
+            .padding(.leading, 12 + (showsBackButton ? leadingInset : 0))
+            .padding(.trailing, 12)
             .frame(height: TopBar.height)
             Divider()
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            Color(nsColor: .windowBackgroundColor)
+            WindowDragArea()
+        }
     }
 }
 
@@ -406,9 +430,11 @@ extension DetailTopBar where Trailing == EmptyView {
     }
 }
 
-/// 板块根页统一顶栏：标题行固定 44 高，与详情页顶栏同高。
+/// 板块根页统一顶栏：标题行与红绿灯同排，固定 52 高，
+/// 与详情页顶栏同高；竖屏时标题右移避开红绿灯。
 struct SectionTopBar: View {
     let title: String
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         VStack(spacing: 0) {
@@ -417,10 +443,14 @@ struct SectionTopBar: View {
                     .scaledFont(15, weight: .bold)
                 Spacer()
             }
-            .padding(.horizontal, 16)
+            .padding(.leading, 16 + leadingInset)
+            .padding(.trailing, 16)
             .frame(height: TopBar.height)
             Divider()
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            Color(nsColor: .windowBackgroundColor)
+            WindowDragArea()
+        }
     }
 }

@@ -36,7 +36,13 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         self.window = window
 
         window.minSize = Self.minSize
-        // 标题栏不显示标题，左上角只留红绿灯，与侧边栏头部对齐不跳
+        // 内容延伸进标题栏：返回键/顶栏与红绿灯同一行，
+        // 不再单独占一层。标题不显示，标题栏透明，
+        // unified 工具栏样式让红绿灯在 52 高标题栏内垂直居中，
+        // 与页内顶栏（TopBar.height = 52）同排对齐。
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
         window.titleVisibility = .hidden
         window.title = ""
         window.isRestorable = true
@@ -120,6 +126,20 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         guard let window = notification.object as? NSWindow else { return }
         save(frame: window.frame)
     }
+}
+
+/// 标题栏拖动区：内容延伸进标题栏后系统标题栏拖动失效，
+/// 顶栏/侧边栏头部的空白处铺这一层，按住可拖动窗口；
+/// 按钮等交互控件在它上层，照常点击。
+struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// 在 SwiftUI 视图层级里拿到宿主 NSWindow，并挂上 WindowFrameMemory。

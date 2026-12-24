@@ -75,6 +75,12 @@ struct RootView: View {
                     resizeWindow(for: DisplayModeSetting(rawValue: newValue) ?? .auto)
                 }
         }
+        // 内容延伸进标题栏：顶栏与红绿灯同一行（窗口层
+        // fullSizeContentView + 透明标题栏见 WindowFrameMemory）。
+        .ignoresSafeArea(.container, edges: .top)
+        // 竖屏无侧边栏，顶行左侧右移避开红绿灯点击区。
+        .environment(\.topBarLeadingInset,
+                     isPortrait ? TopBar.trafficLightExtraInset : 0)
         .frame(minWidth: WindowFrameMemory.minSize.width,
                minHeight: WindowFrameMemory.minSize.height)
         .preferredColorScheme(amoled ? .dark
@@ -112,30 +118,37 @@ struct RootView: View {
         }
     }
 
-    /// 侧边栏：顶部 App 标识、彩色图标板块行、底部登录状态/版本号。
+    /// 侧边栏：顶部 App 标识（与红绿灯同排）、板块行、
+    /// 底部登录状态/版本号。
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            // 头部与红绿灯同一行：左侧留出红绿灯宽度（约 72），
+            // 不遮挡其点击区；行高与详情顶栏统一 52。
+            HStack(spacing: 8) {
+                Color.clear.frame(width: 58)
                 // 字标为白色，深浅模式都垫虎扑红圆角底才看得见
                 Image("HupuWordmark")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .padding(5)
+                    .frame(width: 26, height: 26)
+                    .padding(4)
                     .background(Color.hupuRed,
-                                in: RoundedRectangle(cornerRadius: 10))
+                                in: RoundedRectangle(cornerRadius: 8))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("虎扑 X")
-                        .scaledFont(16, weight: .heavy)
+                        .scaledFont(15, weight: .heavy)
+                        .lineLimit(1)
                     Text("macOS 原生版")
-                        .scaledFont(11)
+                        .scaledFont(10)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 16)
-            .padding(.bottom, 14)
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(height: TopBar.height)
+            .background(WindowDragArea())
 
             Divider().padding(.horizontal, 14)
 
