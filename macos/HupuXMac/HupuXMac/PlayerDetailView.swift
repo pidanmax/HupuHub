@@ -190,10 +190,10 @@ struct PlayerDetailView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
-                    Text(profile.name).font(.title.weight(.bold))
+                    Text(profile.name).scaledFont(22, weight: .bold)
                     if !profile.number.isEmpty {
                         Text("#\(profile.number)")
-                            .font(.title3.weight(.semibold))
+                            .scaledFont(15, weight: .semibold)
                             .foregroundStyle(Color.red)
                     }
                 }
@@ -205,7 +205,7 @@ struct PlayerDetailView: View {
                     if !profile.position.isEmpty { Text(profile.position) }
                     if !profile.age.isEmpty { Text("\(profile.age)岁") }
                 }
-                .font(.callout)
+                .scaledFont(12)
                 HStack(spacing: 14) {
                     if !profile.formattedHeight.isEmpty {
                         Text("身高 \(profile.formattedHeight)")
@@ -220,11 +220,11 @@ struct PlayerDetailView: View {
                         Text("年薪 \(profile.formattedSalary)")
                     }
                 }
-                .font(.callout)
+                .scaledFont(12)
                 .foregroundStyle(.secondary)
                 if let head = store.head, !head.tagName.isEmpty {
                     Text("\(head.tagName) · \(head.tagThreadCount) 帖")
-                        .font(.caption)
+                        .scaledFont(11)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.secondary.opacity(0.1), in: Capsule())
                 }
@@ -252,7 +252,7 @@ struct PlayerDetailView: View {
         if let stats = store.seasonStats {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Text("\(stats.season) 赛季").font(.headline)
+                    Text("\(stats.season) 赛季").scaledFont(13, weight: .semibold)
                     if stats.availableStages.count > 1 {
                         Picker("", selection: $store.dataStage) {
                             ForEach(stats.availableStages, id: \.self) { stage in
@@ -268,7 +268,7 @@ struct PlayerDetailView: View {
                     if let metrics = dimension.stageMetrics[store.dataStage],
                        !metrics.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(dimension.cnName).font(.headline)
+                            Text(dimension.cnName).scaledFont(13, weight: .semibold)
                             LazyVGrid(
                                 columns: [GridItem(.adaptive(minimum: 120),
                                                    spacing: 12)],
@@ -276,16 +276,15 @@ struct PlayerDetailView: View {
                                 ForEach(metrics) { metric in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(metric.cnName)
-                                            .font(.caption)
+                                            .scaledFont(11)
                                             .foregroundStyle(.secondary)
                                         HStack(alignment: .firstTextBaseline,
                                                spacing: 6) {
                                             Text(metric.quota)
-                                                .font(.title3.weight(.bold)
-                                                    .monospacedDigit())
+                                                .scaledFont(15, weight: .bold, monospacedDigit: true)
                                             if let rank = metric.rank {
                                                 Text("联盟第\(rank)")
-                                                    .font(.caption2)
+                                                    .scaledFont(10)
                                                     .foregroundStyle(Color.red)
                                             }
                                         }
@@ -312,7 +311,7 @@ struct PlayerDetailView: View {
         if let hotMap = store.hotMap, !hotMap.zones.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(hotMap.season) · \(PlayerNameFormat.stageLabel(hotMap.stage)) 投篮分布")
-                    .font(.headline)
+                    .scaledFont(13, weight: .semibold)
                 Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
                     GridRow {
                         Text("区域").frame(width: 80, alignment: .leading)
@@ -320,7 +319,7 @@ struct PlayerDetailView: View {
                         Text("命中率")
                         Text("水平")
                     }
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
                     ForEach(hotMap.zones) { zone in
                         GridRow {
@@ -334,12 +333,12 @@ struct PlayerDetailView: View {
                                                  : zone.level == 3
                                                  ? Color.blue : Color.secondary)
                         }
-                        .font(.callout.monospacedDigit())
+                        .scaledFont(12, monospacedDigit: true)
                     }
                 }
                 if !hotMap.lastUpdate.isEmpty {
                     Text("更新于 \(hotMap.lastUpdate)")
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -353,16 +352,16 @@ struct PlayerDetailView: View {
         VStack(alignment: .leading, spacing: 20) {
             if !store.awards.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("荣誉").font(.headline)
+                    Text("荣誉").scaledFont(13, weight: .semibold)
                     ForEach(store.awards) { award in
                         HStack(spacing: 10) {
-                            Text(award.awardName).font(.body.weight(.medium))
+                            Text(award.awardName).scaledFont(13, weight: .medium)
                             if award.awardCount > 1 {
                                 Text("×\(award.awardCount)")
                                     .foregroundStyle(Color.red)
                             }
                             Text(award.seasons.joined(separator: "、"))
-                                .font(.callout)
+                                .scaledFont(12)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -374,7 +373,7 @@ struct PlayerDetailView: View {
                     if let metrics = dimension.stageMetrics[career.anchorStage],
                        !metrics.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("生涯 · \(dimension.cnName)").font(.headline)
+                            Text("生涯 · \(dimension.cnName)").scaledFont(13, weight: .semibold)
                             LazyVGrid(
                                 columns: [GridItem(.adaptive(minimum: 120),
                                                    spacing: 12)],
@@ -382,11 +381,10 @@ struct PlayerDetailView: View {
                                 ForEach(metrics) { metric in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(metric.cnName)
-                                            .font(.caption)
+                                            .scaledFont(11)
                                             .foregroundStyle(.secondary)
                                         Text(metric.quota)
-                                            .font(.title3.weight(.bold)
-                                                .monospacedDigit())
+                                            .scaledFont(15, weight: .bold, monospacedDigit: true)
                                     }
                                     .padding(10)
                                     .frame(maxWidth: .infinity,
@@ -405,7 +403,7 @@ struct PlayerDetailView: View {
                     if let table = all.stages[stage]?["AVG"] {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("历年赛季 · \(PlayerNameFormat.stageLabel(stage))（场均）")
-                                .font(.headline)
+                                .scaledFont(13, weight: .semibold)
                             statsTable(table)
                         }
                     }
@@ -422,12 +420,12 @@ struct PlayerDetailView: View {
     private var gamesTab: some View {
         if let log = store.gameLog {
             VStack(alignment: .leading, spacing: 16) {
-                Text("\(log.season) 赛季逐场").font(.headline)
+                Text("\(log.season) 赛季逐场").scaledFont(13, weight: .semibold)
                 ForEach(log.orderedStages, id: \.self) { stage in
                     if let table = log.tablesByStage[stage] {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(PlayerNameFormat.stageLabel(stage))
-                                .font(.subheadline.weight(.semibold))
+                                .scaledFont(12, weight: .semibold)
                             statsTable(table)
                         }
                     }
@@ -445,7 +443,7 @@ struct PlayerDetailView: View {
                     ForEach(Array(table.headers.enumerated()),
                             id: \.offset) { _, header in
                         Text(header)
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -456,7 +454,7 @@ struct PlayerDetailView: View {
                         ForEach(Array(row.enumerated()),
                                 id: \.offset) { _, cell in
                             Text(cell)
-                                .font(.callout.monospacedDigit())
+                                .scaledFont(12, monospacedDigit: true)
                                 .lineLimit(1)
                         }
                     }
@@ -495,7 +493,7 @@ struct PlayerDetailView: View {
                                 Text("回复 \(item.replies)")
                                 if item.lights > 0 { Text("亮了 \(item.lights)") }
                             }
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -518,7 +516,7 @@ struct PlayerDetailView: View {
         VStack(alignment: .leading, spacing: 20) {
             if let profile = store.profile {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("个人资料").font(.headline)
+                    Text("个人资料").scaledFont(13, weight: .semibold)
                     infoRow("出生日期", profile.birthDate)
                     infoRow("国籍/地区", profile.country)
                     infoRow("籍贯", profile.nativePlace)
@@ -535,7 +533,7 @@ struct PlayerDetailView: View {
                     }
                     if !profile.bioInfo.isEmpty {
                         Text(profile.bioInfo)
-                            .font(.callout)
+                            .scaledFont(12)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .padding(.top, 6)
@@ -543,7 +541,7 @@ struct PlayerDetailView: View {
                 }
                 if !profile.teamInfoList.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("效力球队").font(.headline)
+                        Text("效力球队").scaledFont(13, weight: .semibold)
                         ForEach(profile.teamInfoList) { history in
                             HStack(spacing: 10) {
                                 Text(history.teamFullName.isEmpty
@@ -551,24 +549,24 @@ struct PlayerDetailView: View {
                                 Text(history.leagueType)
                                     .foregroundStyle(.secondary)
                             }
-                            .font(.callout)
+                            .scaledFont(12)
                         }
                     }
                 }
             }
             if !store.injuries.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("伤病记录").font(.headline)
+                    Text("伤病记录").scaledFont(13, weight: .semibold)
                     ForEach(store.injuries) { injury in
                         HStack(alignment: .top, spacing: 12) {
                             Text(injury.date)
-                                .font(.callout.monospacedDigit())
+                                .scaledFont(12, monospacedDigit: true)
                                 .frame(width: 100, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(injury.detail).font(.callout)
+                                Text(injury.detail).scaledFont(12)
                                 if !injury.status.isEmpty {
                                     Text(injury.status)
-                                        .font(.caption)
+                                        .scaledFont(11)
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -588,7 +586,7 @@ struct PlayerDetailView: View {
                     .frame(width: 80, alignment: .leading)
                 Text(value).textSelection(.enabled)
             }
-            .font(.callout)
+            .scaledFont(12)
         }
     }
 }

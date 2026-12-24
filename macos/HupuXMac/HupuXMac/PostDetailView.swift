@@ -192,7 +192,7 @@ struct PostDetailView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail = store.detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 18) {
                         header(detail)
                         HTMLBodyView(html: detail.content, height: $bodyHeight) { url in
                             viewerItem = ImageViewerItem(url: url)
@@ -250,7 +250,7 @@ struct PostDetailView: View {
     private func header(_ detail: PostDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(detail.title)
-                .font(.title2.weight(.bold))
+                .scaledFont(19, weight: .bold)
                 .textSelection(.enabled)
             HStack(spacing: 10) {
                 if !detail.authorAvatar.isEmpty,
@@ -266,7 +266,7 @@ struct PostDetailView: View {
                     .clipShape(Circle())
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(detail.author).font(.body.weight(.semibold))
+                    Text(detail.author).scaledFont(13, weight: .semibold)
                     HStack(spacing: 8) {
                         if !detail.topicName.isEmpty { Text(detail.topicName) }
                         if !detail.time.isEmpty { Text(detail.time) }
@@ -274,7 +274,7 @@ struct PostDetailView: View {
                         Text("浏览 \(detail.views)")
                         Text("回复 \(detail.replies)")
                     }
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -286,7 +286,7 @@ struct PostDetailView: View {
             if let target = store.replyTarget {
                 HStack(spacing: 8) {
                     Text("回复 \(target.username)：\(HTMLText.parse(target.content).text)")
-                        .font(.callout)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Button("取消") { store.replyTarget = nil }
@@ -294,11 +294,11 @@ struct PostDetailView: View {
                 }
             }
             if let notice = store.notice {
-                Text(notice).font(.callout).foregroundStyle(Color.red)
+                Text(notice).scaledFont(12).foregroundStyle(Color.red)
             }
             HStack(alignment: .top, spacing: 10) {
                 TextEditor(text: $store.replyDraft)
-                    .font(.body)
+                    .scaledFont(13)
                     .frame(height: 64)
                     .overlay(RoundedRectangle(cornerRadius: 6)
                         .stroke(Color.secondary.opacity(0.3)))
@@ -312,7 +312,7 @@ struct PostDetailView: View {
             }
             if !store.isLoggedIn {
                 Text("登录后可回复、收藏、推荐和点亮评论")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
         }
@@ -321,7 +321,7 @@ struct PostDetailView: View {
     private func commentsSection(_ detail: PostDetail) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("全部评论 · \(detail.replies)")
-                .font(.headline)
+                .scaledFont(13, weight: .semibold)
                 .padding(.bottom, 8)
 
             ForEach(store.comments, id: \.pid) { comment in
@@ -349,7 +349,7 @@ struct PostDetailView: View {
                 .padding(.vertical, 14)
             } else if !store.comments.isEmpty {
                 Text("没有更多评论了")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
@@ -384,10 +384,10 @@ private struct CommentRowView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(comment.username).font(.body.weight(.semibold))
+                    Text(comment.username).scaledFont(13, weight: .semibold)
                     if comment.isAuthor {
                         Text("楼主")
-                            .font(.caption2.weight(.bold))
+                            .scaledFont(10, weight: .bold)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(Color.red)
@@ -399,14 +399,14 @@ private struct CommentRowView: View {
                             Label("\(comment.lights + (liked ? 1 : 0))",
                                   systemImage: liked
                                       ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(liked ? Color.red : Color.secondary)
                         }
                         .buttonStyle(.plain)
                         .help("点亮")
                     } else if comment.lights > 0 {
                         Label("\(comment.lights)", systemImage: "hand.thumbsup")
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -414,10 +414,10 @@ private struct CommentRowView: View {
                 if let quote = comment.quoteContent, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         if let name = comment.quoteUsername, !name.isEmpty {
-                            Text(name).font(.caption.weight(.semibold))
+                            Text(name).scaledFont(11, weight: .semibold)
                         }
                         Text(HTMLText.parse(quote).text)
-                            .font(.callout)
+                            .scaledFont(12)
                             .foregroundStyle(.secondary)
                             .lineLimit(3)
                     }
@@ -429,7 +429,7 @@ private struct CommentRowView: View {
 
                 if !parsed.text.isEmpty {
                     Text(parsed.text)
-                        .font(.body)
+                        .scaledFont(13)
                         .textSelection(.enabled)
                 }
 
@@ -470,14 +470,14 @@ private struct CommentRowView: View {
                         .buttonStyle(.link)
                     }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 .foregroundStyle(.secondary)
 
                 if expanded {
                     VStack(alignment: .leading, spacing: 0) {
                         if subReplies.isEmpty {
                             Text("加载中…")
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 6)
                         }

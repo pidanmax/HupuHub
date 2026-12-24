@@ -58,7 +58,7 @@ struct ProfileView: View {
         .sheet(isPresented: $showLogin) {
             VStack(spacing: 0) {
                 HStack {
-                    Text("登录虎扑").font(.headline)
+                    Text("登录虎扑").scaledFont(13, weight: .semibold)
                     Spacer()
                     Button("取消") { showLogin = false }
                 }
@@ -73,9 +73,9 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showCookieLogin) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("粘贴 Cookie 登录").font(.headline)
+                Text("粘贴 Cookie 登录").scaledFont(13, weight: .semibold)
                 Text("从浏览器复制虎扑的 Cookie 字符串粘贴到这里（需包含 u= 字段）。")
-                    .font(.callout)
+                    .scaledFont(12)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $cookieDraft)
                     .font(.body.monospaced())
@@ -103,7 +103,7 @@ struct ProfileView: View {
     private var loggedOutContent: some View {
         VStack(spacing: 16) {
             Image(systemName: "person.crop.circle")
-                .font(.system(size: 56))
+                .scaledFont(56)
                 .foregroundStyle(.secondary)
             Text("登录后可查看我的发帖、收藏和消息，也能打分、评论、发帖")
                 .foregroundStyle(.secondary)
@@ -141,10 +141,10 @@ struct ProfileView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
                                 Text(profile.nickname)
-                                    .font(.title3.weight(.bold))
+                                    .scaledFont(15, weight: .bold)
                                 if !profile.levelDesc.isEmpty {
                                     Text(profile.levelDesc)
-                                        .font(.caption)
+                                        .scaledFont(11)
                                         .padding(.horizontal, 6).padding(.vertical, 2)
                                         .background(Color.orange.opacity(0.18),
                                                     in: Capsule())
@@ -158,7 +158,7 @@ struct ProfileView: View {
                                     Text(profile.regTimeStr)
                                 }
                             }
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                             HStack(spacing: 16) {
                                 statText("发帖", profile.postCount)
@@ -168,7 +168,7 @@ struct ProfileView: View {
                                 statText("关注", profile.followCount)
                                 statText("粉丝", profile.beFollowCount)
                             }
-                            .font(.callout)
+                            .scaledFont(12)
                         }
                     }
                     .padding(.vertical, 6)
@@ -192,7 +192,7 @@ struct ProfileView: View {
                             Spacer()
                             if session.unreadCount > 0 {
                                 Text("\(session.unreadCount)")
-                                    .font(.caption.weight(.bold))
+                                    .scaledFont(11, weight: .bold)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7).padding(.vertical, 2)
                                     .background(Color.red, in: Capsule())
@@ -262,13 +262,13 @@ private struct ThreadRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.body.weight(.medium)).lineLimit(2)
+            Text(title).scaledFont(13, weight: .medium).lineLimit(2)
             HStack(spacing: 10) {
                 if !topic.isEmpty { Text(topic) }
                 Text("回复 \(replies)")
                 if lights > 0 { Text("亮了 \(lights)") }
             }
-            .font(.caption)
+            .scaledFont(11)
             .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
@@ -341,13 +341,13 @@ struct UserReplyListView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         if !item.threadTitle.isEmpty {
                             Text(item.threadTitle)
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
                         if let quote = item.quoteContent, !quote.isEmpty {
                             Text(HTMLText.parse(quote).text)
-                                .font(.callout)
+                                .scaledFont(12)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .padding(8)
@@ -359,7 +359,7 @@ struct UserReplyListView: View {
                             .lineLimit(3)
                         if item.lightCount > 0 {
                             Label("\(item.lightCount)", systemImage: "hand.thumbsup")
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -571,22 +571,22 @@ struct MessageView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(item.username).font(.body.weight(.semibold))
+                    Text(item.username).scaledFont(13, weight: .semibold)
                     if !item.publishTime.isEmpty {
                         Text(item.publishTime)
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     if item.lightNum > 0 {
                         Label("\(item.lightNum)", systemImage: "hand.thumbsup")
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                     }
                 }
                 if let quote = item.quoteContent, !quote.isEmpty {
                     Text(HTMLText.parse(quote).text)
-                        .font(.callout)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -596,7 +596,7 @@ struct MessageView: View {
                 }
                 if !item.threadTitle.isEmpty {
                     Text(item.threadTitle)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -641,11 +641,11 @@ struct PostHistoryView: View {
             if session.history.entries.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "clock.arrow.circlepath")
-                        .font(.largeTitle)
+                        .scaledFont(26)
                         .foregroundStyle(.secondary)
                     Text("暂无浏览历史").foregroundStyle(.secondary)
                     Text("看过的帖子会保存在本机，最多保留最近 \(PostHistory.limit) 条。")
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -655,7 +655,7 @@ struct PostHistoryView: View {
                         NavigationLink { PostDetailView(tid: entry.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.title)
-                                    .font(.body.weight(.medium))
+                                    .scaledFont(13, weight: .medium)
                                     .lineLimit(2)
                                 HStack(spacing: 8) {
                                     if !entry.topic.isEmpty { Text(entry.topic) }
@@ -663,7 +663,7 @@ struct PostHistoryView: View {
                                     Text(entry.viewedAt.formatted(
                                         .relative(presentation: .named)))
                                 }
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 4)
