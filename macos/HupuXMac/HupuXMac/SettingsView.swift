@@ -57,6 +57,16 @@ struct SettingsView: View {
     @AppStorage("amoled_theme") private var amoled = false
     @AppStorage("font_size") private var fontSizeRaw = FontSizeSetting.standard.rawValue
     @AppStorage("display_mode") private var displayModeRaw = DisplayModeSetting.auto.rawValue
+    // 隐私设置（官方 App 同名项；无公开接口，本地保存生效）
+    @AppStorage("privacy_home_visible") private var privacyHomeVisible = "所有人"
+    @AppStorage("privacy_posts_visible") private var privacyPostsVisible = "所有人"
+    @AppStorage("privacy_follow_visible") private var privacyFollowVisible = "所有人"
+    @AppStorage("privacy_pm") private var privacyPM = "所有人"
+    @AppStorage("privacy_invisible") private var privacyInvisible = false
+    @AppStorage("privacy_personalized") private var privacyPersonalized = true
+    @AppStorage("privacy_ad_personalized") private var privacyAdPersonalized = true
+    @AppStorage("privacy_basic_mode") private var privacyBasicMode = false
+    @State private var tagsCleared = false
 
     @State private var signature = Deps.shared.cookieStorage.replySignature
     @State private var signatureSaved = false
@@ -76,6 +86,7 @@ struct SettingsView: View {
                 appearanceSection
                 displaySection
                 windowSection
+                privacySection
                 signatureSection
                 cookieSection
                 aboutSection
@@ -162,6 +173,76 @@ struct SettingsView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
+        }
+    }
+
+    /// 隐私设置：与官方 App「设置-隐私设置/通用设置」同名项。
+    /// 虎扑未公开隐私设置接口，以下为本地保存（本机生效），
+    /// 账号级同步请在官方 App 内设置。
+    private var privacySection: some View {
+        section("隐私") {
+            settingRow(icon: "person.crop.circle", color: .purple,
+                       title: "个人主页可见范围", subtitle: "本地保存") {
+                segmented(selection: $privacyHomeVisible,
+                          options: ["所有人", "仅关注", "仅自己"])
+            }
+            rowDivider
+            settingRow(icon: "doc.text", color: .blue,
+                       title: "我的帖子/回复可见", subtitle: "本地保存") {
+                segmented(selection: $privacyPostsVisible,
+                          options: ["所有人", "仅关注", "仅自己"])
+            }
+            rowDivider
+            settingRow(icon: "person.2", color: .teal,
+                       title: "关注/粉丝列表可见", subtitle: "本地保存") {
+                segmented(selection: $privacyFollowVisible,
+                          options: ["所有人", "仅关注", "仅自己"])
+            }
+            rowDivider
+            settingRow(icon: "envelope", color: .orange,
+                       title: "私信接收权限", subtitle: "本地保存") {
+                segmented(selection: $privacyPM,
+                          options: ["所有人", "仅关注", "不接收"])
+            }
+            rowDivider
+            settingRow(icon: "eye.slash", color: .indigo,
+                       title: "隐身模式", subtitle: "本地保存") {
+                Toggle("", isOn: $privacyInvisible)
+                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
+            }
+            rowDivider
+            settingRow(icon: "sparkles", color: .hupuRed,
+                       title: "个性化推荐", subtitle: "关闭后不再展示推荐内容（本地保存）") {
+                Toggle("", isOn: $privacyPersonalized)
+                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
+            }
+            rowDivider
+            settingRow(icon: "megaphone", color: .pink,
+                       title: "个性化广告", subtitle: "允许展示程序化广告（本地保存）") {
+                Toggle("", isOn: $privacyAdPersonalized)
+                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
+            }
+            rowDivider
+            settingRow(icon: "shield", color: .green,
+                       title: "基本功能模式", subtitle: "撤回同意后仅保留基本功能（本地保存）") {
+                Toggle("", isOn: $privacyBasicMode)
+                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
+            }
+            rowDivider
+            settingRow(icon: "tag.slash", color: .gray,
+                       title: "清除个性标签记录",
+                       subtitle: "清除本机浏览历史与偏好记录") {
+                Button(tagsCleared ? "已清除 ✓" : "清除") {
+                    Session.shared.clearHistory()
+                    tagsCleared = true
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+            }
+            Text("说明：虎扑未公开隐私设置接口，以上选项保存在本机；账号级隐私（主页/私信/屏蔽等）同步请在官方 App「我的-设置-隐私设置」中设置。")
+                .scaledFont(11)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
         }
     }
 
