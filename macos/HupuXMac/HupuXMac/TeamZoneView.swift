@@ -85,6 +85,8 @@ struct TeamZoneView: View {
                     Divider()
                     tabContent(data)
                 }
+            } else {
+                LoadingErrorView()
             }
         }
         .navigationTitle(store.data?.header.fullName ?? store.teamName)

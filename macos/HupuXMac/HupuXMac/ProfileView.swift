@@ -124,124 +124,176 @@ struct ProfileView: View {
     }
 
     private var loggedInContent: some View {
-        List {
-            Section {
-                if let profile = store.profile {
-                    HStack(spacing: 14) {
-                        AsyncImage(url: URL(string: profile.avatar)) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill()
-                            } else {
-                                Color.secondary.opacity(0.12)
-                            }
-                        }
-                        .frame(width: 60, height: 60)
-                        .clipShape(Circle())
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text(profile.nickname)
-                                    .scaledFont(15, weight: .bold)
-                                if !profile.levelDesc.isEmpty {
-                                    Text(profile.levelDesc)
-                                        .scaledFont(11)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Color.orange.opacity(0.18),
-                                                    in: Capsule())
-                                }
-                            }
-                            HStack(spacing: 12) {
-                                if !profile.location.isEmpty {
-                                    Text(profile.location)
-                                }
-                                if !profile.regTimeStr.isEmpty {
-                                    Text(profile.regTimeStr)
-                                }
-                            }
-                            .scaledFont(11)
-                            .foregroundStyle(.secondary)
-                            HStack(spacing: 16) {
-                                statText("发帖", profile.postCount)
-                                statText("回帖", profile.replyCount)
-                                statText("被推荐", profile.beRecommendCount)
-                                statText("被亮", profile.beLightCount)
-                                statText("关注", profile.followCount)
-                                statText("粉丝", profile.beFollowCount)
-                            }
-                            .scaledFont(12)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                } else if store.loading {
-                    HStack { ProgressView(); Text("加载资料…") }
-                } else if let error = store.errorMessage {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(error).foregroundStyle(.secondary)
-                        Button("重试") { Task { await store.load() } }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                profileCard
+                if let uid = store.profile?.uid ?? session.uid {
+                    menuCard(uid: uid)
                 }
-            }
-
-            if let uid = store.profile?.uid ?? session.uid {
-                Section {
-                    NavigationLink {
-                        MessageView()
-                    } label: {
-                        HStack {
-                            Label("消息中心", systemImage: "bell")
-                            Spacer()
-                            if session.unreadCount > 0 {
-                                Text("\(session.unreadCount)")
-                                    .scaledFont(11, weight: .bold)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 7).padding(.vertical, 2)
-                                    .background(Color.red, in: Capsule())
-                            }
-                        }
-                    }
-                    NavigationLink {
-                        UserThreadListView(uid: uid)
-                    } label: {
-                        Label("我的发帖", systemImage: "doc.text")
-                    }
-                    NavigationLink {
-                        UserReplyListView(uid: uid)
-                    } label: {
-                        Label("我的回帖", systemImage: "arrowshape.turn.up.left")
-                    }
-                    NavigationLink {
-                        UserRecommendListView(uid: uid)
-                    } label: {
-                        Label("我的推荐", systemImage: "hand.thumbsup")
-                    }
-                    NavigationLink {
-                        UserFavoriteListView()
-                    } label: {
-                        Label("我的收藏", systemImage: "star")
-                    }
-                    NavigationLink {
-                        PostHistoryView()
-                    } label: {
-                        HStack {
-                            Label("浏览历史", systemImage: "clock.arrow.circlepath")
-                            Spacer()
-                            if !session.history.entries.isEmpty {
-                                Text("\(session.history.entries.count)")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section {
-                Button("退出登录", role: .destructive) {
+                Button(role: .destructive) {
                     session.logout()
                     store.profile = nil
+                } label: {
+                    Text("退出登录")
+                        .scaledFont(13, weight: .medium)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .cardStyle()
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var profileCard: some View {
+        if let profile = store.profile {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    AsyncImage(url: URL(string: profile.avatar)) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.secondary.opacity(0.12)
+                        }
+                    }
+                    .frame(width: 64, height: 64)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Color.hupuRed.opacity(0.35), lineWidth: 2))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(profile.nickname)
+                                .scaledFont(17, weight: .bold)
+                            if !profile.levelDesc.isEmpty {
+                                Text(profile.levelDesc)
+                                    .scaledFont(11, weight: .semibold)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Color.orange, in: Capsule())
+                            }
+                        }
+                        HStack(spacing: 12) {
+                            if !profile.location.isEmpty {
+                                Label(profile.location, systemImage: "mappin")
+                            }
+                            if !profile.regTimeStr.isEmpty {
+                                Text(profile.regTimeStr)
+                            }
+                        }
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                Divider()
+                HStack(spacing: 0) {
+                    statColumn("发帖", profile.postCount)
+                    statColumn("回帖", profile.replyCount)
+                    statColumn("被推荐", profile.beRecommendCount)
+                    statColumn("被亮", profile.beLightCount)
+                    statColumn("关注", profile.followCount)
+                    statColumn("粉丝", profile.beFollowCount)
                 }
             }
+            .padding(16)
+            .cardStyle(cornerRadius: 16)
+        } else if store.loading {
+            HStack { ProgressView(); Text("加载资料…") }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .cardStyle(cornerRadius: 16)
+        } else if let error = store.errorMessage {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(error).foregroundStyle(.secondary)
+                Button("重试") { Task { await store.load() } }
+            }
+            .padding(16)
+            .cardStyle(cornerRadius: 16)
         }
-        .listStyle(.inset)
+    }
+
+    private func statColumn(_ label: String, _ value: Int32) -> some View {
+        VStack(spacing: 3) {
+            Text("\(value)")
+                .scaledFont(15, weight: .bold, monospacedDigit: true)
+            Text(label)
+                .scaledFont(11)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func menuCard(uid: String) -> some View {
+        VStack(spacing: 0) {
+            menuRow(title: "消息中心", icon: "bell.fill", color: .hupuRed,
+                    badge: session.unreadCount) { MessageView() }
+            Divider().padding(.leading, 52)
+            menuRow(title: "我的发帖", icon: "doc.text.fill", color: .blue) {
+                UserThreadListView(uid: uid)
+            }
+            Divider().padding(.leading, 52)
+            menuRow(title: "我的回帖", icon: "arrowshape.turn.up.left.fill",
+                    color: .green) { UserReplyListView(uid: uid) }
+            Divider().padding(.leading, 52)
+            menuRow(title: "我的推荐", icon: "hand.thumbsup.fill",
+                    color: .orange) { UserRecommendListView(uid: uid) }
+            Divider().padding(.leading, 52)
+            menuRow(title: "我的收藏", icon: "star.fill", color: .yellow) {
+                UserFavoriteListView()
+            }
+            Divider().padding(.leading, 52)
+            menuRow(title: "浏览历史", icon: "clock.arrow.circlepath",
+                    color: .purple,
+                    trailing: session.history.entries.isEmpty
+                        ? "" : "\(session.history.entries.count)") {
+                PostHistoryView()
+            }
+        }
+        .padding(.vertical, 4)
+        .cardStyle(cornerRadius: 16)
+    }
+
+    private func menuRow<Destination: View>(
+        title: String, icon: String, color: Color,
+        badge: Int = 0, trailing: String = "",
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .scaledFont(13)
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(color, in: RoundedRectangle(cornerRadius: 7))
+                Text(title).scaledFont(13)
+                Spacer()
+                if badge > 0 {
+                    Text("\(badge)")
+                        .scaledFont(11, weight: .bold)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.hupuRed, in: Capsule())
+                }
+                if !trailing.isEmpty {
+                    Text(trailing)
+                        .scaledFont(12)
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .scaledFont(11, weight: .semibold)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func statText(_ label: String, _ value: Int32) -> some View {
