@@ -47,20 +47,18 @@ struct ScoreView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                tagBar
-                Divider()
-                content
-            }
-            .toolbar {
-                ToolbarItem {
-                    Button {
-                        Task { await store.load(refresh: true) }
-                    } label: {
+                HStack(spacing: 2) {
+                    tagBar
+                    Button { Task { await store.load(refresh: true) } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .buttonStyle(.plain)
                     .keyboardShortcut("r", modifiers: .command)
                     .help("刷新 (⌘R)")
+                    .padding(.trailing, 12)
                 }
+                Divider()
+                content
             }
         }
         .task { await store.load() }

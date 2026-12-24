@@ -76,6 +76,16 @@ struct TeamZoneView: View {
             } else if let data = store.data {
                 VStack(spacing: 0) {
                     header(data)
+                    HStack {
+                        Spacer()
+                        Button { Task { await store.load(refresh: true) } } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("r", modifiers: .command)
+                        .help("刷新 (⌘R)")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 6)
                     Divider()
                     Picker("", selection: $tab) {
                         ForEach(Tab.allCases) { item in
@@ -93,27 +103,19 @@ struct TeamZoneView: View {
                 LoadingErrorView()
             }
         }
-        .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await store.load(refresh: true) }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("刷新 (⌘R)")
-            }
-        }
         .task { if store.data == nil { await store.load() } }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
-                PlayerDetailView(route: route)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("关闭") { selectedPlayer = nil }
-                                .keyboardShortcut(.cancelAction)
-                        }
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("关闭") { selectedPlayer = nil }
+                            .keyboardShortcut(.cancelAction)
+                        Spacer()
                     }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    Divider()
+                    PlayerDetailView(route: route)
+                }
             }
             .frame(minWidth: 760, minHeight: 560)
         }
@@ -958,11 +960,14 @@ struct TeamDetailSheetView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
+            .safeAreaInset(edge: .top) {
+                HStack {
                     Button("关闭", action: onClose)
                         .keyboardShortcut(.cancelAction)
+                    Spacer()
                 }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.bar)
             }
         }
         .frame(minWidth: 480, minHeight: 420)
