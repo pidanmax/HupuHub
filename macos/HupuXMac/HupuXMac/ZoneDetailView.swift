@@ -99,6 +99,41 @@ struct ZoneDetailView: View {
                 Divider()
             }
 
+            HStack(spacing: 14) {
+                Spacer()
+                if TeamZoneService.target(for: store.route.topicId) != nil {
+                    NavigationLink {
+                        TeamZoneView(topicId: store.route.topicId,
+                                     teamName: store.detail?.name ?? store.route.name)
+                    } label: { Label("球队", systemImage: "sportscourt") }
+                    .help("球队赛程 / 球员 / 数据 / 薪资")
+                }
+                if let league = SportsLeague.forZone(
+                    store.route.topicId, name: store.detail?.name ?? store.route.name) {
+                    NavigationLink {
+                        LeagueStandingsView(league: league)
+                    } label: { Label(league.tableTitle, systemImage: "list.number") }
+                    .help("\(league.label)\(league.tableTitle)与球员榜")
+                }
+                Button { showNewPost = true } label: {
+                    Label("发帖", systemImage: "square.and.pencil")
+                }
+                .buttonStyle(.plain)
+                .disabled(!session.isLoggedIn)
+                .help(session.isLoggedIn ? "在这个专区发帖" : "登录后可发帖")
+                Button(store.isFollowed ? "已关注" : "关注") {
+                    Task { await store.toggleFollow() }
+                }
+                .buttonStyle(.plain)
+                Button { Task { await store.loadFirst() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("r", modifiers: .command)
+                .help("刷新 (⌘R)")
+            }
+            .padding(.horizontal, 16).padding(.top, 10)
+
             Picker("", selection: $store.sort) {
                 ForEach(ZoneDetailStore.Sort.allCases) { sort in
                     Text(sort.rawValue).tag(sort)
@@ -139,53 +174,6 @@ struct ZoneDetailView: View {
                     .padding(.vertical, 12)
                     .buttonStyle(.plain)
                 }
-            }
-        }
-        .toolbar {
-            if TeamZoneService.target(for: store.route.topicId) != nil {
-                ToolbarItem {
-                    NavigationLink {
-                        TeamZoneView(topicId: store.route.topicId,
-                                     teamName: store.detail?.name ?? store.route.name)
-                    } label: {
-                        Label("球队", systemImage: "sportscourt")
-                    }
-                    .help("球队赛程 / 球员 / 数据 / 薪资")
-                }
-            }
-            if let league = SportsLeague.forZone(
-                store.route.topicId, name: store.detail?.name ?? store.route.name) {
-                ToolbarItem {
-                    NavigationLink {
-                        LeagueStandingsView(league: league)
-                    } label: {
-                        Label(league.tableTitle, systemImage: "list.number")
-                    }
-                    .help("\(league.label)\(league.tableTitle)与球员榜")
-                }
-            }
-            ToolbarItem {
-                Button {
-                    showNewPost = true
-                } label: {
-                    Label("发帖", systemImage: "square.and.pencil")
-                }
-                .disabled(!session.isLoggedIn)
-                .help(session.isLoggedIn ? "在这个专区发帖" : "登录后可发帖")
-            }
-            ToolbarItem {
-                Button(store.isFollowed ? "已关注" : "关注") {
-                    Task { await store.toggleFollow() }
-                }
-            }
-            ToolbarItem {
-                Button {
-                    Task { await store.loadFirst() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                .help("刷新 (⌘R)")
             }
         }
         .sheet(isPresented: $showNewPost) {
