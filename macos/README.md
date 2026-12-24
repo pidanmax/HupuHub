@@ -103,3 +103,5 @@ CI：`.github/workflows/macos-swift.yml`，手动触发或推送
 震动、UIViewRepresentable 等），Mac 版用 AppKit/SwiftUI 等价交互替代，
 功能对齐但手势不照搬；「SwiftUI 为主」的文件仍可能含
 `navigationBarTitleDisplayMode` 等 iOS 专属修饰符，移植时逐处处理。
+
+> CI 备注：2026-12-24 首轮 macOS Swift 构建（run 51600909999）因 hosted runner 未接取、GitHub 内部错误被取消，未进入构建步骤；重新推送触发新一轮。
