@@ -1,0 +1,479 @@
+//
+//  PostDetailView.swift
+//  HupuXMac
+//
+//  帖子详情：正文（HTML）+ 评论（正序楼层、分页加载、楼中楼展开）。
+//  数据走 Shared 层 fetchPost / fetchReplyList / fetchSubReplies，
+//  与 iOS 版未登录只读路径一致；点赞/收藏/回复等登录功能随「我的」页一并移植。
+//
+
+import Shared
+import SwiftUI
+
+@MainActor
+final class PostDetailStore: ObservableObject {
+    @Published var detail: PostDetail?
+    @Published var comments: [Comment] = []
+    @Published var loading = false
+    @Published var loadingMore = false
+    @Published var hasMoreComments = false
+    @Published var errorMessage: String?
+    @Published var subReplies: [String: [Comment]] = [:]
+    @Published var expandedPids: Set<String> = []
+    @Published var isCollected = false
+    @Published var isRecommended = false
+    @Published var likedPids: Set<String> = []
+    @Published var replyDraft = ""
+    @Published var replyTarget: Comment?
+    @Published var sendingReply = false
+    @Published var notice: String?
+
+    private var commentPage = 1
+    let tid: String
+
+    init(tid: String) { self.tid = tid }
+
+    func load() async {
+        guard !loading, detail == nil else { return }
+        loading = true
+        errorMessage = nil
+        defer { loading = false }
+        do {
+            let post = try await Deps.shared.hupuScraper.fetchPost(tid: tid)
+            detail = post
+            isRecommended = post.isRecommended
+            var seen = Set<String>()
+            comments = post.initialReplies.filter { seen.insert($0.pid).inserted }
+            hasMoreComments = post.hasMoreComments || Int(post.replies) > comments.count
+            commentPage = 1
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadMoreComments() async {
+        guard !loadingMore, hasMoreComments else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        let next = commentPage + 1
+        guard let pair = try? await Deps.shared.hupuScraper
+            .fetchReplyList(tid: tid, page: Int32(next)) else { return }
+        let page = pair.first as? [Comment] ?? []
+        var seen = Set(comments.map(\.pid))
+        let more = page.filter { seen.insert($0.pid).inserted }
+        // 移动版有时忽略 page 重复返回第一页：没有新楼层就停，避免死循环翻页。
+        guard !more.isEmpty else {
+            hasMoreComments = false
+            return
+        }
+        comments += more
+        hasMoreComments = pair.second?.boolValue ?? false
+        commentPage = next
+    }
+
+    var isLoggedIn: Bool { Deps.shared.cookieStorage.isLoggedIn }
+
+    func toggleCollect() async {
+        guard requireLogin(), let tidValue = Int64(tid) else { return }
+        do {
+            if isCollected {
+                try await Deps.shared.desktopScraper.uncollectThread(tid: tidValue)
+            } else {
+                try await Deps.shared.desktopScraper.collectThread(tid: tidValue)
+            }
+            isCollected.toggle()
+            notice = isCollected ? "已收藏" : "已取消收藏"
+        } catch {
+            notice = "操作失败：\(error.localizedDescription)"
+        }
+    }
+
+    func toggleRecommend() async {
+        guard requireLogin(), let tidValue = Int64(tid),
+              let fidValue = Int64(detail?.fid ?? "") else {
+            if isLoggedIn { notice = "缺少版块信息，无法推荐" }
+            return
+        }
+        do {
+            let status: Int32 = isRecommended ? 0 : 1
+            try await Deps.shared.desktopScraper.recommendThread(
+                tid: tidValue, fid: fidValue, recommendStatus: status)
+            isRecommended.toggle()
+            notice = isRecommended ? "已推荐" : "已取消推荐"
+        } catch {
+            notice = "操作失败：\(error.localizedDescription)"
+        }
+    }
+
+    func toggleLike(_ comment: Comment) async {
+        guard requireLogin(), let tidValue = Int64(tid) else { return }
+        let pid = Int64(comment.pid) ?? 0
+        let puid = Int64(comment.authorPuid) ?? 0
+        let fid = Int64(detail?.fid ?? "") ?? 0
+        do {
+            if likedPids.contains(comment.pid) {
+                try await Deps.shared.desktopScraper.cancelLightReply(
+                    pid: pid, tid: tidValue, puid: puid, fid: fid)
+                likedPids.remove(comment.pid)
+            } else {
+                try await Deps.shared.desktopScraper.lightReply(
+                    pid: pid, tid: tidValue, puid: puid, fid: fid)
+                likedPids.insert(comment.pid)
+            }
+        } catch {
+            notice = "点亮失败：\(error.localizedDescription)"
+        }
+    }
+
+    func submitReply() async {
+        let content = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty, requireLogin(), let detail else { return }
+        sendingReply = true
+        defer { sendingReply = false }
+        let signature = Deps.shared.cookieStorage.replySignature
+        let full = signature.isEmpty ? content : content + "\n" + signature
+        do {
+            try await Deps.shared.desktopScraper.createReply(
+                tid: tid, fid: detail.fid, topicId: detail.topicId,
+                quoteId: replyTarget?.pid ?? "0", content: full)
+            replyDraft = ""
+            replyTarget = nil
+            notice = "回复已发布"
+            // 重新拉取让新回复出现在列表里
+            self.detail = nil
+            await load()
+        } catch {
+            notice = "回复失败，草稿已保留：\(error.localizedDescription)"
+        }
+    }
+
+    private func requireLogin() -> Bool {
+        if isLoggedIn { return true }
+        notice = "请先在「我的」页登录"
+        return false
+    }
+
+    func toggleSubReplies(for comment: Comment) async {
+        if expandedPids.contains(comment.pid) {
+            expandedPids.remove(comment.pid)
+            return
+        }
+        expandedPids.insert(comment.pid)
+        guard subReplies[comment.pid] == nil else { return }
+        if let fetched = try? await Deps.shared.hupuScraper
+            .fetchSubReplies(tid: tid, parentPid: comment.pid) {
+            subReplies[comment.pid] = fetched
+        }
+    }
+}
+
+struct PostDetailView: View {
+    @StateObject private var store: PostDetailStore
+    @State private var bodyHeight: CGFloat = 120
+
+    init(tid: String) {
+        _store = StateObject(wrappedValue: PostDetailStore(tid: tid))
+    }
+
+    var body: some View {
+        Group {
+            if store.loading && store.detail == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let error = store.errorMessage, store.detail == nil {
+                VStack(spacing: 12) {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("重试") { Task { await store.load() } }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let detail = store.detail {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        header(detail)
+                        HTMLBodyView(html: detail.content, height: $bodyHeight)
+                            .frame(height: bodyHeight)
+                        Divider()
+                        commentsSection(detail)
+                        Divider()
+                        replySection
+                    }
+                    .padding(20)
+                    .frame(maxWidth: 860, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .navigationTitle(store.detail?.title ?? "帖子详情")
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    Task { await store.toggleCollect() }
+                } label: {
+                    Image(systemName: store.isCollected ? "star.fill" : "star")
+                }
+                .help(store.isCollected ? "取消收藏" : "收藏")
+            }
+            ToolbarItem {
+                Button {
+                    Task { await store.toggleRecommend() }
+                } label: {
+                    Image(systemName: store.isRecommended
+                          ? "hand.thumbsup.fill" : "hand.thumbsup")
+                }
+                .help(store.isRecommended ? "取消推荐" : "推荐")
+            }
+            ToolbarItem {
+                Button {
+                    if let url = URL(string: "https://bbs.hupu.com/\(store.tid).html") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Image(systemName: "safari")
+                }
+                .help("在浏览器打开原帖")
+            }
+        }
+        .task { await store.load() }
+    }
+
+    private func header(_ detail: PostDetail) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(detail.title)
+                .font(.title2.weight(.bold))
+                .textSelection(.enabled)
+            HStack(spacing: 10) {
+                if !detail.authorAvatar.isEmpty,
+                   let url = URL(string: detail.authorAvatar) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.secondary.opacity(0.15)
+                        }
+                    }
+                    .frame(width: 32, height: 32)
+                    .clipShape(Circle())
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(detail.author).font(.body.weight(.semibold))
+                    HStack(spacing: 8) {
+                        if !detail.topicName.isEmpty { Text(detail.topicName) }
+                        if !detail.time.isEmpty { Text(detail.time) }
+                        if !detail.location.isEmpty { Text(detail.location) }
+                        Text("浏览 \(detail.views)")
+                        Text("回复 \(detail.replies)")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var replySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let target = store.replyTarget {
+                HStack(spacing: 8) {
+                    Text("回复 \(target.username)：\(HTMLText.parse(target.content).text)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button("取消") { store.replyTarget = nil }
+                        .buttonStyle(.link)
+                }
+            }
+            if let notice = store.notice {
+                Text(notice).font(.callout).foregroundStyle(Color.red)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                TextEditor(text: $store.replyDraft)
+                    .font(.body)
+                    .frame(height: 64)
+                    .overlay(RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.3)))
+                Button(store.sendingReply ? "发送中…" : "回复") {
+                    Task { await store.submitReply() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.sendingReply
+                          || store.replyDraft.trimmingCharacters(
+                              in: .whitespacesAndNewlines).isEmpty)
+            }
+            if !store.isLoggedIn {
+                Text("登录后可回复、收藏、推荐和点亮评论")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func commentsSection(_ detail: PostDetail) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("全部评论 · \(detail.replies)")
+                .font(.headline)
+                .padding(.bottom, 8)
+
+            ForEach(store.comments, id: \.pid) { comment in
+                CommentRowView(
+                    comment: comment,
+                    subReplies: store.subReplies[comment.pid] ?? [],
+                    expanded: store.expandedPids.contains(comment.pid),
+                    liked: store.likedPids.contains(comment.pid),
+                    onToggleSubReplies: {
+                        Task { await store.toggleSubReplies(for: comment) }
+                    },
+                    onLike: { Task { await store.toggleLike(comment) } },
+                    onReply: { store.replyTarget = comment }
+                )
+                Divider()
+            }
+
+            if store.hasMoreComments {
+                Button(store.loadingMore ? "加载中…" : "加载更多评论") {
+                    Task { await store.loadMoreComments() }
+                }
+                .disabled(store.loadingMore)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+            } else if !store.comments.isEmpty {
+                Text("没有更多评论了")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+        }
+    }
+}
+
+private struct CommentRowView: View {
+    let comment: Comment
+    var subReplies: [Comment] = []
+    var expanded = false
+    var liked = false
+    var onToggleSubReplies: (() -> Void)? = nil
+    var onLike: (() -> Void)? = nil
+    var onReply: (() -> Void)? = nil
+    var isSubReply = false
+
+    var body: some View {
+        let parsed = HTMLText.parse(comment.content)
+        HStack(alignment: .top, spacing: 10) {
+            AsyncImage(url: URL(string: comment.avatar)) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color.secondary.opacity(0.15)
+                }
+            }
+            .frame(width: 32, height: 32)
+            .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(comment.username).font(.body.weight(.semibold))
+                    if comment.isAuthor {
+                        Text("楼主")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                    Spacer()
+                    if let onLike {
+                        Button(action: onLike) {
+                            Label("\(comment.lights + (liked ? 1 : 0))",
+                                  systemImage: liked
+                                      ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                .font(.caption)
+                                .foregroundStyle(liked ? Color.red : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("点亮")
+                    } else if comment.lights > 0 {
+                        Label("\(comment.lights)", systemImage: "hand.thumbsup")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let quote = comment.quoteContent, !quote.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let name = comment.quoteUsername, !name.isEmpty {
+                            Text(name).font(.caption.weight(.semibold))
+                        }
+                        Text(HTMLText.parse(quote).text)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.secondary.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+
+                if !parsed.text.isEmpty {
+                    Text(parsed.text)
+                        .font(.body)
+                        .textSelection(.enabled)
+                }
+
+                ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, urlString in
+                    if let url = URL(string: urlString) {
+                        AsyncImage(url: url) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
+                            } else {
+                                Color.secondary.opacity(0.1)
+                                    .frame(height: 120)
+                            }
+                        }
+                        .frame(maxWidth: 420, alignment: .leading)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .onTapGesture { NSWorkspace.shared.open(url) }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    if !comment.time.isEmpty { Text(comment.time) }
+                    if !comment.location.isEmpty { Text(comment.location) }
+                    if !isSubReply, let onReply {
+                        Button("回复", action: onReply)
+                            .buttonStyle(.link)
+                    }
+                    if !isSubReply, comment.replyCount > 0, let onToggleSubReplies {
+                        Button(expanded ? "收起回复" : "\(comment.replyCount) 条回复") {
+                            onToggleSubReplies()
+                        }
+                        .buttonStyle(.link)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if expanded {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if subReplies.isEmpty {
+                            Text("加载中…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                        }
+                        ForEach(subReplies, id: \.pid) { sub in
+                            CommentRowView(comment: sub, isSubReply: true)
+                            Divider()
+                        }
+                    }
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.25))
+                            .frame(width: 2)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 10)
+    }
+}
