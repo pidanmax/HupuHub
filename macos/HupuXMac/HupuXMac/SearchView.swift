@@ -213,8 +213,7 @@ struct SearchView: View {
                 in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .topBarRow()
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
     }

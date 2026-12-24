@@ -57,6 +57,7 @@ struct ScoreView: View {
                     .help("刷新 (⌘R)")
                     .padding(.trailing, 12)
                 }
+                .topBarRow()
                 Divider()
                 content
             }
@@ -114,7 +115,7 @@ struct ScoreView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
         }
     }
 

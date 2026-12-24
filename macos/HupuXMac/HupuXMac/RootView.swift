@@ -101,6 +101,9 @@ struct RootView: View {
             // 板块切换瞬间干净替换：无过渡、无动画，
             // 标题栏不显示标题，左上角位置纹丝不动。
             detailView
+                // 系统工具栏全隐藏：巨大圆形返回钮不再出现，
+                // 标题栏高度恒定；返回改走页内小号按钮。
+                .toolbar(.hidden, for: .windowToolbar)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
