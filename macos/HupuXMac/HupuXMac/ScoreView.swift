@@ -93,7 +93,7 @@ struct ScoreView: View {
                             .foregroundStyle(selected ? Color.white : Color.primary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
-                            .background(selected ? Color.red : Color.secondary.opacity(0.1),
+                            .background(selected ? Color.hupuRed : Color.secondary.opacity(0.1),
                                         in: Capsule())
                             .overlay(
                                 Capsule().stroke(
@@ -132,9 +132,9 @@ struct ScoreView: View {
                                 HStack(spacing: 8) {
                                     Text(day.label)
                                         .scaledFont(15, weight: .bold)
-                                        .foregroundStyle(day.isToday ? Color.red : Color.primary)
+                                        .foregroundStyle(day.isToday ? Color.hupuRed : Color.primary)
                                     if day.isToday {
-                                        StatusBadge(text: "今天", color: .red)
+                                        StatusBadge(text: "今天", color: .hupuRed)
                                     }
                                     Text("\(day.matches.count) 场")
                                         .scaledFont(11)
@@ -170,7 +170,7 @@ private struct MatchRowView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 StatusBadge(text: match.statusDesc.isEmpty ? match.status : match.statusDesc,
-                            color: match.isLive ? .red
+                            color: match.isLive ? .hupuRed
                                 : (match.isFinished ? .secondary : .blue))
                 if !match.competition.isEmpty {
                     Text(match.competition)
@@ -203,12 +203,13 @@ private struct MatchRowView: View {
                     Spacer(minLength: 16)
                     Text(side.score.isEmpty ? "-" : side.score)
                         .scaledFont(19, weight: .bold, monospacedDigit: true)
-                        .foregroundStyle(isWinner(side) ? Color.primary : Color.secondary)
+                        .foregroundStyle(match.isLive ? Color.hupuRed
+                            : (isWinner(side) ? Color.primary : Color.secondary))
+                        .frame(width: 64, alignment: .trailing)
                 }
             }
 
             if !match.topScoreName.isEmpty || !match.scoreCountText.isEmpty {
-                Divider()
                 HStack(spacing: 6) {
                     Image(systemName: "star.fill")
                         .scaledFont(11)
@@ -228,11 +229,15 @@ private struct MatchRowView: View {
                             .lineLimit(1)
                     }
                 }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(Color.orange.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 8))
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(cornerRadius: 14)
+        .shadow(color: Color.black.opacity(0.04), radius: 4, y: 1)
         .contentShape(Rectangle())
     }
 

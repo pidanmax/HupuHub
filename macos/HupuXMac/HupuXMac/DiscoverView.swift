@@ -2,7 +2,7 @@
 //  DiscoverView.swift
 //  HupuXMac
 //
-//  发现：全部专区分类网格（对应 iOS ZoneListView），可按分类筛选、
+//  发现：顶部「我的关注」+ 全部专区分类网格（一行多个），可按分类筛选、
 //  按名称搜索；点专区进帖子列表，点帖子进详情。
 //
 
@@ -19,6 +19,7 @@ struct ZoneRoute: Hashable {
 @MainActor
 final class DiscoverStore: ObservableObject {
     @Published var categories: [ZoneCategory] = []
+    @Published var followed: [FollowedZoneEntity] = []
     @Published var loading = false
     @Published var errorMessage: String?
 
@@ -31,6 +32,13 @@ final class DiscoverStore: ObservableObject {
             categories = try await Deps.shared.zoneRepository.getZoneList()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 我的关注（本地关注记录，与专区页「关注」按钮同一份数据）。
+    func loadFollowed() async {
+        if let zones = try? await Deps.shared.followedZonesRepository.getAllOnce() {
+            followed = zones
         }
     }
 }
@@ -61,7 +69,10 @@ struct DiscoverView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 24) {
+                        LazyVStack(alignment: .leading, spacing: 22) {
+                            if selectedCategoryId == nil {
+                                followedSection
+                            }
                             ForEach(visibleCategories, id: \.categoryId) { category in
                                 categorySection(category)
                             }
@@ -98,7 +109,57 @@ struct DiscoverView: View {
                 PostDetailView(tid: tid)
             }
         }
-        .task { await store.load() }
+        .task {
+            await store.load()
+            await store.loadFollowed()
+        }
+        .onAppear { Task { await store.loadFollowed() } }
+    }
+
+    private var gridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 10)]
+    }
+
+    /// 顶部「我的关注」：一行多个网格，空时给提示。
+    @ViewBuilder
+    private var followedSection: some View {
+        let zones = query.isEmpty
+            ? store.followed
+            : store.followed.filter { $0.topicName.contains(query) }
+        if query.isEmpty || !zones.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeaderView(title: "我的关注",
+                                  subtitle: zones.isEmpty ? "" : "\(zones.count) 个专区")
+                if zones.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "star")
+                            .foregroundStyle(Color.orange)
+                        Text("暂无关注专区，进入任意专区点「关注」后会显示在这里")
+                            .scaledFont(12)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .cardStyle()
+                } else {
+                    LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
+                        ForEach(zones, id: \.topicId) { zone in
+                            NavigationLink { ZoneDetailView(route: ZoneRoute(
+                                topicId: zone.topicId,
+                                name: zone.topicName,
+                                logo: zone.topicLogo
+                            )) } label: {
+                                ZoneCardView(name: zone.topicName,
+                                             logo: zone.topicLogo,
+                                             subtitle: "已关注",
+                                             subtitleColor: .hupuRed)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func categorySection(_ category: ZoneCategory) -> some View {
@@ -106,17 +167,20 @@ struct DiscoverView: View {
             ? category.zones
             : category.zones.filter { $0.topicName.contains(query) }
         return VStack(alignment: .leading, spacing: 12) {
-            Text(category.name)
-                .scaledFont(13, weight: .semibold)
-            // 单列布局（不做双列/多列网格）
-            LazyVStack(alignment: .leading, spacing: 8) {
+            SectionHeaderView(title: category.name,
+                              subtitle: "\(zones.count) 个专区")
+            // 一行多个：自适应网格，紧凑卡片
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
                 ForEach(zones, id: \.topicId) { zone in
                     NavigationLink { ZoneDetailView(route: ZoneRoute(
                         topicId: zone.topicId,
                         name: zone.topicName,
                         logo: zone.topicLogo
                     )) } label: {
-                        ZoneCardView(zone: zone)
+                        ZoneCardView(name: zone.topicName,
+                                     logo: zone.topicLogo,
+                                     subtitle: zone.count,
+                                     subtitleColor: .secondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -126,37 +190,39 @@ struct DiscoverView: View {
 }
 
 private struct ZoneCardView: View {
-    let zone: Zone
+    let name: String
+    let logo: String
+    let subtitle: String
+    var subtitleColor: Color = .secondary
 
     var body: some View {
         HStack(spacing: 10) {
-            AsyncImage(url: URL(string: zone.topicLogo)) { phase in
+            AsyncImage(url: URL(string: logo)) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill()
                 } else {
                     Color.secondary.opacity(0.15)
                 }
             }
-            .frame(width: 40, height: 40)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(width: 38, height: 38)
+            .clipShape(RoundedRectangle(cornerRadius: 9))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(zone.topicName)
+                Text(name)
                     .scaledFont(13, weight: .medium)
                     .lineLimit(1)
-                if !zone.count.isEmpty {
-                    Text(zone.count)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
                         .scaledFont(11)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(subtitleColor)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .scaledFont(11, weight: .semibold)
-                .foregroundStyle(.tertiary)
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .frame(height: 62)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
         .contentShape(Rectangle())
     }

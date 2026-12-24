@@ -178,62 +178,107 @@ struct MatchDetailView: View {
 
     // MARK: 单节比分 / 球队统计 / BoxScore
 
+    /// 表格容器：卡片圆角描边 + 裁剪（表头灰底、斑马纹在行上做）。
+    private func tableCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(Color.secondary.opacity(0.04),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(Color.secondary.opacity(0.14), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
     private func quarterTable(_ detail: MatchDetailData,
                               quarter: MatchQuarterScore) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeaderView(title: "单节比分")
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
-                GridRow {
-                    Text("").frame(width: 120, alignment: .leading)
+            tableCard {
+                HStack(spacing: 0) {
+                    Text("球队").frame(maxWidth: .infinity, alignment: .leading)
                     ForEach(Array(quarter.labels.enumerated()), id: \.offset) { _, label in
-                        Text(label).foregroundStyle(.secondary)
+                        Text(label).frame(width: 46, alignment: .trailing)
                     }
+                    Text("总分").frame(width: 56, alignment: .trailing)
                 }
-                .scaledFont(11)
-                GridRow {
-                    Text(detail.awayName).frame(width: 120, alignment: .leading)
-                    ForEach(Array(quarter.awayScores.enumerated()), id: \.offset) { _, score in
-                        Text(score).monospacedDigit()
-                    }
-                }
-                GridRow {
-                    Text(detail.homeName).frame(width: 120, alignment: .leading)
-                    ForEach(Array(quarter.homeScores.enumerated()), id: \.offset) { _, score in
-                        Text(score).monospacedDigit()
-                    }
-                }
+                .scaledFont(11, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.secondary.opacity(0.10))
+
+                quarterRow(name: detail.awayName, scores: quarter.awayScores,
+                           count: quarter.labels.count, zebra: false,
+                           winner: (Int(detail.awayScore) ?? 0) > (Int(detail.homeScore) ?? 0))
+                Divider().padding(.leading, 14)
+                quarterRow(name: detail.homeName, scores: quarter.homeScores,
+                           count: quarter.labels.count, zebra: true,
+                           winner: (Int(detail.homeScore) ?? 0) > (Int(detail.awayScore) ?? 0))
             }
         }
+    }
+
+    private func quarterRow(name: String, scores: [String], count: Int,
+                            zebra: Bool, winner: Bool) -> some View {
+        let total = scores.reduce(0) { $0 + (Int($1) ?? 0) }
+        return HStack(spacing: 0) {
+            Text(name)
+                .scaledFont(13, weight: winner ? .bold : .medium)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(0..<count, id: \.self) { i in
+                Text(i < scores.count ? scores[i] : "-")
+                    .scaledFont(13, monospacedDigit: true)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 46, alignment: .trailing)
+            }
+            Text("\(total)")
+                .scaledFont(15, weight: .bold, monospacedDigit: true)
+                .foregroundStyle(winner ? Color.hupuRed : Color.primary)
+                .frame(width: 56, alignment: .trailing)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(zebra ? Color.secondary.opacity(0.05) : Color.clear)
     }
 
     private func teamStatsSection(_ detail: MatchDetailData) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeaderView(title: "球队统计")
-            VStack(spacing: 0) {
+            tableCard {
+                HStack(spacing: 12) {
+                    Text(detail.awayName)
+                        .frame(width: 110, alignment: .trailing)
+                    Text("统计项").frame(maxWidth: 320)
+                    Text(detail.homeName)
+                        .frame(width: 110, alignment: .leading)
+                }
+                .scaledFont(11, weight: .semibold)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.secondary.opacity(0.10))
+
                 ForEach(Array(detail.teamStats.enumerated()), id: \.offset) { index, stat in
-                    statRow(stat, awayName: detail.awayName, homeName: detail.homeName)
-                    if index < detail.teamStats.count - 1 { Divider() }
+                    statRow(stat, zebra: index % 2 == 1)
+                    if index < detail.teamStats.count - 1 {
+                        Divider().padding(.leading, 14)
+                    }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .cardStyle()
         }
     }
 
-    /// 一行统计：客队数值 | 对比条+标签 | 主队数值，紧凑居中。
-    private func statRow(_ stat: MatchTeamStat,
-                         awayName: String, homeName: String) -> some View {
+    /// 一行统计：客队数值 | 标签+对比条 | 主队数值，领先方红字加粗。
+    private func statRow(_ stat: MatchTeamStat, zebra: Bool) -> some View {
         let away = Self.numericValue(stat.away)
         let home = Self.numericValue(stat.home)
         let total = max(away + home, 0.0001)
         let awayShare = away / total
         return HStack(spacing: 12) {
             Text(stat.away)
-                .scaledFont(13, weight: away >= home ? .bold : .regular,
+                .scaledFont(13, weight: away > home ? .bold : .regular,
                             monospacedDigit: true)
-                .foregroundStyle(away >= home ? Color.hupuRed : Color.primary)
-                .frame(width: 92, alignment: .trailing)
+                .foregroundStyle(away > home ? Color.hupuRed : Color.primary)
+                .frame(width: 110, alignment: .trailing)
                 .lineLimit(1)
             VStack(spacing: 4) {
                 Text(stat.name)
@@ -256,11 +301,13 @@ struct MatchDetailView: View {
                 .scaledFont(13, weight: home > away ? .bold : .regular,
                             monospacedDigit: true)
                 .foregroundStyle(home > away ? Color.hupuRed : Color.primary)
-                .frame(width: 92, alignment: .leading)
+                .frame(width: 110, alignment: .leading)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(zebra ? Color.secondary.opacity(0.05) : Color.clear)
     }
 
     /// "44.7%(34-76)" 这类取开头数字；无数字返回 0。
@@ -283,50 +330,95 @@ struct MatchDetailView: View {
     private func boxScoreSection(title: String,
                                  players: [BasketballPlayerBoxScore],
                                  league: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeaderView(title: "\(title) · 球员数据")
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-                GridRow {
-                    Text("球员").frame(width: 150, alignment: .leading)
-                    ForEach(["时间", "得分", "篮板", "助攻", "抢断", "盖帽", "失误", "犯规"],
-                            id: \.self) { Text($0) }
+            tableCard {
+                HStack(spacing: 0) {
+                    Text("球员").frame(maxWidth: .infinity, alignment: .leading)
+                    boxHeaderCell("时间", width: 56)
+                    boxHeaderCell("得分", width: 48)
+                    boxHeaderCell("篮板", width: 44)
+                    boxHeaderCell("助攻", width: 44)
+                    boxHeaderCell("抢断", width: 44)
+                    boxHeaderCell("盖帽", width: 44)
+                    boxHeaderCell("失误", width: 44)
+                    boxHeaderCell("犯规", width: 44)
                 }
-                .scaledFont(11)
+                .scaledFont(11, weight: .semibold)
                 .foregroundStyle(.secondary)
-                ForEach(players, id: \.playerId) { player in
-                    GridRow {
-                        if player.playerId.isEmpty {
-                            Text(player.name + (player.starter ? " ·首发" : ""))
-                                .frame(width: 150, alignment: .leading)
-                                .lineLimit(1)
-                        } else {
-                            Button {
-                                selectedPlayer = PlayerRoute(
-                                    playerId: player.playerId,
-                                    name: player.name,
-                                    league: league,
-                                    teamName: title)
-                            } label: {
-                                Text(player.name
-                                     + (player.starter ? " ·首发" : ""))
-                                    .frame(width: 150, alignment: .leading)
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(.link)
-                        }
-                        Text(player.dnp ? "未上场" : player.mins)
-                        Text("\(player.pts)")
-                        Text("\(player.reb)")
-                        Text("\(player.ast)")
-                        Text("\(player.stl)")
-                        Text("\(player.blk)")
-                        Text("\(player.to)")
-                        Text("\(player.pf)")
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.secondary.opacity(0.10))
+
+                ForEach(Array(players.enumerated()), id: \.offset) { index, player in
+                    boxScoreRow(player, teamName: title, league: league,
+                                zebra: index % 2 == 1)
+                    if index < players.count - 1 {
+                        Divider().padding(.leading, 14)
                     }
-                    .scaledFont(12, monospacedDigit: true)
                 }
             }
         }
+    }
+
+    private func boxHeaderCell(_ text: String, width: CGFloat) -> some View {
+        Text(text).frame(width: width, alignment: .trailing)
+    }
+
+    private func boxCell(_ text: String, width: CGFloat,
+                         bold: Bool = false, dimmed: Bool = false) -> some View {
+        Text(text)
+            .scaledFont(13, weight: bold ? .bold : .regular, monospacedDigit: true)
+            .foregroundStyle(dimmed ? Color.secondary : Color.primary)
+            .frame(width: width, alignment: .trailing)
+    }
+
+    private func boxScoreRow(_ player: BasketballPlayerBoxScore,
+                             teamName: String, league: String,
+                             zebra: Bool) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 6) {
+                if player.playerId.isEmpty {
+                    Text(player.name).lineLimit(1)
+                } else {
+                    Button {
+                        selectedPlayer = PlayerRoute(
+                            playerId: player.playerId,
+                            name: player.name,
+                            league: league,
+                            teamName: teamName)
+                    } label: {
+                        Text(player.name).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .help("查看球员详情")
+                }
+                if player.starter {
+                    Text("首发")
+                        .scaledFont(10, weight: .semibold)
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            .scaledFont(13, weight: player.starter ? .semibold : .regular)
+            .foregroundStyle(player.dnp ? Color.secondary : Color.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            boxCell(player.dnp ? "未上场" : player.mins, width: 56,
+                    dimmed: player.dnp)
+            boxCell("\(player.pts)", width: 48, bold: !player.dnp,
+                    dimmed: player.dnp)
+            boxCell("\(player.reb)", width: 44, dimmed: player.dnp)
+            boxCell("\(player.ast)", width: 44, dimmed: player.dnp)
+            boxCell("\(player.stl)", width: 44, dimmed: player.dnp)
+            boxCell("\(player.blk)", width: 44, dimmed: player.dnp)
+            boxCell("\(player.to)", width: 44, dimmed: player.dnp)
+            boxCell("\(player.pf)", width: 44, dimmed: player.dnp)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(zebra ? Color.secondary.opacity(0.05) : Color.clear)
     }
 
     // MARK: 战报 / 评分榜
