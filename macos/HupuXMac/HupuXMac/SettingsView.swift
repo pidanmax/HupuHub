@@ -8,6 +8,7 @@
 //
 
 import Shared
+import Combine
 import SwiftUI
 
 enum AppearanceSetting: String, CaseIterable, Identifiable {
