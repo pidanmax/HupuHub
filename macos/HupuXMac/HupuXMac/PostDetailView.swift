@@ -183,6 +183,9 @@ struct PostDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 16) {
+                SmallBackButton()
+                Text("帖子详情")
+                    .scaledFont(14, weight: .semibold)
                 Spacer()
                 Button { Task { await store.toggleCollect() } } label: {
                     Image(systemName: store.isCollected ? "star.fill" : "star")
@@ -202,7 +205,8 @@ struct PostDetailView: View {
                 } label: { Image(systemName: "safari") }
                 .buttonStyle(.plain).help("在浏览器打开原帖")
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .topBarRow()
             Divider()
         Group {
             if store.loading && store.detail == nil {

@@ -42,11 +42,14 @@ struct ProfileView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if session.isLoggedIn {
-                    loggedInContent
-                } else {
-                    loggedOutContent
+            VStack(spacing: 0) {
+                SectionTopBar(title: "我的")
+                Group {
+                    if session.isLoggedIn {
+                        loggedInContent
+                    } else {
+                        loggedOutContent
+                    }
                 }
             }
             .navigationDestination(for: String.self) { tid in
@@ -359,6 +362,9 @@ struct UserThreadListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无发帖").foregroundStyle(.secondary) }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !embedded { DetailTopBar(title: "我的发帖") }
+        }
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -437,6 +443,9 @@ struct UserReplyListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无回帖").foregroundStyle(.secondary) }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !embedded { DetailTopBar(title: "我的回帖") }
+        }
         .task { if items.isEmpty { await load(reset: true) } }
     }
 
@@ -490,6 +499,9 @@ struct UserRecommendListView: View {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无推荐").foregroundStyle(.secondary) }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            DetailTopBar(title: "我的推荐")
+        }
         .task { if items.isEmpty { await loadMore(first: true) } }
     }
 
@@ -535,6 +547,9 @@ struct UserFavoriteListView: View {
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无收藏").foregroundStyle(.secondary) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            DetailTopBar(title: "我的收藏")
         }
         .task { if items.isEmpty { await load(reset: true) } }
     }
@@ -613,6 +628,9 @@ struct MessageView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            DetailTopBar(title: "消息中心")
         }
         .task { if items.isEmpty { await reload() } }
         .onChange(of: selected) { _, _ in
@@ -701,16 +719,13 @@ struct PostHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !session.history.entries.isEmpty {
-                HStack {
-                    Spacer()
+            DetailTopBar(title: "浏览历史") {
+                if !session.history.entries.isEmpty {
                     Button("清空", role: .destructive) {
                         showClearConfirm = true
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                Divider()
             }
         Group {
             if session.history.entries.isEmpty {

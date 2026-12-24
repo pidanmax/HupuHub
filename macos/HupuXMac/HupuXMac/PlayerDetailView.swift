@@ -130,12 +130,17 @@ final class PlayerDetailStore: ObservableObject {
 
 struct PlayerDetailView: View {
     @StateObject private var store: PlayerDetailStore
+    var showsBackButton = true
 
-    init(route: PlayerRoute) {
+    init(route: PlayerRoute, showsBackButton: Bool = true) {
         _store = StateObject(wrappedValue: PlayerDetailStore(route: route))
+        self.showsBackButton = showsBackButton
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        DetailTopBar(title: store.profile?.name ?? store.route.name,
+                     showsBackButton: showsBackButton)
         Group {
             if store.loading && store.head == nil {
                 LoadingErrorView()
@@ -166,6 +171,7 @@ struct PlayerDetailView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+        }
         }
         .task { await store.loadHead() }
         .onChange(of: store.tab) { _, tab in
