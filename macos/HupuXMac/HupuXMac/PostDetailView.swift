@@ -300,6 +300,7 @@ struct PostDetailView: View {
                 Text(notice).scaledFont(12).foregroundStyle(Color.hupuRed)
             }
             HStack(alignment: .center, spacing: 10) {
+                EmojiPickerButton(text: $store.replyDraft)
                 TextField(store.isLoggedIn ? "写下你的回复…" : "登录后可回复",
                           text: $store.replyDraft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)

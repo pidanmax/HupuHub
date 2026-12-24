@@ -55,6 +55,16 @@ struct MatchDetailView: View {
     @StateObject private var store: MatchDetailStore
     @State private var selectedPlayer: PlayerRoute?
     @State private var selectedScoreItem: ScoreItemRoute?
+    @State private var tab: MatchTab = .ratings
+    @State private var scoreTeamId: String?
+
+    enum MatchTab: String, CaseIterable, Identifiable {
+        case report = "战报"
+        case ratings = "虎扑评分"
+        case stats = "统计"
+        case discussion = "讨论"
+        var id: String { rawValue }
+    }
 
     init(match: MatchItem) {
         _store = StateObject(wrappedValue: MatchDetailStore(match: match))
@@ -68,29 +78,10 @@ struct MatchDetailView: View {
                 LoadingErrorView(error: error) { Task { await store.load() } }
             } else if let detail = store.detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 18) {
                         scoreboard(detail)
-                        if let quarter = detail.quarterScore {
-                            quarterTable(detail, quarter: quarter)
-                        }
-                        if !detail.teamStats.isEmpty {
-                            teamStatsSection(detail)
-                        }
-                        if detail.hasBoxScore {
-                            boxScoreSection(title: detail.awayName,
-                                            players: detail.awayBoxScore,
-                                            league: playerLeague(detail))
-                            boxScoreSection(title: detail.homeName,
-                                            players: detail.homeBoxScore,
-                                            league: playerLeague(detail))
-                        }
-                        if let report = detail.battleReport,
-                           !report.summary.isEmpty || !report.events.isEmpty {
-                            battleReportSection(report)
-                        }
-                        if let board = detail.scoreBoard, !board.items.isEmpty {
-                            scoreBoardSection(board)
-                        }
+                        tabBar(detail)
+                        tabContent(detail)
                     }
                     .padding(20)
                     .frame(maxWidth: 920, alignment: .leading)
@@ -128,6 +119,104 @@ struct MatchDetailView: View {
         .task { await store.load() }
     }
 
+
+    // MARK: 官方分类标签（战报 / 虎扑评分 / 统计 / 讨论）
+
+    private func availableTabs(_ detail: MatchDetailData) -> [MatchTab] {
+        var tabs: [MatchTab] = []
+        if detail.hasBattleReport { tabs.append(.report) }
+        if let board = detail.scoreBoard, !board.items.isEmpty {
+            tabs.append(.ratings)
+        }
+        if detail.quarterScore != nil || !detail.teamStats.isEmpty
+            || detail.hasBoxScore {
+            tabs.append(.stats)
+        }
+        tabs.append(.discussion)
+        return tabs
+    }
+
+    private func effectiveTab(_ detail: MatchDetailData) -> MatchTab {
+        let tabs = availableTabs(detail)
+        return tabs.contains(tab) ? tab : (tabs.first ?? .discussion)
+    }
+
+    private func tabBar(_ detail: MatchDetailData) -> some View {
+        HStack(spacing: 28) {
+            ForEach(availableTabs(detail)) { item in
+                let selected = effectiveTab(detail) == item
+                Button {
+                    tab = item
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(item.rawValue)
+                            .scaledFont(15, weight: selected ? .bold : .regular)
+                            .foregroundStyle(selected ? Color.primary
+                                                      : Color.secondary)
+                        Rectangle()
+                            .fill(selected ? Color.hupuRed : Color.clear)
+                            .frame(height: 3)
+                            .clipShape(Capsule())
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    @ViewBuilder
+    private func tabContent(_ detail: MatchDetailData) -> some View {
+        switch effectiveTab(detail) {
+        case .report:
+            if let report = detail.battleReport {
+                battleReportSection(report)
+            } else {
+                emptyTab("暂无战报")
+            }
+        case .ratings:
+            if let board = detail.scoreBoard, !board.items.isEmpty {
+                scoreBoardSection(detail, board: board)
+            } else {
+                emptyTab("暂无评分")
+            }
+        case .stats:
+            VStack(alignment: .leading, spacing: 22) {
+                if let quarter = detail.quarterScore {
+                    quarterTable(detail, quarter: quarter)
+                }
+                if !detail.teamStats.isEmpty {
+                    teamStatsSection(detail)
+                }
+                if detail.hasBoxScore {
+                    boxScoreSection(title: detail.awayName,
+                                    players: detail.awayBoxScore,
+                                    league: playerLeague(detail))
+                    boxScoreSection(title: detail.homeName,
+                                    players: detail.homeBoxScore,
+                                    league: playerLeague(detail))
+                }
+                if detail.quarterScore == nil && detail.teamStats.isEmpty
+                    && !detail.hasBoxScore {
+                    emptyTab("暂无技术统计")
+                }
+            }
+        case .discussion:
+            MatchDiscussionView(awayName: detail.awayName,
+                                homeName: detail.homeName)
+        }
+    }
+
+    private func emptyTab(_ text: String) -> some View {
+        Text(text)
+            .scaledFont(13)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
+    }
+
     // MARK: 记分牌
 
     private func scoreboard(_ detail: MatchDetailData) -> some View {
@@ -141,10 +230,13 @@ struct MatchDetailView: View {
                     text: detail.statusDesc.isEmpty ? detail.status : detail.statusDesc,
                     color: detail.statusDesc.contains("进行") ? .hupuRed : .secondary)
             }
-            HStack(alignment: .center, spacing: 24) {
+            HStack(alignment: .center, spacing: 16) {
                 teamColumn(name: detail.awayName, logo: detail.awayLogo)
                 Text("\(detail.awayScore) - \(detail.homeScore)")
-                    .scaledFont(40, weight: .heavy, monospacedDigit: true)
+                    .scaledFont(36, weight: .heavy, monospacedDigit: true)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
                 teamColumn(name: detail.homeName, logo: detail.homeLogo)
             }
             HStack(spacing: 14) {
@@ -173,7 +265,7 @@ struct MatchDetailView: View {
             .frame(width: 56, height: 56)
             Text(name).scaledFont(13, weight: .semibold).lineLimit(1)
         }
-        .frame(width: 140)
+        .frame(width: 120)
     }
 
     // MARK: 单节比分 / 球队统计 / BoxScore
@@ -190,12 +282,23 @@ struct MatchDetailView: View {
 
     private func quarterTable(_ detail: MatchDetailData,
                               quarter: MatchQuarterScore) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // 数据源 labels 可能已含「总分」列（末列即总分），剥离后单列展示，
+        // 不能再自动求和加一列，否则出现双总分且一列翻倍。
+        let hasTotal = quarter.labels.last == "总分"
+        let labels = hasTotal ? Array(quarter.labels.dropLast())
+                              : quarter.labels
+        let awayScores = hasTotal ? Array(quarter.awayScores.dropLast())
+                                  : quarter.awayScores
+        let homeScores = hasTotal ? Array(quarter.homeScores.dropLast())
+                                  : quarter.homeScores
+        let awayTotal = hasTotal ? quarter.awayScores.last : nil
+        let homeTotal = hasTotal ? quarter.homeScores.last : nil
+        return VStack(alignment: .leading, spacing: 10) {
             SectionHeaderView(title: "单节比分")
             tableCard {
                 HStack(spacing: 0) {
                     Text("球队").frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(Array(quarter.labels.enumerated()), id: \.offset) { _, label in
+                    ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
                         Text(label).frame(width: 46, alignment: .trailing)
                     }
                     Text("总分").frame(width: 56, alignment: .trailing)
@@ -205,20 +308,22 @@ struct MatchDetailView: View {
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(Color.secondary.opacity(0.10))
 
-                quarterRow(name: detail.awayName, scores: quarter.awayScores,
-                           count: quarter.labels.count, zebra: false,
+                quarterRow(name: detail.awayName, scores: awayScores,
+                           count: labels.count, zebra: false, totalText: awayTotal,
                            winner: (Int(detail.awayScore) ?? 0) > (Int(detail.homeScore) ?? 0))
                 Divider().padding(.leading, 14)
-                quarterRow(name: detail.homeName, scores: quarter.homeScores,
-                           count: quarter.labels.count, zebra: true,
+                quarterRow(name: detail.homeName, scores: homeScores,
+                           count: labels.count, zebra: true, totalText: homeTotal,
                            winner: (Int(detail.homeScore) ?? 0) > (Int(detail.awayScore) ?? 0))
             }
         }
     }
 
     private func quarterRow(name: String, scores: [String], count: Int,
-                            zebra: Bool, winner: Bool) -> some View {
-        let total = scores.reduce(0) { $0 + (Int($1) ?? 0) }
+                            zebra: Bool, totalText: String? = nil,
+                            winner: Bool) -> some View {
+        let total = totalText
+            ?? "\(scores.reduce(0) { $0 + (Int($1) ?? 0) })"
         return HStack(spacing: 0) {
             Text(name)
                 .scaledFont(13, weight: winner ? .bold : .medium)
@@ -230,7 +335,7 @@ struct MatchDetailView: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 46, alignment: .trailing)
             }
-            Text("\(total)")
+            Text(total)
                 .scaledFont(15, weight: .bold, monospacedDigit: true)
                 .foregroundStyle(winner ? Color.hupuRed : Color.primary)
                 .frame(width: 56, alignment: .trailing)
@@ -427,7 +532,14 @@ struct MatchDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeaderView(title: "战报")
             if !report.summary.isEmpty {
-                Text(report.summary).textSelection(.enabled)
+                Text(report.summary).scaledFont(14).lineSpacing(4)
+                    .textSelection(.enabled)
+            }
+            if !report.lineupText.isEmpty {
+                Text(report.lineupText)
+                    .scaledFont(13)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
             ForEach(Array(report.events.enumerated()), id: \.offset) { _, event in
                 Text(eventText(event))
@@ -442,8 +554,28 @@ struct MatchDetailView: View {
         return (event.isKey ? "★ " : "") + parts.joined(separator: " · ")
     }
 
-    private func scoreBoardSection(_ board: MatchScoreBoard) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func scoreBoardSection(_ detail: MatchDetailData,
+                                   board: MatchScoreBoard) -> some View {
+        // 按队分组：优先评分榜 groups，否则用主客队 id 对 items.teamId
+        var teams: [(id: String, name: String, logo: String)] =
+            board.groups.map { ($0.teamId, $0.name, $0.logo) }
+                .filter { !$0.id.isEmpty }
+        if teams.count < 2 {
+            teams = [(detail.awayTeamId, detail.awayName, detail.awayLogo),
+                     (detail.homeTeamId, detail.homeName, detail.homeLogo)]
+                .filter { team in
+                    board.items.contains { $0.teamId == team.id }
+                }
+        }
+        let selectedId = scoreTeamId.flatMap { id in
+            teams.contains { $0.id == id } ? id : nil
+        } ?? teams.first?.id
+        var items = board.items
+        if teams.count >= 2, let selectedId {
+            let filtered = items.filter { $0.teamId == selectedId }
+            if !filtered.isEmpty { items = filtered }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionHeaderView(title: "球员评分")
                 if !board.raterText.isEmpty {
@@ -452,9 +584,38 @@ struct MatchDetailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.bottom, 8)
-
-            ForEach(board.items.sorted { $0.score > $1.score },
+            if teams.count >= 2 {
+                HStack(spacing: 0) {
+                    ForEach(teams, id: \.id) { team in
+                        let selected = team.id == selectedId
+                        Button {
+                            scoreTeamId = team.id
+                        } label: {
+                            HStack(spacing: 7) {
+                                RemoteLogoView(urlString: team.logo, size: 22)
+                                Text(team.name)
+                                    .scaledFont(14, weight: selected
+                                                ? .bold : .regular)
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(selected ? Color.primary
+                                                      : Color.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(selected
+                                        ? Color(nsColor: .controlBackgroundColor)
+                                        : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(4)
+                .background(Color.secondary.opacity(0.10),
+                            in: RoundedRectangle(cornerRadius: 10))
+            }
+            ForEach(items.sorted { $0.score > $1.score },
                     id: \.bizNo) { item in
                 if item.bizType.isEmpty || item.bizNo.isEmpty {
                     ScoredItemRowView(item: item)
@@ -476,51 +637,153 @@ private struct ScoredItemRowView: View {
     let item: ScoredItem
 
     var body: some View {
-        HStack(spacing: 12) {
-            AsyncImage(url: URL(string: item.avatar)) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Color.secondary.opacity(0.12)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(item.name).scaledFont(13, weight: .medium).lineLimit(1)
-                    if !item.label.isEmpty {
-                        Text(item.label)
-                            .scaledFont(10)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.orange.opacity(0.18), in: Capsule())
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                AsyncImage(url: URL(string: item.avatar)) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.secondary.opacity(0.12)
                     }
                 }
-                if !item.stats.isEmpty {
-                    Text(item.stats)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name).scaledFont(16, weight: .bold)
+                        .lineLimit(1)
+                    if !item.stats.isEmpty {
+                        Text(item.stats)
+                            .scaledFont(12)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if !item.label.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(item.label.split(separator: " ")
+                                        .map(String.init), id: \.self) { tag in
+                                Text(tag)
+                                    .scaledFont(11, weight: .medium)
+                                    .foregroundStyle(Color.orange)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.14),
+                                                in: RoundedRectangle(
+                                                    cornerRadius: 4))
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(spacing: 2) {
+                        ForEach(1...5, id: \.self) { star in
+                            Image(systemName: Double(star * 2)
+                                  <= item.score + 0.5
+                                  ? "star.fill" : "star")
+                                .scaledFont(13)
+                                .foregroundStyle(Color.secondary.opacity(0.55))
+                        }
+                    }
+                    Text(String(format: "%.1f", item.score))
+                        .scaledFont(26, weight: .heavy,
+                                    monospacedDigit: true)
+                        .foregroundStyle(Color(red: 0.13, green: 0.55,
+                                               blue: 0.95))
+                    Text("\(item.scoreCount) JRs评分")
                         .scaledFont(11)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Text("\(item.scoreCount) 人评分 · \(item.commentCount) 条评论")
-                    .scaledFont(11)
-                    .foregroundStyle(.secondary)
-                if !item.hotComment.isEmpty {
-                    Text(item.hotComment)
-                        .scaledFont(12)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 }
             }
-            Spacer()
-            Text(String(format: "%.1f", item.score))
-                .scaledFont(17, weight: .bold, monospacedDigit: true)
-                .foregroundStyle(item.score >= 9 ? Color.red : Color.primary)
+            if !item.hotComment.isEmpty {
+                HStack(spacing: 8) {
+                    Text(item.hotComment)
+                        .scaledFont(13)
+                        .foregroundStyle(Color(red: 0.62, green: 0.36,
+                                               blue: 0.22))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right.square")
+                        .scaledFont(12)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 6))
+            }
         }
-        .padding(12)
+        .padding(14)
         .cardStyle()
         .contentShape(Rectangle())
+    }
+}
+
+
+/// 讨论标签：无比赛专属讨论数据时，展示两队相关资讯/帖子。
+private struct MatchDiscussionView: View {
+    let awayName: String
+    let homeName: String
+    @State private var hits: [PostSearchHit] = []
+    @State private var loading = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderView(title: "相关讨论",
+                              subtitle: "\(awayName) vs \(homeName)")
+            if loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 30)
+            } else if hits.isEmpty {
+                Text("暂无相关讨论帖子")
+                    .scaledFont(13)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 30)
+            } else {
+                ForEach(hits, id: \.post.tid) { hit in
+                    NavigationLink {
+                        PostDetailView(tid: hit.post.tid)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(hit.post.title)
+                                .scaledFont(15, weight: .semibold)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                            HStack(spacing: 12) {
+                                if !hit.post.username.isEmpty {
+                                    Text(hit.post.username)
+                                }
+                                Text("回复 \(hit.post.replies)")
+                                Text("亮了 \(hit.post.lights)")
+                                if !hit.post.time.isEmpty {
+                                    Text(hit.post.time)
+                                }
+                            }
+                            .scaledFont(11)
+                            .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .cardStyle()
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        defer { loading = false }
+        let query = "\(awayName) \(homeName)"
+        if let result = try? await Deps.shared.hupuScraper.searchPosts(
+            query: query, page: 1, sort: .hot) {
+            hits = result.hits
+        }
     }
 }
 
@@ -938,6 +1201,7 @@ struct ScoreItemView: View {
                     .foregroundStyle(Color.hupuRed)
             }
             HStack(alignment: .center, spacing: 10) {
+                EmojiPickerButton(text: $store.draft)
                 TextField(store.isLoggedIn ? "写下你的评价…" : "登录后可评论",
                           text: $store.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
