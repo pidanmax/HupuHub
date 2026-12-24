@@ -94,7 +94,7 @@ struct RootView: View {
         HStack(spacing: 0) {
             if !isPortrait {
                 sidebar
-                    .frame(width: 220)
+                    .frame(width: 180)
                     .background(Color.secondary.opacity(0.06))
                 Divider()
             }
