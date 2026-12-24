@@ -21,7 +21,8 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
 
     /// 首次启动（没有任何记录时）的默认大小。之后一律以用户上次的 frame 为准。
     static let defaultSize = NSSize(width: 1180, height: 780)
-    static let minSize = NSSize(width: 760, height: 520)
+    // 最小宽 420：允许把窗口拉成竖屏（宽<760 触发悬浮菜单模式）
+    static let minSize = NSSize(width: 420, height: 520)
 
     private static let autosaveName = "HupuXMacMainWindow"
     private static let defaultsKey = "HupuXMacMainWindowFrame"

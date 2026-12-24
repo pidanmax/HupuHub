@@ -43,6 +43,10 @@ final class TeamZoneStore: ObservableObject {
 struct TeamZoneView: View {
     @StateObject private var store: TeamZoneStore
     @State private var tab: Tab = .news
+    /// 球员详情弹窗（带关闭按钮）
+    @State private var selectedPlayer: PlayerRoute?
+    /// 无现成详情页的数据（教练/荣誉/纪录/指标等）弹窗展示详情，不留死文本
+    @State private var detailSheet: TeamDetailSheet?
 
     enum Tab: String, CaseIterable, Identifiable {
         case news = "资讯"
@@ -102,6 +106,42 @@ struct TeamZoneView: View {
             }
         }
         .task { if store.data == nil { await store.load() } }
+        .sheet(item: $selectedPlayer) { route in
+            NavigationStack {
+                PlayerDetailView(route: route)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { selectedPlayer = nil }
+                                .keyboardShortcut(.cancelAction)
+                        }
+                    }
+            }
+            .frame(minWidth: 760, minHeight: 560)
+        }
+        .sheet(item: $detailSheet) { sheet in
+            TeamDetailSheetView(sheet: sheet) { detailSheet = nil }
+        }
+    }
+
+    /// 有真实 playerId（纯数字）进球员详情；否则弹窗展示已有数据。
+    private func openPlayer(id: String, name: String, data: TeamEntryData,
+                            fallbackLines: [(String, String)]) {
+        let trimmed = id.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty, trimmed.allSatisfy({ $0.isNumber }) {
+            selectedPlayer = PlayerRoute(playerId: trimmed, name: name,
+                                         league: data.league,
+                                         teamName: data.header.fullName)
+        } else {
+            detailSheet = TeamDetailSheet(title: name,
+                                          subtitle: data.header.fullName,
+                                          lines: fallbackLines)
+        }
+    }
+
+    private func openDetail(title: String, subtitle: String = "",
+                            lines: [(String, String)]) {
+        detailSheet = TeamDetailSheet(title: title, subtitle: subtitle,
+                                      lines: lines.filter { !$0.1.isEmpty })
     }
 
     // MARK: - 头部
@@ -127,7 +167,13 @@ struct TeamZoneView: View {
                 }
                 HStack(spacing: 14) {
                     if info.hasStandingRecord {
-                        Text(info.rankDisplayText).fontWeight(.semibold)
+                        Button { tab = .stats } label: {
+                            Text(info.rankDisplayText)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.hupuRed)
+                        }
+                        .buttonStyle(.plain)
+                        .help("查看球队数据")
                         if let wins = info.wins, let losses = info.losses {
                             Text("\(wins) 胜 \(losses) 负")
                         }
@@ -146,8 +192,20 @@ struct TeamZoneView: View {
                 .scaledFont(12)
                 .foregroundStyle(.secondary)
                 if let anchor = data.anchorMatch {
-                    matchLine(anchor)
-                        .scaledFont(12)
+                    NavigationLink {
+                        MatchDetailView(match: anchor.toMatchItem())
+                    } label: {
+                        HStack(spacing: 4) {
+                            matchLine(anchor)
+                            Image(systemName: "chevron.right")
+                                .scaledFont(10, weight: .bold)
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .scaledFont(12)
+                    .help("查看比赛详情")
                 }
             }
             Spacer()
@@ -195,7 +253,8 @@ struct TeamZoneView: View {
             if data.news.isEmpty {
                 emptyState("暂无资讯")
             } else {
-                List(data.news) { item in
+                List {
+                    ForEach(Array(data.news.enumerated()), id: \.element.id) { index, item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HStack(spacing: 12) {
                             AsyncImage(url: URL(string: item.img)) { phase in
@@ -207,9 +266,10 @@ struct TeamZoneView: View {
                             }
                             .frame(width: 96, height: 64)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                            VStack(alignment: .leading, spacing: 5) {
+                            VStack(alignment: .leading, spacing: 7) {
                                 Text(item.title)
-                                    .scaledFont(13, weight: .medium)
+                                    .scaledFont(15, weight: .semibold)
+                                    .lineSpacing(2)
                                     .lineLimit(2)
                                 HStack(spacing: 12) {
                                     if !item.publishTime.isEmpty {
@@ -218,11 +278,18 @@ struct TeamZoneView: View {
                                     Text("回复 \(item.replies)")
                                     if item.lights > 0 { Text("亮了 \(item.lights)") }
                                 }
-                                .scaledFont(11)
+                                .scaledFont(12)
                                 .foregroundStyle(.secondary)
                             }
+                            Spacer(minLength: 0)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .feedCardStyle(alternate: index % 2 == 1)
+                        .contentShape(Rectangle())
+                    }
+                    .feedListRow()
                     }
                 }
                 .listStyle(.inset)
@@ -319,6 +386,16 @@ struct TeamZoneView: View {
                                 Text("教练组").scaledFont(13, weight: .semibold)
                                 HStack(spacing: 18) {
                                     ForEach(data.managers) { manager in
+                                        Button {
+                                            openDetail(
+                                                title: manager.name,
+                                                subtitle: data.header.fullName,
+                                                lines: [
+                                                    ("职务", manager.categoryName),
+                                                    ("英文名", manager.engName),
+                                                    ("球队", data.header.fullName)
+                                                ])
+                                        } label: {
                                         VStack(spacing: 4) {
                                             AsyncImage(url: URL(string: manager.photo)) { phase in
                                                 if let image = phase.image {
@@ -334,6 +411,10 @@ struct TeamZoneView: View {
                                                 .scaledFont(11)
                                                 .foregroundStyle(.secondary)
                                         }
+                                        .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("查看教练详情")
                                     }
                                 }
                             }
@@ -351,18 +432,38 @@ struct TeamZoneView: View {
                                 ForEach(players) { player in
                                     GridRow {
                                         HStack(spacing: 6) {
-                                            AsyncImage(url: URL(string: player.avatar)) { phase in
-                                                if let image = phase.image {
-                                                    image.resizable().scaledToFill()
-                                                } else {
-                                                    Color.secondary.opacity(0.12)
+                                            Button {
+                                                openPlayer(
+                                                    id: player.id, name: player.name,
+                                                    data: data,
+                                                    fallbackLines: [
+                                                        ("号码", player.number),
+                                                        ("位置", player.position),
+                                                        ("场均得分", player.pts),
+                                                        ("场均篮板", player.reb),
+                                                        ("场均助攻", player.ast),
+                                                        ("球队", data.header.fullName)
+                                                    ])
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    AsyncImage(url: URL(string: player.avatar)) { phase in
+                                                        if let image = phase.image {
+                                                            image.resizable().scaledToFill()
+                                                        } else {
+                                                            Color.secondary.opacity(0.12)
+                                                        }
+                                                    }
+                                                    .frame(width: 26, height: 26)
+                                                    .clipShape(Circle())
+                                                    Text(player.name)
+                                                        .fontWeight(.medium)
+                                                        .foregroundStyle(Color.hupuRed)
+                                                        .lineLimit(1)
                                                 }
+                                                .contentShape(Rectangle())
                                             }
-                                            .frame(width: 26, height: 26)
-                                            .clipShape(Circle())
-                                            Text(player.name)
-                                                .fontWeight(.medium)
-                                                .lineLimit(1)
+                                            .buttonStyle(.plain)
+                                            .help("查看球员详情")
                                             if player.isInjured {
                                                 Text("伤")
                                                     .scaledFont(10)
@@ -437,6 +538,17 @@ struct TeamZoneView: View {
                             alignment: .leading, spacing: 10
                         ) {
                             ForEach(categories[category] ?? []) { metric in
+                                Button {
+                                    openDetail(
+                                        title: metric.cnName,
+                                        subtitle: category,
+                                        lines: [
+                                            ("球队数值", metric.quota),
+                                            ("联盟排名", metric.rank > 0 ? "第 \(metric.rank)" : ""),
+                                            ("联盟平均", metric.leagueAvgValue),
+                                            ("联盟最高", metric.leagueMaxValue)
+                                        ])
+                                } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(metric.cnName)
                                         .scaledFont(11)
@@ -461,6 +573,10 @@ struct TeamZoneView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Color.secondary.opacity(0.06))
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("查看指标详情")
                             }
                         }
                     }
@@ -478,12 +594,34 @@ struct TeamZoneView: View {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                             GridRow {
-                                ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                    Text(cell)
-                                        .font(index == 0 ? .caption.weight(.semibold) : .callout)
-                                        .foregroundStyle(index == 0 ? Color.secondary : Color.primary)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
+                                ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+                                    if index == 0 {
+                                        Text(cell)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.secondary)
+                                            .lineLimit(1)
+                                    } else {
+                                        Button {
+                                            let heads = rows.first ?? []
+                                            openDetail(
+                                                title: row.first ?? title,
+                                                subtitle: title,
+                                                lines: row.enumerated().map { i, value in
+                                                    (i < heads.count ? heads[i] : "数据", value)
+                                                })
+                                        } label: {
+                                            Text(cell)
+                                                .font(.callout)
+                                                .foregroundStyle(column == 0
+                                                                 ? Color.hupuRed
+                                                                 : Color.primary)
+                                                .monospacedDigit()
+                                                .lineLimit(1)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("查看该赛季详情")
+                                    }
                                 }
                             }
                         }
@@ -506,6 +644,14 @@ struct TeamZoneView: View {
                                 alignment: .leading, spacing: 10
                             ) {
                                 ForEach(data.salary.plates) { plate in
+                                    Button {
+                                        openDetail(
+                                            title: plate.title,
+                                            subtitle: data.header.fullName,
+                                            lines: [("数值", plate.value),
+                                                    ("联盟排名", plate.allianceRankingNum.map { "第 \($0)" } ?? "")]
+                                                + plate.details.map { ($0.name, $0.value) })
+                                    } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(plate.title)
                                             .scaledFont(11)
@@ -531,6 +677,10 @@ struct TeamZoneView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(Color.secondary.opacity(0.06))
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("查看薪资详情")
                                 }
                             }
                         }
@@ -547,20 +697,40 @@ struct TeamZoneView: View {
                                         }
                                         ForEach(data.salary.items) { player in
                                             GridRow {
-                                                HStack(spacing: 6) {
-                                                    AsyncImage(url: URL(string: player.avatarUrl)) { phase in
-                                                        if let image = phase.image {
-                                                            image.resizable().scaledToFill()
-                                                        } else {
-                                                            Color.secondary.opacity(0.12)
+                                                Button {
+                                                    let heads = data.salary.seasonHeads
+                                                    openPlayer(
+                                                        id: player.id,
+                                                        name: player.playerName,
+                                                        data: data,
+                                                        fallbackLines:
+                                                            [("年龄", player.age)]
+                                                            + player.seasonSalaries.enumerated().map { i, cell in
+                                                                (i < heads.count ? heads[i] : "赛季",
+                                                                 cell.salaryOption.isEmpty
+                                                                    ? cell.seasonSalary
+                                                                    : "\(cell.seasonSalary)（\(cell.salaryOption)）")
+                                                            })
+                                                } label: {
+                                                    HStack(spacing: 6) {
+                                                        AsyncImage(url: URL(string: player.avatarUrl)) { phase in
+                                                            if let image = phase.image {
+                                                                image.resizable().scaledToFill()
+                                                            } else {
+                                                                Color.secondary.opacity(0.12)
+                                                            }
                                                         }
+                                                        .frame(width: 26, height: 26)
+                                                        .clipShape(Circle())
+                                                        Text(player.playerName)
+                                                            .fontWeight(.medium)
+                                                            .foregroundStyle(Color.hupuRed)
+                                                            .lineLimit(1)
                                                     }
-                                                    .frame(width: 26, height: 26)
-                                                    .clipShape(Circle())
-                                                    Text(player.playerName)
-                                                        .fontWeight(.medium)
-                                                        .lineLimit(1)
+                                                    .contentShape(Rectangle())
                                                 }
+                                                .buttonStyle(.plain)
+                                                .help("查看球员详情")
                                                 .frame(width: 150, alignment: .leading)
                                                 valueCell(player.age)
                                                 ForEach(Array(player.seasonSalaries.enumerated()), id: \.offset) { _, cell in
@@ -596,20 +766,36 @@ struct TeamZoneView: View {
     private func historyTab(_ data: TeamEntryData) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                recordSection(title: "队史纪录（常规赛）", records: data.recordsRegular)
-                recordSection(title: "队史纪录（季后赛）", records: data.recordsPlayoff)
+                recordSection(title: "队史纪录（常规赛）", records: data.recordsRegular, data: data)
+                recordSection(title: "队史纪录（季后赛）", records: data.recordsPlayoff, data: data)
                 if !data.honors.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("球队荣誉").scaledFont(13, weight: .semibold)
                         ForEach(data.honors) { honor in
+                            Button {
+                                openDetail(
+                                    title: honor.title,
+                                    subtitle: data.header.fullName,
+                                    lines: honor.seasons.enumerated().map {
+                                        ("第 \($0.offset + 1) 次", $0.element)
+                                    })
+                            } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 Text(honor.title)
                                     .fontWeight(.medium)
                                     .frame(width: 160, alignment: .leading)
                                 Text(honor.seasons.joined(separator: "、"))
                                     .foregroundStyle(.secondary)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .scaledFont(11, weight: .semibold)
+                                    .foregroundStyle(.secondary)
                             }
                             .scaledFont(12)
+                            .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("查看荣誉详情")
                         }
                     }
                 }
@@ -624,7 +810,25 @@ struct TeamZoneView: View {
                             ForEach(data.retiredPlayers) { player in
                                 GridRow {
                                     valueCell(player.shirtNumber, bold: true)
-                                    Text(player.playerName).fontWeight(.medium)
+                                    Button {
+                                        openPlayer(
+                                            id: player.id, name: player.playerName,
+                                            data: data,
+                                            fallbackLines: [
+                                                ("号码", player.shirtNumber),
+                                                ("位置", player.position),
+                                                ("效力时间", player.careerTime),
+                                                ("退役时间", player.retiredTime),
+                                                ("球队", data.header.fullName)
+                                            ])
+                                    } label: {
+                                        Text(player.playerName)
+                                            .fontWeight(.medium)
+                                            .foregroundStyle(Color.hupuRed)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("查看球员详情")
                                     valueCell(player.position)
                                     valueCell(player.careerTime)
                                     valueCell(player.retiredTime)
@@ -645,7 +849,8 @@ struct TeamZoneView: View {
     }
 
     @ViewBuilder
-    private func recordSection(title: String, records: [TeamRecordItem]) -> some View {
+    private func recordSection(title: String, records: [TeamRecordItem],
+                               data: TeamEntryData) -> some View {
         if !records.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).scaledFont(13, weight: .semibold)
@@ -654,6 +859,18 @@ struct TeamZoneView: View {
                     alignment: .leading, spacing: 10
                 ) {
                     ForEach(records) { record in
+                        Button {
+                            let rosterId = data.players
+                                .first { $0.name == record.playerName }?.id ?? ""
+                            openPlayer(
+                                id: rosterId, name: record.playerName,
+                                data: data,
+                                fallbackLines: [
+                                    ("纪录", record.chineseName),
+                                    ("数值", record.value),
+                                    ("球队", data.header.fullName)
+                                ])
+                        } label: {
                         HStack(spacing: 10) {
                             AsyncImage(url: URL(string: record.photo)) { phase in
                                 if let image = phase.image {
@@ -682,9 +899,74 @@ struct TeamZoneView: View {
                         .padding(10)
                         .background(Color.secondary.opacity(0.06))
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("查看球员详情")
                     }
                 }
             }
         }
+    }
+}
+
+/// 球队页无现成详情页数据的通用详情弹窗载荷。
+struct TeamDetailSheet: Identifiable {
+    let title: String
+    var subtitle: String = ""
+    let lines: [(String, String)]
+    var id: String {
+        title + "|" + subtitle + "|" + lines.map { $0.0 + "=" + $0.1 }
+            .joined(separator: ";")
+    }
+}
+
+struct TeamDetailSheetView: View {
+    let sheet: TeamDetailSheet
+    var onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !sheet.subtitle.isEmpty {
+                        Text(sheet.subtitle)
+                            .scaledFont(13)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 12)
+                    }
+                    ForEach(Array(sheet.lines.enumerated()), id: \.offset) { index, line in
+                        HStack(alignment: .top, spacing: 16) {
+                            Text(line.0)
+                                .scaledFont(13)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 110, alignment: .leading)
+                            Text(line.1)
+                                .scaledFont(14, weight: .medium)
+                                .textSelection(.enabled)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .feedCardStyle(alternate: index % 2 == 1)
+                        .padding(.bottom, 8)
+                    }
+                    if sheet.lines.isEmpty {
+                        Text("暂无更多详情")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(sheet.title)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭", action: onClose)
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .frame(minWidth: 480, minHeight: 420)
     }
 }
