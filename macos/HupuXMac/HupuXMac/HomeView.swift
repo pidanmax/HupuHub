@@ -478,7 +478,6 @@ struct HomeScheduleStrip: View {
             }
         }
         }
-        .task(id: tag.businessId) { await load() }
         .navigationDestination(isPresented: Binding(
             get: { selectedMatch != nil },
             set: { if !$0 { selectedMatch = nil } }
