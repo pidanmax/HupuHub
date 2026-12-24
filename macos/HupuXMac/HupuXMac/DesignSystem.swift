@@ -58,63 +58,6 @@ extension View {
     }
 }
 
-// MARK: - 动效规范
-
-/// 全软件统一动效：克制的短时长 easeOut / 轻弹簧。
-/// 尊重系统「减少动态效果」：开启时页面切换退化为纯淡入、位移取消。
-enum Motion {
-    /// 板块/页面切换
-    static let page = Animation.easeOut(duration: 0.22)
-    /// 胶囊/标签选中、指示条滑动
-    static let select = Animation.spring(response: 0.32, dampingFraction: 0.86)
-    /// 按钮按压、星级等小反馈
-    static let quick = Animation.easeOut(duration: 0.14)
-    /// 卡片出现
-    static let appear = Animation.easeOut(duration: 0.28)
-    /// 横向拖动松手惯性
-    static let fling = Animation.spring(response: 0.42, dampingFraction: 0.88)
-
-    static func page(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.12) : page
-    }
-}
-
-/// 按钮按压反馈：轻微缩放 + 透明度，不改变布局与文字颜色。
-struct PressableButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.975 : 1)
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .animation(Motion.quick, value: configuration.isPressed)
-    }
-}
-
-/// 卡片出现：淡入 + 轻微上移；只对前若干张做交错延迟，
-/// 滚动中后续卡片零延迟，避免列表滚动发飘。
-private struct CardAppearModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let index: Int
-    @State private var shown = false
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 8)
-            .onAppear {
-                guard !shown else { return }
-                let delay = reduceMotion ? 0
-                    : Double(min(index, 8)) * 0.03
-                withAnimation(Motion.appear.delay(delay)) { shown = true }
-            }
-    }
-}
-
-extension View {
-    func cardAppear(index: Int = 0) -> some View {
-        modifier(CardAppearModifier(index: index))
-    }
-}
-
 // MARK: - 卡片与徽标
 
 extension View {
@@ -177,11 +120,9 @@ struct RemoteLogoView: View {
     var cornerRadius: CGFloat = 6
 
     var body: some View {
-        AsyncImage(url: URL(string: urlString),
-                   transaction: Transaction(animation: Motion.appear)) { phase in
+        AsyncImage(url: URL(string: urlString)) { phase in
             if let image = phase.image {
                 image.resizable().scaledToFit()
-                    .transition(.opacity)
             } else {
                 Color.secondary.opacity(0.12)
             }
@@ -342,19 +283,10 @@ struct DraggableHBar<Content: View>: View {
                                 dragBase + value.translation.width,
                                 container: geo.size.width)
                         }
-                        .onEnded { value in
-                            // 惯性：按预测终点继续滑一小段再停
-                            let fling = value.predictedEndTranslation.width
-                                - value.translation.width
-                            let target = clamped(
-                                dragOffset + fling * 0.55,
-                                container: geo.size.width)
-                            withAnimation(Motion.fling) {
-                                dragOffset = target
-                            }
-                            dragBase = target
+                        .onEnded { _ in
+                            // 普通拖动跟手，松手即停，无惯性动画
+                            dragBase = dragOffset
                             NSCursor.openHand.set()
-                            // 松手后 300ms 内点击作废，防拖动误点
                             Task {
                                 try? await Task.sleep(
                                     nanoseconds: 300_000_000)
@@ -378,11 +310,8 @@ struct DraggableHBar<Content: View>: View {
 }
 
 
-/// 加载骨架：三行灰条呼吸闪烁，比纯转圈更有「内容马上来」的感觉。
+/// 加载骨架：三行静态灰条占位，无闪烁动画。
 struct SkeletonRows: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(0..<3, id: \.self) { row in
@@ -402,13 +331,7 @@ struct SkeletonRows: View {
                 }
                 .padding(14)
                 .cardStyle()
-                .opacity(dim ? 0.45 : 1)
             }
-        }
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.85)
-                .repeatForever(autoreverses: true)) { dim = true }
         }
     }
 }

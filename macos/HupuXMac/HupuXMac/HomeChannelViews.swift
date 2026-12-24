@@ -92,8 +92,6 @@ final class HomeChannelStore: ObservableObject {
 struct HomeChannelBar: View {
     @Binding var selection: HomeChannel
     var onSelect: (HomeChannel) -> Void
-    @Namespace private var capsuleNS
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DraggableHBar { suppressTap in
@@ -101,9 +99,7 @@ struct HomeChannelBar: View {
                 ForEach(HomeChannelPreferences.shared.visibleChannels) { channel in
                     Button {
                         guard !suppressTap else { return }
-                        withAnimation(reduceMotion ? nil : Motion.select) {
-                            selection = channel
-                        }
+                        selection = channel
                         onSelect(channel)
                     } label: {
                         Text(channel.title)
@@ -115,14 +111,12 @@ struct HomeChannelBar: View {
                             .background {
                                 if selection == channel {
                                     Capsule().fill(Color.hupuRed)
-                                        .matchedGeometryEffect(
-                                            id: "channelCapsule", in: capsuleNS)
                                 } else {
                                     Capsule().fill(Color.secondary.opacity(0.10))
                                 }
                             }
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 14)

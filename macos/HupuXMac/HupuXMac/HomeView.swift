@@ -135,8 +135,7 @@ struct HomeView: View {
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post, alternate: index % 2 == 1)
                         }
-                        .buttonStyle(PressableButtonStyle())
-                        .cardAppear(index: index)
+                        .buttonStyle(.plain)
                                             }
                 } else {
                     ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
@@ -183,8 +182,7 @@ struct HomeView: View {
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item, alternate: index % 2 == 1)
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .cardAppear(index: index)
+                    .buttonStyle(.plain)
                                     }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -214,8 +212,7 @@ struct HomeView: View {
                     NavigationLink { PostDetailView(tid: post.tid) } label: {
                         PostRowView(post: post, alternate: index % 2 == 1)
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .cardAppear(index: index)
+                    .buttonStyle(.plain)
                                     }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -290,11 +287,9 @@ struct PostRowView: View {
             }
             Spacer()
             if let first = post.images.first, let url = URL(string: first) {
-                AsyncImage(url: url,
-                           transaction: Transaction(animation: Motion.appear)) { phase in
+                AsyncImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
-                            .transition(.opacity)
                     } else {
                         Color.secondary.opacity(0.15)
                     }
@@ -458,16 +453,9 @@ struct HomeScheduleStrip: View {
                                 dragOffset = clamped(dragBase + value.translation.width,
                                                      container: geo.size.width)
                             }
-                            .onEnded { value in
-                                let fling = value.predictedEndTranslation.width
-                                    - value.translation.width
-                                let target = clamped(
-                                    dragOffset + fling * 0.55,
-                                    container: geo.size.width)
-                                withAnimation(Motion.fling) {
-                                    dragOffset = target
-                                }
-                                dragBase = target
+                            .onEnded { _ in
+                                // 普通拖动跟手，松手即停
+                                dragBase = dragOffset
                                 NSCursor.openHand.set()
                                 // 松手后 300ms 内禁用卡片点击，防拖动误点
                                 suppressTapUntil = Date().addingTimeInterval(0.3)
@@ -517,7 +505,7 @@ struct HomeScheduleStrip: View {
     }
 
     private func scroll(by cards: Int) {
-        withAnimation(Motion.fling) {
+        withAnimation(.easeOut(duration: 0.18)) {
             dragOffset = clamped(dragOffset - CGFloat(cards) * 230, container: containerWidth)
         }
         dragBase = dragOffset
@@ -587,11 +575,7 @@ struct HomeScheduleStrip: View {
         let window = allDays.filter { $0.date >= monthAgo }
         let fresh = window.isEmpty ? Array(allDays.suffix(30)) : window
         Self.cache[tag.businessId] = fresh
-        if days.isEmpty {
-            withAnimation(Motion.appear) { days = fresh }
-        } else {
-            days = fresh
-        }
+        days = fresh
     }
 }
 
@@ -646,7 +630,6 @@ struct ScheduleListView: View {
                 }
             }
         }
-        .navigationTitle("\(tag.label)赛程")
         .task(id: tag.businessId) { await load() }
     }
 
