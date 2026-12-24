@@ -28,7 +28,7 @@ final class MatchDetailStore: ObservableObject {
         do {
             detail = try await withThrowingTaskGroup(of: MatchDetailData.self) { group in
                 group.addTask {
-                    try await Deps.shared.matchScraper.fetchMatchDetail(match: match)
+                    try await Deps.shared.matchScraper.fetchMatchDetail(match: self.match)
                 }
                 group.addTask {
                     try await Task.sleep(nanoseconds: 20_000_000_000)
