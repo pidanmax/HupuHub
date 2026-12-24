@@ -11,6 +11,7 @@ import SwiftUI
 import WebKit
 
 struct HTMLBodyView: NSViewRepresentable {
+    @Environment(\.fontScale) private var fontScale
     let html: String
     @Binding var height: CGFloat
     var onImageTap: ((URL) -> Void)? = nil
@@ -34,19 +35,20 @@ struct HTMLBodyView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
-        if context.coordinator.loadedHTML != html {
-            context.coordinator.loadedHTML = html
-            webView.loadHTMLString(Self.page(html),
+        let key = "\(fontScale)|" + html
+        if context.coordinator.loadedHTML != key {
+            context.coordinator.loadedHTML = key
+            webView.loadHTMLString(Self.page(html, fontScale: fontScale),
                                    baseURL: URL(string: "https://m.hupu.com/"))
         }
     }
 
-    static func page(_ html: String) -> String {
+    static func page(_ html: String, fontScale: CGFloat = 1) -> String {
         """
         <!DOCTYPE html><html><head>
         <meta charset="utf-8">
         <style>
-        body{background:transparent;color:#1A1C2E;font-size:15px;line-height:1.65;
+        body{background:transparent;color:#1A1C2E;font-size:\(Int(15 * fontScale))px;line-height:1.65;
              font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
              margin:0;padding:0;word-break:break-word}
         @media(prefers-color-scheme:dark){body{color:#EBEBF0}}

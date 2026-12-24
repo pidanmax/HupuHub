@@ -107,7 +107,7 @@ struct DiscoverView: View {
             : category.zones.filter { $0.topicName.contains(query) }
         return VStack(alignment: .leading, spacing: 12) {
             Text(category.name)
-                .font(.headline)
+                .scaledFont(13, weight: .semibold)
             // 单列布局（不做双列/多列网格）
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(zones, id: \.topicId) { zone in
@@ -142,20 +142,22 @@ private struct ZoneCardView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(zone.topicName)
-                    .font(.body.weight(.medium))
+                    .scaledFont(13, weight: .medium)
                     .lineLimit(1)
                 if !zone.count.isEmpty {
                     Text(zone.count)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .scaledFont(11, weight: .semibold)
+                .foregroundStyle(.tertiary)
         }
-        .padding(10)
-        .background(Color.secondary.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .padding(12)
+        .cardStyle()
         .contentShape(Rectangle())
     }
 }

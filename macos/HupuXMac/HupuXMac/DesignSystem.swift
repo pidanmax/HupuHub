@@ -1,0 +1,108 @@
+//
+//  DesignSystem.swift
+//  HupuXMac
+//
+//  全局视觉规范：字号缩放（设置页「显示字号」真正生效）、
+//  卡片背景/描边、状态徽标。macOS 的 dynamicTypeSize 对固定
+//  字号几乎无效，所以正文/标题统一走 scaledFont 乘系数。
+//
+
+import SwiftUI
+
+// MARK: - 字号缩放
+
+private struct FontScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1
+}
+
+extension EnvironmentValues {
+    var fontScale: CGFloat {
+        get { self[FontScaleKey.self] }
+        set { self[FontScaleKey.self] = newValue }
+    }
+}
+
+extension FontSizeSetting {
+    /// 设置页字号档位对应的缩放系数（标准 = 1）。
+    var scale: CGFloat {
+        switch self {
+        case .small: return 0.9
+        case .standard: return 1
+        case .large: return 1.15
+        case .extraLarge: return 1.3
+        }
+    }
+}
+
+/// 按基准字号 × 全局系数设置字体，设置页改档位后立即生效。
+private struct ScaledFontModifier: ViewModifier {
+    @Environment(\.fontScale) private var scale
+    let baseSize: CGFloat
+    var weight: Font.Weight = .regular
+    var monospacedDigit = false
+
+    func body(content: Content) -> some View {
+        let font = Font.system(size: baseSize * scale, weight: weight)
+        content.font(monospacedDigit ? font.monospacedDigit() : font)
+    }
+}
+
+extension View {
+    func scaledFont(_ baseSize: CGFloat,
+                    weight: Font.Weight = .regular,
+                    monospacedDigit: Bool = false) -> some View {
+        modifier(ScaledFontModifier(baseSize: baseSize,
+                                    weight: weight,
+                                    monospacedDigit: monospacedDigit))
+    }
+}
+
+// MARK: - 卡片与徽标
+
+extension View {
+    /// 统一卡片外观：浅灰底 + 细描边 + 圆角。
+    func cardStyle(cornerRadius: CGFloat = 12) -> some View {
+        self
+            .background(Color.secondary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+            )
+    }
+}
+
+/// 小号状态徽标（进行中红、已结束灰、未开始蓝）。
+struct StatusBadge: View {
+    let text: String
+    var color: Color = .secondary
+
+    var body: some View {
+        Text(text)
+            .scaledFont(11, weight: .semibold)
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+            .lineLimit(1)
+    }
+}
+
+/// 队标/头像小图，加载失败显示占位底色。
+struct RemoteLogoView: View {
+    let urlString: String
+    var size: CGFloat = 26
+    var cornerRadius: CGFloat = 6
+
+    var body: some View {
+        AsyncImage(url: URL(string: urlString)) { phase in
+            if let image = phase.image {
+                image.resizable().scaledToFit()
+            } else {
+                Color.secondary.opacity(0.12)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+    }
+}
