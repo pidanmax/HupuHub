@@ -92,10 +92,11 @@ struct HomeChannelBar: View {
     var onSelect: (HomeChannel) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        DraggableHBar { suppressTap in
             HStack(spacing: 6) {
                 ForEach(HomeChannelPreferences.shared.visibleChannels) { channel in
                     Button {
+                        guard !suppressTap else { return }
                         selection = channel
                         onSelect(channel)
                     } label: {

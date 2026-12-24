@@ -231,3 +231,78 @@ struct LoadMoreSentinel: View {
         }
     }
 }
+
+/// 横向拖动条（复制首页赛程条模式）：无滚动条、按住左键拖动、
+/// 拖动防误点。content 闭包参数为当前是否应抑制点击，
+/// 内部按钮 action 里 guard !suppress 即可。
+/// GeometryReader 限宽，内容理想宽度不会撑爆父布局。
+struct DraggableHBar<Content: View>: View {
+    @ViewBuilder var content: (Bool) -> Content
+
+    @State private var dragOffset: CGFloat = 0
+    @State private var dragBase: CGFloat = 0
+    @State private var isDragging = false
+    @State private var suppressTap = false
+    @State private var contentWidth: CGFloat = 0
+    @State private var contentHeight: CGFloat = 44
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) { content(isDragging || suppressTap) }
+                .fixedSize(horizontal: true, vertical: false)
+                .background(GeometryReader { inner in
+                    Color.clear
+                        .onAppear {
+                            contentWidth = inner.size.width
+                            contentHeight = inner.size.height
+                        }
+                        .onChange(of: inner.size.width) { _, w in
+                            contentWidth = w
+                            dragOffset = clamped(dragOffset,
+                                                 container: geo.size.width)
+                            dragBase = dragOffset
+                        }
+                        .onChange(of: inner.size.height) { _, h in
+                            contentHeight = h
+                        }
+                })
+                .offset(x: dragOffset)
+                .frame(width: geo.size.width, height: contentHeight,
+                       alignment: .leading)
+                .clipped()
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { value in
+                            isDragging = true
+                            suppressTap = true
+                            NSCursor.closedHand.set()
+                            dragOffset = clamped(
+                                dragBase + value.translation.width,
+                                container: geo.size.width)
+                        }
+                        .onEnded { _ in
+                            dragBase = dragOffset
+                            NSCursor.openHand.set()
+                            // 松手后 300ms 内点击作废，防拖动误点
+                            Task {
+                                try? await Task.sleep(
+                                    nanoseconds: 300_000_000)
+                                isDragging = false
+                                suppressTap = false
+                            }
+                        }
+                )
+                .onHover { hovering in
+                    if hovering { NSCursor.openHand.push() }
+                    else { NSCursor.pop() }
+                }
+        }
+        .frame(height: contentHeight)
+    }
+
+    private func clamped(_ value: CGFloat, container: CGFloat) -> CGFloat {
+        let minOffset = min(0, container - contentWidth)
+        return min(0, max(minOffset, value))
+    }
+}

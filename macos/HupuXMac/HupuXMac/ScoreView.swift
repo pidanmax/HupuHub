@@ -81,11 +81,12 @@ struct ScoreView: View {
     }
 
     private var tagBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        DraggableHBar { suppressTap in
             HStack(spacing: 8) {
                 ForEach(MatchTag.entries, id: \.businessId) { tag in
                     let selected = tag.businessId == store.tag.businessId
                     Button {
+                        guard !suppressTap else { return }
                         store.tag = tag
                     } label: {
                         Text(tag.label)
