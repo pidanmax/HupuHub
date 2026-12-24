@@ -9,8 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +23,8 @@ import com.hupux.data.repository.ProfileRepository
 import com.hupux.data.repository.ZoneRepository
 import com.hupux.data.UpdateChecker
 import com.hupux.data.scraper.HupuDesktopScraper
+import com.hupux.data.model.MatchItem
+import com.hupux.data.scraper.HupuMatchScraper
 import com.hupux.data.scraper.HupuScraper
 import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
@@ -37,6 +37,8 @@ private sealed class Screen {
     object Profile : Screen()
     object Settings : Screen()
     object Messages : Screen()
+    object Score : Screen()
+    data class MatchDetail(val match: MatchItem) : Screen()
     data class PostDetail(val tid: String) : Screen()
     data class ZoneDetail(val zone: Zone) : Screen()
     data class TopicDetail(val tagId: Long, val tagName: String) : Screen()
@@ -48,10 +50,12 @@ private sealed class Screen {
 }
 
 private val tabs = listOf(
-    Pair(Screen.Home,      "首页"),
-    Pair(Screen.ZoneList,  "发现"),
-    Pair(Screen.Search,    "搜索"),
-    Pair(Screen.Profile,   "我的")
+    Pair(Screen.Home,      "⌂  首页"),
+    Pair(Screen.ZoneList,  "▦  发现"),
+    Pair(Screen.Score,     "★  评分"),
+    Pair(Screen.Search,    "⌕  搜索"),
+    Pair(Screen.Profile,   "☺  我的"),
+    Pair(Screen.Settings,  "⚙  设置")
 )
 
 @Composable
@@ -65,7 +69,8 @@ fun App(
     desktopScraper: HupuDesktopScraper,
     imageUploader:  DesktopImageUploader,
     cookieStorage:  DesktopCookieStorage,
-    updateChecker:  UpdateChecker
+    updateChecker:  UpdateChecker,
+    matchScraper:   HupuMatchScraper
 ) {
     val backStack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current by derivedStateOf { backStack.last() }
@@ -77,94 +82,89 @@ fun App(
         when (current) {
             is Screen.Home, is Screen.PostDetail, is Screen.TopicDetail -> 0
             is Screen.ZoneList, is Screen.ZoneDetail                -> 1
-            is Screen.Search                                        -> 2
-            else                                                    -> 3
+            is Screen.Score, is Screen.MatchDetail                  -> 2
+            is Screen.Search                                        -> 3
+            is Screen.Settings                                      -> 5
+            else                                                    -> 4
         }
     }
 
     HupuXTheme {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            // ── Top bar：红色渐变 + 胶囊按钮风格（对齐安卓底部导航）────────────────
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .shadow(
-                        elevation    = 8.dp,
-                        shape        = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
-                        clip         = false,
-                        ambientColor = HupuRed.copy(0.3f),
-                        spotColor    = HupuRed.copy(0.3f)
-                    )
-                    .background(
-                        Brush.verticalGradient(listOf(Color(0xFFCC000E), HupuRed)),
-                        RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-                    )
+        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            // ── 简约侧边栏（与 Mac 版对齐：单色、选中浅底+红竖条）──
+            Column(
+                Modifier.width(208.dp).fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 16.dp)
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // 返回胶囊
-                    if (backStack.size > 1) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .height(42.dp)
-                                .shadow(2.dp, RoundedCornerShape(21.dp),
-                                    ambientColor = Color.Black.copy(0.2f),
-                                    spotColor    = Color.Black.copy(0.2f))
-                                .clip(RoundedCornerShape(21.dp))
-                                .background(Color.White.copy(0.22f))
-                                .clickable { back() }
-                                .padding(horizontal = 16.dp)
-                        ) {
-                            Text("← 返回", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(10.dp))
+                        .background(HupuRed), contentAlignment = Alignment.Center) {
+                        Text("虎", color = Color.White, fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp)
                     }
-                    // Tab 胶囊
-                    tabs.forEachIndexed { idx, (rootScreen, label) ->
-                        val selected = selectedTab == idx
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .shadow(
-                                    elevation    = if (selected) 6.dp else 2.dp,
-                                    shape        = RoundedCornerShape(21.dp),
-                                    ambientColor = Color.Black.copy(0.25f),
-                                    spotColor    = Color.Black.copy(0.25f)
-                                )
-                                .background(
-                                    if (selected)
-                                        Brush.verticalGradient(listOf(Color.White, Color(0xFFEEEEEE)))
-                                    else
-                                        Brush.verticalGradient(listOf(Color.White.copy(0.28f), Color.White.copy(0.14f))),
-                                    RoundedCornerShape(21.dp)
-                                )
-                                .clip(RoundedCornerShape(21.dp))
-                                .clickable { backStack.clear(); backStack.add(rootScreen) }
-                        ) {
-                            Text(
-                                label,
-                                color         = if (selected) HupuRed else Color.White,
-                                fontWeight    = FontWeight.Bold,
-                                fontSize      = 14.sp,
-                                letterSpacing = 0.3.sp
-                            )
-                        }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("虎扑 X", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text("Windows 版", fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(20.dp))
+                tabs.forEachIndexed { idx, (rootScreen, label) ->
+                    val selected = selectedTab == idx
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected)
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                                else Color.Transparent)
+                            .clickable { backStack.clear(); backStack.add(rootScreen) }
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        if (selected) {
+                            Box(Modifier.width(4.dp).height(18.dp)
+                                .clip(RoundedCornerShape(2.dp)).background(HupuRed))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                if (backStack.size > 1) {
+                    OutlinedButton(onClick = { back() },
+                        modifier = Modifier.fillMaxWidth()) { Text("← 返回") }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text("v${BuildConfig.VERSION_NAME}", fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp))
             }
+            VerticalDivider(thickness = 0.5.dp)
 
             // ── Content ──────────────────────────────────────────────────────
+            Box(Modifier.weight(1f).fillMaxHeight()) {
             when (val s = current) {
                 is Screen.Home -> HomeScreen(
                     homeRepo, zoneRepo, followedRepo,
                     onPostClick  = { tid -> push(Screen.PostDetail(tid)) },
-                    onTopicClick = { tagId, name -> push(Screen.TopicDetail(tagId, name)) }
+                    onTopicClick = { tagId, name -> push(Screen.TopicDetail(tagId, name)) },
+                    matchScraper = matchScraper,
+                    onMatchClick = { match -> push(Screen.MatchDetail(match)) }
                 )
+
+                is Screen.Score -> ScoreScreen(matchScraper) { match ->
+                    push(Screen.MatchDetail(match))
+                }
+
+                is Screen.MatchDetail -> MatchDetailScreen(matchScraper, s.match)
 
                 is Screen.TopicDetail -> TopicDetailScreen(
                     tagId       = s.tagId,
@@ -243,6 +243,7 @@ fun App(
                     profileRepo = profileRepo,
                     onPostClick = { tid -> push(Screen.PostDetail(tid)) }
                 )
+            }
             }
         }
     }

@@ -54,7 +54,7 @@ compose.desktop {
     application {
         mainClass = "com.hupux.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "HupuX"
             packageVersion = appVersion
             macOS {
@@ -67,6 +67,8 @@ compose.desktop {
             windows {
                 iconFile.set(project.file("src/jvmMain/resources/icon.ico"))
                 menuGroup = "HupuX"
+                shortcut = true
+                dirChooser = true
                 upgradeUuid = "B3C4D5E6-F7A8-4B9C-8D0E-1F2A3B4C5D6E"
             }
             modules("java.sql", "java.naming", "jdk.unsupported")
