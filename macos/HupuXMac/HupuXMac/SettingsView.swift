@@ -211,24 +211,6 @@ struct SettingsView: View {
                     .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
             }
             rowDivider
-            settingRow(icon: "sparkles", color: .hupuRed,
-                       title: "个性化推荐", subtitle: "关闭后不再展示推荐内容（本地保存）") {
-                Toggle("", isOn: $privacyPersonalized)
-                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
-            }
-            rowDivider
-            settingRow(icon: "megaphone", color: .pink,
-                       title: "个性化广告", subtitle: "允许展示程序化广告（本地保存）") {
-                Toggle("", isOn: $privacyAdPersonalized)
-                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
-            }
-            rowDivider
-            settingRow(icon: "shield", color: .green,
-                       title: "基本功能模式", subtitle: "撤回同意后仅保留基本功能（本地保存）") {
-                Toggle("", isOn: $privacyBasicMode)
-                    .labelsHidden().toggleStyle(.switch).tint(.hupuRed)
-            }
-            rowDivider
             settingRow(icon: "tag.slash", color: .gray,
                        title: "清除个性标签记录",
                        subtitle: "清除本机浏览历史与偏好记录") {
