@@ -71,6 +71,8 @@ struct MatchDetailView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        DetailTopBar(title: store.detail?.competition ?? "比赛详情")
         Group {
             if store.loading && store.detail == nil {
                 LoadingErrorView()
@@ -92,6 +94,7 @@ struct MatchDetailView: View {
                 LoadingErrorView()
             }
         }
+        }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
                 VStack(spacing: 0) {
@@ -100,9 +103,9 @@ struct MatchDetailView: View {
                             .keyboardShortcut(.cancelAction)
                         Spacer()
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.horizontal, 14).topBarRow()
                     Divider()
-                    PlayerDetailView(route: route)
+                    PlayerDetailView(route: route, showsBackButton: false)
                 }
             }
             .frame(minWidth: 760, minHeight: 560)
@@ -115,7 +118,7 @@ struct MatchDetailView: View {
                             .keyboardShortcut(.cancelAction)
                         Spacer()
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.horizontal, 14).topBarRow()
                     Divider()
                     ScoreItemView(bizType: route.bizType, bizNo: route.bizNo)
                 }
@@ -314,7 +317,7 @@ struct MatchDetailView: View {
                 }
                 .scaledFont(11, weight: .semibold)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 14).topBarRow()
                 .background(Color.secondary.opacity(0.10))
 
                 quarterRow(name: detail.awayName, scores: awayScores,
@@ -368,7 +371,7 @@ struct MatchDetailView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 14).topBarRow()
                 .background(Color.secondary.opacity(0.10))
 
                 ForEach(Array(detail.teamStats.enumerated()), id: \.offset) { index, stat in
@@ -460,7 +463,7 @@ struct MatchDetailView: View {
                 }
                 .scaledFont(11, weight: .semibold)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 14).padding(.vertical, 8)
+                .padding(.horizontal, 14).topBarRow()
                 .background(Color.secondary.opacity(0.10))
 
                 ForEach(Array(players.enumerated()), id: \.offset) { index, player in

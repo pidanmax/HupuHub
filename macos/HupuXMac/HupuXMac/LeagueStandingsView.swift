@@ -88,6 +88,7 @@ struct LeagueStandingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
+                SmallBackButton()
                 Picker("联赛", selection: $store.league) {
                     ForEach(SportsLeague.allCases) { league in
                         Text(league.label).tag(league)
@@ -114,8 +115,8 @@ struct LeagueStandingsView: View {
                 .keyboardShortcut("r", modifiers: .command)
                 .help("刷新 (⌘R)")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .topBarRow()
             Divider()
 
             switch tab {

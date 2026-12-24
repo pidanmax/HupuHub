@@ -79,6 +79,7 @@ struct HomeView: View {
                     .help("刷新 (⌘R)")
                     .padding(.trailing, 12)
                 }
+                .topBarRow()
                 Divider()
                 if let tag = scheduleTag {
                     HomeScheduleStrip(tag: tag)
@@ -476,6 +477,7 @@ struct HomeScheduleStrip: View {
                 Divider()
             }
         }
+        }
         .task(id: tag.businessId) { await load() }
         .navigationDestination(isPresented: Binding(
             get: { selectedMatch != nil },
@@ -581,6 +583,8 @@ struct ScheduleListView: View {
     @State private var errorMessage: String?
 
     var body: some View {
+        VStack(spacing: 0) {
+        DetailTopBar(title: "\(tag.label)赛程")
         Group {
             if loading && days.isEmpty {
                 LoadingErrorView()
