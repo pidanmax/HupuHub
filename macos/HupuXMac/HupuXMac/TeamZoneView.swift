@@ -109,15 +109,8 @@ struct TeamZoneView: View {
         .task { if store.data == nil { await store.load() } }
         .sheet(item: $selectedPlayer) { route in
             NavigationStack {
-                VStack(spacing: 0) {
-                    HStack {
-                        Button("关闭") { selectedPlayer = nil }
-                            .keyboardShortcut(.cancelAction)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14).topBarRow()
-                    Divider()
-                    PlayerDetailView(route: route, showsBackButton: false)
+                PlayerDetailView(route: route, showsBackButton: false) {
+                    selectedPlayer = nil
                 }
             }
             .frame(minWidth: 760, minHeight: 560)
@@ -931,6 +924,18 @@ struct TeamDetailSheetView: View {
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text(sheet.title)
+                        .scaledFont(14, weight: .semibold)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("关闭", action: onClose)
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 14)
+                .topBarRow()
+                Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !sheet.subtitle.isEmpty {
@@ -963,14 +968,7 @@ struct TeamDetailSheetView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .safeAreaInset(edge: .top) {
-                HStack {
-                    Button("关闭", action: onClose)
-                        .keyboardShortcut(.cancelAction)
-                    Spacer()
-                }
-                .padding(.horizontal, 14).topBarRow()
-                .background(.bar)
+            }
             }
         }
         .frame(minWidth: 480, minHeight: 420)
