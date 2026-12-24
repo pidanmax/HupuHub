@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 // MARK: - 字号缩放
 
@@ -164,5 +165,45 @@ struct LoadingErrorView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 滑到底自动加载更多：哨兵行进入视口（含下方 200pt 预加载区）就触发，
+/// 无需点击。用实际位置判断而非 onAppear，因为普通 VStack 里的
+/// onAppear 在页面打开时就会触发（哪怕还在屏幕外）。
+/// 加载中不重复触发（各 store 的 loadMore 也有防重入 guard）；
+/// 加载后新内容把哨兵顶下去，位置变化会再次判断，仍在视口内则继续加载；
+/// 加载失败哨兵不动、不自动重试，继续下滑即可重新触发。
+struct LoadMoreSentinel: View {
+    let isLoading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text("加载中…")
+                .scaledFont(12)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { check(geo.frame(in: .global).minY) }
+                .onChange(of: geo.frame(in: .global).minY) { _, y in
+                    check(y)
+                }
+        })
+    }
+
+    private func check(_ minY: CGFloat) {
+        guard !isLoading else { return }
+        let viewport = NSApp.keyWindow?.contentView?.bounds.height
+            ?? NSScreen.main?.frame.height
+            ?? 900
+        if minY < viewport + 200 {
+            action()
+        }
     }
 }

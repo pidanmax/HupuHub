@@ -784,12 +784,9 @@ struct ScoreItemView: View {
                 Divider()
             }
             if store.hasMore {
-                Button(store.loadingMore ? "加载中…" : "加载更多评论") {
+                LoadMoreSentinel(isLoading: store.loadingMore) {
                     Task { await store.loadComments(reset: false) }
                 }
-                .disabled(store.loadingMore)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
             }
         }
     }

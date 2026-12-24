@@ -175,11 +175,9 @@ struct HomeView: View {
                     }
                 }
                 if channelStore.hasMore {
-                    Button(channelStore.loadingMore ? "加载中…" : "加载更多") {
+                    LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
                     }
-                    .disabled(channelStore.loadingMore)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .listStyle(.inset)
@@ -201,11 +199,9 @@ struct HomeView: View {
                     }
                 }
                 if channelStore.hasMore {
-                    Button(channelStore.loadingMore ? "加载中…" : "加载更多") {
+                    LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
                     }
-                    .disabled(channelStore.loadingMore)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .listStyle(.inset)
@@ -374,58 +370,65 @@ struct HomeScheduleStrip: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                HStack(spacing: 10) {
-                    ForEach(flatMatches, id: \.match.matchId) { entry in
-                        NavigationLink {
-                            MatchDetailView(match: entry.match)
-                        } label: {
-                            matchCard(entry.match, dayLabel: entry.day.label)
+                // GeometryReader 限宽：内层 fixedSize 横排只在容器内平移裁剪，
+                // 绝不把理想宽度（数千 pt）报给父布局撑爆窗口/侧边栏。
+                GeometryReader { geo in
+                    HStack(spacing: 10) {
+                        ForEach(flatMatches, id: \.match.matchId) { entry in
+                            NavigationLink {
+                                MatchDetailView(match: entry.match)
+                            } label: {
+                                matchCard(entry.match, dayLabel: entry.day.label)
+                            }
+                            .buttonStyle(.plain)
+                            .allowsHitTesting(!isDragging)
                         }
-                        .buttonStyle(.plain)
-                        .allowsHitTesting(!isDragging)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(GeometryReader { inner in
+                        Color.clear
+                            .onAppear { contentHeight = inner.size.height }
+                            .onChange(of: inner.size.height) { _, h in
+                                contentHeight = h
+                            }
+                    })
+                    .offset(x: dragOffset)
+                    .frame(width: geo.size.width, height: contentHeight,
+                           alignment: .leading)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 6)
+                            .onChanged { value in
+                                isDragging = true
+                                NSCursor.closedHand.set()
+                                dragOffset = clamped(dragBase + value.translation.width,
+                                                     container: geo.size.width)
+                            }
+                            .onEnded { _ in
+                                dragBase = dragOffset
+                                NSCursor.openHand.set()
+                                // 松手后短暂禁用点击，避免拖动结束误触卡片
+                                Task {
+                                    try? await Task.sleep(nanoseconds: 80_000_000)
+                                    isDragging = false
+                                }
+                            }
+                    )
+                    .onHover { hovering in
+                        if hovering { NSCursor.openHand.push() }
+                        else { NSCursor.pop() }
+                    }
+                    .onAppear { containerWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, w in
+                        containerWidth = w
+                        dragOffset = clamped(dragOffset, container: w)
+                        dragBase = dragOffset
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(GeometryReader { geo in
-                    Color.clear.onAppear { contentHeight = geo.size.height }
-                        .onChange(of: geo.size.height) { _, h in contentHeight = h }
-                })
-                .offset(x: dragOffset)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: contentHeight)
-                .clipped()
-                .background(GeometryReader { geo in
-                    Color.clear.onAppear { containerWidth = geo.size.width }
-                        .onChange(of: geo.size.width) { _, w in
-                            containerWidth = w
-                            dragOffset = clamped(dragOffset)
-                            dragBase = dragOffset
-                        }
-                })
-                .contentShape(Rectangle())
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { value in
-                            isDragging = true
-                            NSCursor.closedHand.set()
-                            dragOffset = clamped(dragBase + value.translation.width)
-                        }
-                        .onEnded { _ in
-                            dragBase = dragOffset
-                            NSCursor.openHand.set()
-                            // 松手后短暂禁用点击，避免拖动结束误触卡片
-                            Task {
-                                try? await Task.sleep(nanoseconds: 80_000_000)
-                                isDragging = false
-                            }
-                        }
-                )
-                .onHover { hovering in
-                    if hovering { NSCursor.openHand.push() }
-                    else { NSCursor.pop() }
-                }
                 .help("按住鼠标左键拖动查看更多赛程")
                 Divider()
             }
@@ -439,14 +442,14 @@ struct HomeScheduleStrip: View {
         return n > 0 ? n * 220 + (n - 1) * 10 + 32 : 0
     }
 
-    private func clamped(_ value: CGFloat) -> CGFloat {
-        let minOffset = min(0, containerWidth - contentWidth)
+    private func clamped(_ value: CGFloat, container: CGFloat) -> CGFloat {
+        let minOffset = min(0, container - contentWidth)
         return min(0, max(minOffset, value))
     }
 
     private func scroll(by cards: Int) {
         withAnimation(.easeInOut(duration: 0.25)) {
-            dragOffset = clamped(dragOffset - CGFloat(cards) * 230)
+            dragOffset = clamped(dragOffset - CGFloat(cards) * 230, container: containerWidth)
         }
         dragBase = dragOffset
     }
