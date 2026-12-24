@@ -107,10 +107,8 @@ struct DiscoverView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(category.name)
                 .font(.headline)
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 150), spacing: 12)],
-                spacing: 12
-            ) {
+            // 单列布局（不做双列/多列网格）
+            LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(zones, id: \.topicId) { zone in
                     NavigationLink(value: ZoneRoute(
                         topicId: zone.topicId,
