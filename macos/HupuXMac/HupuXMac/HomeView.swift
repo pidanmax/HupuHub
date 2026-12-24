@@ -477,7 +477,7 @@ struct HomeScheduleStrip: View {
                 Divider()
             }
         }
-        }
+        .task(id: tag.businessId) { await load() }
         .navigationDestination(isPresented: Binding(
             get: { selectedMatch != nil },
             set: { if !$0 { selectedMatch = nil } }
