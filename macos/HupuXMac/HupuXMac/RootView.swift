@@ -18,6 +18,17 @@ enum MacSection: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var tintColor: Color {
+        switch self {
+        case .home: return .hupuRed
+        case .discover: return .blue
+        case .score: return .orange
+        case .search: return .teal
+        case .profile: return .purple
+        case .settings: return .gray
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .home: return "house"
@@ -31,6 +42,7 @@ enum MacSection: String, CaseIterable, Identifiable {
 }
 
 struct RootView: View {
+    @ObservedObject private var session = Session.shared
     @State private var selection: MacSection? = .home
     /// 竖屏（宽<高 或 宽<760）时收起侧边栏，改悬浮菜单。
     @State private var isPortrait = false
@@ -75,17 +87,123 @@ struct RootView: View {
     /// 不重建详情页，各板块导航栈与滚动状态保持不变。
     private var splitView: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(MacSection.allCases, selection: $selection) { section in
-                Label(section.rawValue, systemImage: section.systemImage)
-                    .scaledFont(14)
-                    .tag(section)
-            }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
+            sidebar
+                .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 270)
         } detail: {
             detailView
                 .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
                 }
+        }
+    }
+
+    /// 侧边栏：顶部 App 标识、彩色图标板块行、底部登录状态/版本号。
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image("HupuWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("虎扑 X")
+                        .scaledFont(16, weight: .heavy)
+                    Text("macOS 原生版")
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 16)
+            .padding(.bottom, 14)
+
+            Divider().padding(.horizontal, 14)
+
+            VStack(spacing: 4) {
+                ForEach(MacSection.allCases) { section in
+                    sidebarRow(section)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 12)
+
+            Spacer()
+
+            Divider().padding(.horizontal, 14)
+            sidebarFooter
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func sidebarRow(_ section: MacSection) -> some View {
+        let selected = selection == section
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selection = section
+            }
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: section.systemImage)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(section.tintColor,
+                                in: RoundedRectangle(cornerRadius: 7))
+                Text(section.rawValue)
+                    .scaledFont(14, weight: selected ? .bold : .medium)
+                    .foregroundStyle(selected ? Color.hupuRed : .primary)
+                Spacer()
+                if section == .profile, session.unreadCount > 0 {
+                    Text("\(session.unreadCount)")
+                        .scaledFont(11, weight: .bold)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.hupuRed, in: Capsule())
+                }
+                if selected {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.hupuRed)
+                        .frame(width: 4, height: 18)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(selected ? Color.hupuRed.opacity(0.12)
+                                 : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .help(section.rawValue)
+    }
+
+    private var sidebarFooter: some View {
+        HStack(spacing: 10) {
+            Image(systemName: session.isLoggedIn
+                  ? "person.crop.circle.fill" : "person.crop.circle")
+                .scaledFont(26)
+                .foregroundStyle(session.isLoggedIn
+                                 ? Color.hupuRed : .secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.isLoggedIn ? "已登录" : "未登录")
+                    .scaledFont(12, weight: .semibold)
+                Text(session.isLoggedIn
+                     ? (session.unreadCount > 0
+                        ? "\(session.unreadCount) 条未读消息" : "虎扑 X")
+                     : "点「我的」登录账号")
+                    .scaledFont(11)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.19")")
+                .scaledFont(10)
+                .foregroundStyle(.secondary)
         }
     }
 
