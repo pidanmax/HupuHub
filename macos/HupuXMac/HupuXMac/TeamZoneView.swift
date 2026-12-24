@@ -118,7 +118,7 @@ struct TeamZoneView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 10) {
-                    Text(info.fullName).font(.title2.weight(.bold))
+                    Text(info.fullName).scaledFont(17, weight: .bold)
                     if !info.enName.isEmpty {
                         Text(info.enName).foregroundStyle(.secondary)
                     }
@@ -141,11 +141,11 @@ struct TeamZoneView: View {
                         Text("关注 \(info.followedUserNum)")
                     }
                 }
-                .font(.callout)
+                .scaledFont(12)
                 .foregroundStyle(.secondary)
                 if let anchor = data.anchorMatch {
                     matchLine(anchor)
-                        .font(.callout)
+                        .scaledFont(12)
                 }
             }
             Spacer()
@@ -207,7 +207,7 @@ struct TeamZoneView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.title)
-                                    .font(.body.weight(.medium))
+                                    .scaledFont(13, weight: .medium)
                                     .lineLimit(2)
                                 HStack(spacing: 12) {
                                     if !item.publishTime.isEmpty {
@@ -216,7 +216,7 @@ struct TeamZoneView: View {
                                     Text("回复 \(item.replies)")
                                     if item.lights > 0 { Text("亮了 \(item.lights)") }
                                 }
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                             }
                         }
@@ -256,9 +256,9 @@ struct TeamZoneView: View {
     private func scheduleRow(_ match: TeamScheduleMatch, teamId: String) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(match.shortDateText).font(.callout.weight(.medium))
+                Text(match.shortDateText).scaledFont(12, weight: .medium)
                 Text(match.timeOnlyText)
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
             .frame(width: 76, alignment: .leading)
@@ -266,7 +266,7 @@ struct TeamZoneView: View {
             teamCell(name: match.awayTeamName, logo: match.awayTeamLogo,
                      highlight: match.awayTeamId == teamId)
             Text(match.isUpcoming ? "vs" : "\(match.awayScore) : \(match.homeScore)")
-                .font(.body.weight(.bold))
+                .scaledFont(13, weight: .bold)
                 .monospacedDigit()
                 .frame(width: 76)
             teamCell(name: match.homeTeamName, logo: match.homeTeamLogo,
@@ -275,11 +275,11 @@ struct TeamZoneView: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(match.isLive ? match.liveStatusText : match.matchStatusChinese)
-                    .font(.callout)
+                    .scaledFont(12)
                     .foregroundStyle(match.isLive ? Color.red : Color.secondary)
                 if !match.competitionStageDesc.isEmpty {
                     Text(match.competitionStageDesc)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -314,7 +314,7 @@ struct TeamZoneView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if !data.managers.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("教练组").font(.headline)
+                                Text("教练组").scaledFont(13, weight: .semibold)
                                 HStack(spacing: 18) {
                                     ForEach(data.managers) { manager in
                                         VStack(spacing: 4) {
@@ -327,9 +327,9 @@ struct TeamZoneView: View {
                                             }
                                             .frame(width: 52, height: 52)
                                             .clipShape(Circle())
-                                            Text(manager.name).font(.callout.weight(.medium))
+                                            Text(manager.name).scaledFont(12, weight: .medium)
                                             Text(manager.categoryName)
-                                                .font(.caption)
+                                                .scaledFont(11)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
@@ -337,7 +337,7 @@ struct TeamZoneView: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("球员场均数据").font(.headline)
+                            Text("球员场均数据").scaledFont(13, weight: .semibold)
                             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                                 GridRow {
                                     headerCell("球员"); headerCell("号码"); headerCell("位置")
@@ -363,7 +363,7 @@ struct TeamZoneView: View {
                                                 .lineLimit(1)
                                             if player.isInjured {
                                                 Text("伤")
-                                                    .font(.caption2)
+                                                    .scaledFont(10)
                                                     .foregroundStyle(.white)
                                                     .padding(.horizontal, 4).padding(.vertical, 1)
                                                     .background(Color.red, in: Capsule())
@@ -380,7 +380,7 @@ struct TeamZoneView: View {
                                     }
                                 }
                             }
-                            .font(.callout)
+                            .scaledFont(12)
                         }
                     }
                     .padding(20)
@@ -391,7 +391,7 @@ struct TeamZoneView: View {
     }
 
     private func headerCell(_ text: String) -> some View {
-        Text(text).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        Text(text).scaledFont(11, weight: .semibold).foregroundStyle(.secondary)
     }
 
     private func valueCell(_ text: String, bold: Bool = false) -> some View {
@@ -404,7 +404,7 @@ struct TeamZoneView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if !data.currentSeason.isEmpty {
-                    Text("\(data.currentSeason) 赛季").font(.headline)
+                    Text("\(data.currentSeason) 赛季").scaledFont(13, weight: .semibold)
                 }
                 metricSection(title: "常规赛球队数据", metrics: data.regularStats)
                 metricSection(title: "季后赛球队数据", metrics: data.playoffStats)
@@ -426,10 +426,10 @@ struct TeamZoneView: View {
         if !metrics.isEmpty {
             let categories = Dictionary(grouping: metrics, by: \.category)
             VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(.headline)
+                Text(title).scaledFont(13, weight: .semibold)
                 ForEach(categories.keys.sorted(), id: \.self) { category in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(category).font(.subheadline.weight(.semibold))
+                        Text(category).scaledFont(12, weight: .semibold)
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: 170), spacing: 10)],
                             alignment: .leading, spacing: 10
@@ -437,21 +437,21 @@ struct TeamZoneView: View {
                             ForEach(categories[category] ?? []) { metric in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(metric.cnName)
-                                        .font(.caption)
+                                        .scaledFont(11)
                                         .foregroundStyle(.secondary)
                                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                                         Text(metric.quota)
-                                            .font(.title3.weight(.bold))
+                                            .scaledFont(15, weight: .bold)
                                             .monospacedDigit()
                                         if metric.rank > 0 {
                                             Text("联盟第 \(metric.rank)")
-                                                .font(.caption)
+                                                .scaledFont(11)
                                                 .foregroundStyle(metric.rank <= 5 ? Color.red : Color.secondary)
                                         }
                                     }
                                     if !metric.leagueAvgValue.isEmpty {
                                         Text("联盟平均 \(metric.leagueAvgValue)")
-                                            .font(.caption2)
+                                            .scaledFont(10)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
@@ -471,7 +471,7 @@ struct TeamZoneView: View {
     private func matrixSection(title: String, rows: [[String]]) -> some View {
         if rows.count > 1 {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
+                Text(title).scaledFont(13, weight: .semibold)
                 ScrollView(.horizontal) {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -506,13 +506,13 @@ struct TeamZoneView: View {
                                 ForEach(data.salary.plates) { plate in
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(plate.title)
-                                            .font(.caption)
+                                            .scaledFont(11)
                                             .foregroundStyle(.secondary)
                                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                            Text(plate.value).font(.title3.weight(.bold))
+                                            Text(plate.value).scaledFont(15, weight: .bold)
                                             if let rank = plate.allianceRankingNum, rank > 0 {
                                                 Text("联盟第 \(rank)")
-                                                    .font(.caption)
+                                                    .scaledFont(11)
                                                     .foregroundStyle(.secondary)
                                             }
                                         }
@@ -522,7 +522,7 @@ struct TeamZoneView: View {
                                                 Spacer()
                                                 Text(detail.value).monospacedDigit()
                                             }
-                                            .font(.caption)
+                                            .scaledFont(11)
                                         }
                                     }
                                     .padding(12)
@@ -534,7 +534,7 @@ struct TeamZoneView: View {
                         }
                         if !data.salary.items.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("球员薪资").font(.headline)
+                                Text("球员薪资").scaledFont(13, weight: .semibold)
                                 ScrollView(.horizontal) {
                                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
                                         GridRow {
@@ -566,7 +566,7 @@ struct TeamZoneView: View {
                                                         Text(cell.seasonSalary).monospacedDigit()
                                                         if !cell.salaryOption.isEmpty {
                                                             Text(cell.salaryOption)
-                                                                .font(.caption2)
+                                                                .scaledFont(10)
                                                                 .foregroundStyle(.secondary)
                                                         }
                                                     }
@@ -574,13 +574,13 @@ struct TeamZoneView: View {
                                             }
                                         }
                                     }
-                                    .font(.callout)
+                                    .scaledFont(12)
                                 }
                             }
                         }
                         if !data.salary.lastModifyDate.isEmpty {
                             Text("更新于 \(data.salary.lastModifyDate)")
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -598,7 +598,7 @@ struct TeamZoneView: View {
                 recordSection(title: "队史纪录（季后赛）", records: data.recordsPlayoff)
                 if !data.honors.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("球队荣誉").font(.headline)
+                        Text("球队荣誉").scaledFont(13, weight: .semibold)
                         ForEach(data.honors) { honor in
                             HStack(alignment: .top, spacing: 10) {
                                 Text(honor.title)
@@ -607,13 +607,13 @@ struct TeamZoneView: View {
                                 Text(honor.seasons.joined(separator: "、"))
                                     .foregroundStyle(.secondary)
                             }
-                            .font(.callout)
+                            .scaledFont(12)
                         }
                     }
                 }
                 if !data.retiredPlayers.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("退役球衣").font(.headline)
+                        Text("退役球衣").scaledFont(13, weight: .semibold)
                         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                             GridRow {
                                 headerCell("号码"); headerCell("球员"); headerCell("位置")
@@ -629,7 +629,7 @@ struct TeamZoneView: View {
                                 }
                             }
                         }
-                        .font(.callout)
+                        .scaledFont(12)
                     }
                 }
                 if data.recordsRegular.isEmpty && data.honors.isEmpty
@@ -646,7 +646,7 @@ struct TeamZoneView: View {
     private func recordSection(title: String, records: [TeamRecordItem]) -> some View {
         if !records.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
+                Text(title).scaledFont(13, weight: .semibold)
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 240), spacing: 10)],
                     alignment: .leading, spacing: 10
@@ -664,7 +664,7 @@ struct TeamZoneView: View {
                             .clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(record.chineseName)
-                                    .font(.caption)
+                                    .scaledFont(11)
                                     .foregroundStyle(.secondary)
                                 HStack(spacing: 6) {
                                     Text(record.playerName).fontWeight(.medium)
@@ -673,7 +673,7 @@ struct TeamZoneView: View {
                                         .foregroundStyle(Color.red)
                                         .monospacedDigit()
                                 }
-                                .font(.callout)
+                                .scaledFont(12)
                             }
                             Spacer(minLength: 0)
                         }

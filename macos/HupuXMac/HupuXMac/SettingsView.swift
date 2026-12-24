@@ -77,6 +77,10 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                // 实时预览：改档位后此行与各页面正文立即按系数缩放
+                Text("字号预览：虎扑 X 资讯标题与正文示例 123")
+                    .scaledFont(13, weight: .medium)
+                    .foregroundStyle(.secondary)
             }
 
             Section("窗口") {
@@ -84,7 +88,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("窗口大小记忆")
                         Text("已开启：重启后恢复上次的大小和位置")
-                            .font(.caption)
+                            .scaledFont(11)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -100,11 +104,11 @@ struct SettingsView: View {
 
             Section("回复签名") {
                 TextEditor(text: $signature)
-                    .font(.body)
+                    .scaledFont(13)
                     .frame(height: 64)
                 HStack {
                     Text("回复帖子时自动追加到末尾")
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button(signatureSaved ? "已保存 ✓" : "保存签名") {
@@ -120,7 +124,7 @@ struct SettingsView: View {
                     .frame(height: 80)
                 HStack {
                     Text(session.isLoggedIn ? "当前已登录" : "当前未登录")
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                     Spacer()
                     if session.isLoggedIn {
@@ -151,7 +155,7 @@ struct SettingsView: View {
                     .disabled(checkingUpdate)
                     if let updateMessage {
                         Text(updateMessage)
-                            .font(.callout)
+                            .scaledFont(12)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -162,7 +166,7 @@ struct SettingsView: View {
                     }
                 }
                 Text("个人学习用途，数据来源于虎扑公开页面，请勿用于商业目的。")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
         }

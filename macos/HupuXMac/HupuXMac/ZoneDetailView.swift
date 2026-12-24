@@ -212,10 +212,10 @@ struct ZoneDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(detail.name).font(.title3.weight(.bold))
+                Text(detail.name).scaledFont(15, weight: .bold)
                 if !detail.desc.isEmpty {
                     Text(detail.desc)
-                        .font(.callout)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -227,7 +227,7 @@ struct ZoneDetailView: View {
                         Text("帖子 \(detail.allThreadNum)")
                     }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 .foregroundStyle(.secondary)
             }
             Spacer()
