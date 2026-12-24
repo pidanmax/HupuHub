@@ -139,6 +139,28 @@ struct ZoneDetailView: View {
         }
         .navigationTitle(store.detail?.name ?? store.route.name)
         .toolbar {
+            if TeamZoneService.target(for: store.route.topicId) != nil {
+                ToolbarItem {
+                    NavigationLink {
+                        TeamZoneView(topicId: store.route.topicId,
+                                     teamName: store.detail?.name ?? store.route.name)
+                    } label: {
+                        Label("球队", systemImage: "sportscourt")
+                    }
+                    .help("球队赛程 / 球员 / 数据 / 薪资")
+                }
+            }
+            if let league = SportsLeague.forZone(
+                store.route.topicId, name: store.detail?.name ?? store.route.name) {
+                ToolbarItem {
+                    NavigationLink {
+                        LeagueStandingsView(league: league)
+                    } label: {
+                        Label(league.tableTitle, systemImage: "list.number")
+                    }
+                    .help("\(league.label)\(league.tableTitle)与球员榜")
+                }
+            }
             ToolbarItem {
                 Button {
                     showNewPost = true
