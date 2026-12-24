@@ -254,20 +254,27 @@ struct PostDetailView: View {
                 .scaledFont(21, weight: .bold)
                 .textSelection(.enabled)
             HStack(spacing: 10) {
-                if !detail.authorAvatar.isEmpty,
-                   let url = URL(string: detail.authorAvatar) {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            Color.secondary.opacity(0.15)
+                // 作者 uid 从楼主评论的 authorPuid 取（详情模型未带）
+                let authorUid = detail.comments
+                    .first(where: { $0.isAuthor })?.authorPuid ?? ""
+                UserSpaceLink(uid: authorUid) {
+                    HStack(spacing: 10) {
+                        if !detail.authorAvatar.isEmpty,
+                           let url = URL(string: detail.authorAvatar) {
+                            AsyncImage(url: url) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    Color.secondary.opacity(0.15)
+                                }
+                            }
+                            .frame(width: 32, height: 32)
+                            .clipShape(Circle())
                         }
+                        Text(detail.author).scaledFont(14, weight: .semibold)
                     }
-                    .frame(width: 32, height: 32)
-                    .clipShape(Circle())
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(detail.author).scaledFont(14, weight: .semibold)
                     HStack(spacing: 8) {
                         if !detail.topicName.isEmpty { Text(detail.topicName) }
                         if !detail.time.isEmpty { Text(detail.time) }
@@ -373,19 +380,23 @@ private struct CommentRowView: View {
     var body: some View {
         let parsed = HTMLText.parse(comment.content)
         HStack(alignment: .top, spacing: 10) {
-            AsyncImage(url: URL(string: comment.avatar)) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Color.secondary.opacity(0.15)
+            UserSpaceLink(uid: comment.authorPuid) {
+                AsyncImage(url: URL(string: comment.avatar)) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.secondary.opacity(0.15)
+                    }
                 }
+                .frame(width: 36, height: 36)
+                .clipShape(Circle())
             }
-            .frame(width: 36, height: 36)
-            .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    Text(comment.username).scaledFont(14, weight: .semibold)
+                    UserSpaceLink(uid: comment.authorPuid) {
+                        Text(comment.username).scaledFont(14, weight: .semibold)
+                    }
                     if comment.isAuthor {
                         Text("楼主")
                             .scaledFont(10, weight: .bold)
