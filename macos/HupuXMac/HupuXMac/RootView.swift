@@ -34,7 +34,6 @@ struct RootView: View {
     @State private var selection: MacSection? = .home
     /// 竖屏（宽<高 或 宽<760）时收起侧边栏，改悬浮菜单。
     @State private var isPortrait = false
-    @State private var showFloatingMenu = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @AppStorage("appearance") private var appearanceRaw = AppearanceSetting.system.rawValue
     @AppStorage("amoled_theme") private var amoled = false
@@ -73,7 +72,7 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
         } detail: {
             detailView
-                .overlay(alignment: .topLeading) {
+                .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
                 }
         }
@@ -104,83 +103,46 @@ struct RootView: View {
         isPortrait = portrait
         withAnimation(.easeInOut(duration: 0.22)) {
             columnVisibility = portrait ? .detailOnly : .all
-            if !portrait { showFloatingMenu = false }
         }
     }
 
-    /// 竖屏悬浮菜单：左上角悬浮按钮，点开板块面板，选中即切换并收起。
+    /// 竖屏悬浮菜单栏：底部液态玻璃胶囊条，六大板块一键切换。
     private var floatingMenu: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    showFloatingMenu.toggle()
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: showFloatingMenu ? "xmark" : "line.3.horizontal")
-                        .scaledFont(14, weight: .bold)
-                    Text((selection ?? .home).rawValue)
-                        .scaledFont(14, weight: .semibold)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color.hupuRed, in: Capsule())
-                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .help("切换板块")
-
-            if showFloatingMenu {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(MacSection.allCases) { section in
-                        Button {
-                            selection = section
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                showFloatingMenu = false
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: section.systemImage)
-                                    .frame(width: 20)
-                                Text(section.rawValue)
-                                    .scaledFont(15,
-                                                weight: selection == section
-                                                    ? .bold : .regular)
-                                Spacer(minLength: 12)
-                                if selection == section {
-                                    Image(systemName: "checkmark")
-                                        .scaledFont(12, weight: .bold)
-                                }
-                            }
-                            .foregroundStyle(selection == section
-                                             ? Color.hupuRed : Color.primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(width: 190, alignment: .leading)
-                            .background(selection == section
-                                        ? Color.hupuRed.opacity(0.10)
-                                        : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 10))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+        HStack(spacing: 2) {
+            ForEach(MacSection.allCases) { section in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        selection = section
                     }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: section.systemImage)
+                            .scaledFont(16,
+                                        weight: selection == section
+                                            ? .bold : .regular)
+                        Text(section.rawValue)
+                            .scaledFont(10,
+                                        weight: selection == section
+                                            ? .bold : .regular)
+                    }
+                    .foregroundStyle(selection == section
+                                     ? Color.hupuRed : Color.primary)
+                    .frame(width: 56)
+                    .padding(.vertical, 7)
+                    .background(selection == section
+                                ? Color.hupuRed.opacity(0.14)
+                                : Color.clear,
+                                in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .padding(6)
-                .background(.regularMaterial,
-                            in: RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.20), radius: 14, y: 5)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .buttonStyle(.plain)
+                .help(section.rawValue)
             }
         }
-        .padding(.leading, 14)
-        .padding(.top, 52)
+        .padding(5)
+        .modifier(LiquidGlassCapsule())
+        .padding(.bottom, 14)
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
 }
 
@@ -204,5 +166,31 @@ struct PortingPlaceholderView: View {
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(section.rawValue)
+    }
+}
+
+/// 液态玻璃胶囊：macOS 26 用系统 glassEffect，旧系统回退
+/// 半透明毛玻璃 + 高光描边 + 柔和阴影。
+struct LiquidGlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular, in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule().stroke(
+                        LinearGradient(
+                            colors: [.white.opacity(0.65),
+                                     .white.opacity(0.12),
+                                     .white.opacity(0.35)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing),
+                        lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.20), radius: 14, y: 5)
+        }
     }
 }
