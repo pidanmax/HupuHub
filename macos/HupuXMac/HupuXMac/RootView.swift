@@ -44,6 +44,9 @@ enum MacSection: String, CaseIterable, Identifiable {
 struct RootView: View {
     @ObservedObject private var session = Session.shared
     @State private var selection: MacSection? = .home
+    /// 已访问过的板块常驻保活：首页/发现/评分是重页面，
+    /// 每次切换销毁重建+图片重解码就是卡顿真凶。
+    @State private var visited: Set<MacSection> = [.home]
     /// 竖屏（宽<高 或 宽<760）时收起侧边栏，改悬浮菜单。
     @State private var isPortrait = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -98,7 +101,6 @@ struct RootView: View {
             // 板块切换瞬间干净替换：无过渡、无动画，
             // 标题栏不显示标题，左上角位置纹丝不动。
             detailView
-                .id(selection ?? .home)
                 .toolbar(removing: .title)
                 .background(Color(nsColor: .windowBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -220,21 +222,33 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder
+    /// 六板块常驻 ZStack，只换显隐不重建：
+    /// 切换零重拉数据、零图片重解码，滚动与导航状态保留。
     private var detailView: some View {
-        switch selection ?? .home {
-        case .home:
-            HomeView()
-        case .discover:
-            DiscoverView()
-        case .score:
-            ScoreView()
-        case .search:
-            SearchView()
-        case .profile:
-            ProfileView()
-        case .settings:
-            SettingsView()
+        ZStack {
+            ForEach(MacSection.allCases) { section in
+                if visited.contains(section) {
+                    sectionView(section)
+                        .opacity(selection == section ? 1 : 0)
+                        .allowsHitTesting(selection == section)
+                        .accessibilityHidden(selection != section)
+                }
+            }
+        }
+        .onChange(of: selection) { _, newValue in
+            if let newValue { visited.insert(newValue) }
+        }
+    }
+
+    @ViewBuilder
+    private func sectionView(_ section: MacSection) -> some View {
+        switch section {
+        case .home: HomeView()
+        case .discover: DiscoverView()
+        case .score: ScoreView()
+        case .search: SearchView()
+        case .profile: ProfileView()
+        case .settings: SettingsView()
         }
     }
 
