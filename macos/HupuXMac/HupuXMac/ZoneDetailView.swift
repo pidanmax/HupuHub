@@ -121,20 +121,24 @@ struct ZoneDetailView: View {
                 }
                 Spacer()
             } else {
-                List {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(store.posts.enumerated()), id: \.element.tid) { index, post in
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post, alternate: index % 2 == 1)
                         }
-                        .feedListRow()
-                    }
+                                            }
                     if store.hasMore {
                         LoadMoreSentinel(isLoading: store.loadingMore) {
                             Task { await store.loadMore() }
                         }
                     }
+                
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .buttonStyle(.plain)
                 }
-                .listStyle(.inset)
             }
         }
         .navigationTitle(store.detail?.name ?? store.route.name)
