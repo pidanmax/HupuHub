@@ -128,11 +128,9 @@ struct ZoneDetailView: View {
                         }
                     }
                     if store.hasMore {
-                        Button(store.loadingMore ? "加载中…" : "加载更多") {
+                        LoadMoreSentinel(isLoading: store.loadingMore) {
                             Task { await store.loadMore() }
                         }
-                        .disabled(store.loadingMore)
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 .listStyle(.inset)

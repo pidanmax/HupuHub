@@ -301,11 +301,9 @@ struct SearchView: View {
                     }
                 }
                 if store.hasMore {
-                    Button(store.loading ? "加载中…" : "加载更多") {
+                    LoadMoreSentinel(isLoading: store.loading) {
                         Task { await store.loadMore() }
                     }
-                    .disabled(store.loading)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .listStyle(.inset)
