@@ -98,15 +98,11 @@ struct RootView: View {
                     .background(Color.secondary.opacity(0.06))
                 Divider()
             }
-            ZStack {
-                detailView
-                    .id(selection ?? .home)
-                    .transition(reduceMotion
-                        ? .opacity
-                        : .opacity.combined(with: .offset(y: 10)))
-            }
-            .animation(Motion.page(reduceMotion: reduceMotion),
-                       value: selection)
+            // 板块切换不做淡入淡出：新旧页面交叉淡化会重影叠字，
+            // 直接干净切换，动画只保留在侧边栏选中指示上。
+            detailView
+                .id(selection ?? .home)
+                .background(Color(nsColor: .windowBackgroundColor))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
                     if isPortrait { floatingMenu }
