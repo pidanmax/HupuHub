@@ -57,6 +57,8 @@ struct MatchDetailView: View {
     @State private var selectedScoreItem: ScoreItemRoute?
     @State private var tab: MatchTab = .ratings
     @State private var scoreTeamId: String?
+    @Namespace private var tabNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum MatchTab: String, CaseIterable, Identifiable {
         case report = "战报"
@@ -82,6 +84,8 @@ struct MatchDetailView: View {
                         scoreboard(detail)
                         tabBar(detail)
                         tabContent(detail)
+                            .id(effectiveTab(detail))
+                            .transition(.opacity)
                     }
                     .padding(20)
                     .frame(maxWidth: 920, alignment: .leading)
@@ -146,21 +150,28 @@ struct MatchDetailView: View {
             ForEach(availableTabs(detail)) { item in
                 let selected = effectiveTab(detail) == item
                 Button {
-                    tab = item
+                    withAnimation(reduceMotion ? nil : Motion.select) {
+                        tab = item
+                    }
                 } label: {
                     VStack(spacing: 6) {
                         Text(item.rawValue)
                             .scaledFont(15, weight: selected ? .bold : .regular)
                             .foregroundStyle(selected ? Color.primary
                                                       : Color.secondary)
-                        Rectangle()
-                            .fill(selected ? Color.hupuRed : Color.clear)
-                            .frame(height: 3)
-                            .clipShape(Capsule())
+                        ZStack {
+                            Capsule().fill(Color.clear).frame(height: 3)
+                            if selected {
+                                Capsule().fill(Color.hupuRed)
+                                    .frame(height: 3)
+                                    .matchedGeometryEffect(
+                                        id: "matchTabUnderline", in: tabNS)
+                            }
+                        }
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
             }
             Spacer()
         }
@@ -1028,11 +1039,15 @@ struct ScoreItemView: View {
                                 .foregroundStyle(star <= shownStars
                                                  ? Color.orange
                                                  : Color.secondary.opacity(0.45))
+                                .scaleEffect(star == shownStars ? 1.18 : 1)
+                                .animation(Motion.select, value: shownStars)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .onHover { hovering in
-                            hoverStars = hovering ? star : 0
+                            withAnimation(Motion.quick) {
+                                hoverStars = hovering ? star : 0
+                            }
                         }
                         .help("\(star * 2) 分")
                     }

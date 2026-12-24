@@ -43,6 +43,8 @@ final class ScoreStore: ObservableObject {
 
 struct ScoreView: View {
     @StateObject private var store = ScoreStore()
+    @Namespace private var tagNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -92,22 +94,32 @@ struct ScoreView: View {
                     let selected = tag.businessId == store.tag.businessId
                     Button {
                         guard !suppressTap else { return }
-                        store.tag = tag
+                        withAnimation(reduceMotion ? nil : Motion.select) {
+                            store.tag = tag
+                        }
                     } label: {
                         Text(tag.label)
                             .scaledFont(13, weight: selected ? .bold : .medium)
                             .foregroundStyle(selected ? Color.white : Color.primary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
-                            .background(selected ? Color.hupuRed : Color.secondary.opacity(0.1),
-                                        in: Capsule())
+                            .background {
+                                if selected {
+                                    Capsule().fill(Color.hupuRed)
+                                        .matchedGeometryEffect(
+                                            id: "scoreTagCapsule", in: tagNS)
+                                } else {
+                                    Capsule()
+                                        .fill(Color.secondary.opacity(0.1))
+                                }
+                            }
                             .overlay(
                                 Capsule().stroke(
                                     selected ? Color.clear : Color.secondary.opacity(0.15),
                                     lineWidth: 1)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
             }
             .padding(.horizontal, 16)

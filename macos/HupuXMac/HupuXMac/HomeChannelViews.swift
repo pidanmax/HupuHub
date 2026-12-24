@@ -13,6 +13,8 @@ import SwiftUI
 
 @MainActor
 final class HomeChannelStore: ObservableObject {
+    /// 常驻单例：切回首页保留频道与资讯缓存，不重新拉数据
+    static let shared = HomeChannelStore()
     @Published var channel: HomeChannel = .nba
     @Published var newsItems: [HomeNewsItem] = []
     @Published var walkingPosts: [Post] = []
@@ -90,6 +92,8 @@ final class HomeChannelStore: ObservableObject {
 struct HomeChannelBar: View {
     @Binding var selection: HomeChannel
     var onSelect: (HomeChannel) -> Void
+    @Namespace private var capsuleNS
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DraggableHBar { suppressTap in
@@ -97,7 +101,9 @@ struct HomeChannelBar: View {
                 ForEach(HomeChannelPreferences.shared.visibleChannels) { channel in
                     Button {
                         guard !suppressTap else { return }
-                        selection = channel
+                        withAnimation(reduceMotion ? nil : Motion.select) {
+                            selection = channel
+                        }
                         onSelect(channel)
                     } label: {
                         Text(channel.title)
@@ -106,11 +112,17 @@ struct HomeChannelBar: View {
                                              ? Color.white : Color.primary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(selection == channel
-                                        ? Color.red : Color.secondary.opacity(0.10),
-                                        in: Capsule())
+                            .background {
+                                if selection == channel {
+                                    Capsule().fill(Color.hupuRed)
+                                        .matchedGeometryEffect(
+                                            id: "channelCapsule", in: capsuleNS)
+                                } else {
+                                    Capsule().fill(Color.secondary.opacity(0.10))
+                                }
+                            }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
             }
             .padding(.horizontal, 14)
