@@ -94,6 +94,7 @@ struct ZoneDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            DetailTopBar(title: store.detail?.name ?? store.route.name)
             if let detail = store.detail {
                 header(detail)
                 Divider()
