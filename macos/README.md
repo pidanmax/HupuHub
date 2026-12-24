@@ -107,3 +107,5 @@ CI：`.github/workflows/macos-swift.yml`，手动触发或推送
 > CI 备注：2026-12-24 首轮 macOS Swift 构建（run 51600909999）因 hosted runner 未接取、GitHub 内部错误被取消，未进入构建步骤；重新推送触发新一轮。
 
 > CI 备注：2026-12-24 第 9 轮（run 51607912188）同样因 macOS arm64 runner 容量不足、排队 17m34s 未接取被取消，无编译错误；再次推送触发新一轮。若仍未接取，建议把 workflow 的 runs-on 改为 macos-15-intel 交叉编译 arm64。
+
+> CI 备注：2026-12-24 第 11 轮（run 51612037719，Intel runner 交叉编译）同样因 hosted runner 未接取 job、排队 15m2s 被取消（Internal server error），无编译错误、无 artifact；再次推送触发新一轮。
