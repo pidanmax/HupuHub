@@ -111,11 +111,11 @@ struct DiscoverView: View {
             // 单列布局（不做双列/多列网格）
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(zones, id: \.topicId) { zone in
-                    NavigationLink(value: ZoneRoute(
+                    NavigationLink { ZoneDetailView(route: ZoneRoute(
                         topicId: zone.topicId,
                         name: zone.topicName,
                         logo: zone.topicLogo
-                    )) {
+                    )) } label: {
                         ZoneCardView(zone: zone)
                     }
                     .buttonStyle(.plain)

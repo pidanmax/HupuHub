@@ -124,7 +124,7 @@ struct HomeView: View {
             List {
                 if channelStore.channel == .recommend {
                     ForEach(store.posts, id: \.tid) { post in
-                        NavigationLink(value: post.tid) {
+                        NavigationLink { PostDetailView(tid: post.tid) } label: {
                             PostRowView(post: post)
                         }
                     }
@@ -151,7 +151,7 @@ struct HomeView: View {
         } else {
             List {
                 ForEach(channelStore.newsItems) { item in
-                    NavigationLink(value: item.tid) {
+                    NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item)
                     }
                 }
@@ -177,7 +177,7 @@ struct HomeView: View {
         } else {
             List {
                 ForEach(channelStore.walkingPosts, id: \.tid) { post in
-                    NavigationLink(value: post.tid) {
+                    NavigationLink { PostDetailView(tid: post.tid) } label: {
                         PostRowView(post: post)
                     }
                 }
