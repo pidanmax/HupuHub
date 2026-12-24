@@ -47,14 +47,18 @@ kotlin {
                 implementation(libs.ktor.client.okhttp)
             }
         }
-        // 默认层级模板下 iosMain / macosMain 都依赖 appleMain，
-        // 两端共用的 Apple 平台依赖与代码只写一份。
-        val appleMain by getting {
+        // iosMain / macosMain 共用 appleMain：两端共用的 Apple 平台依赖与代码只写一份。
+        // 显式 creating + dependsOn，不依赖默认层级模板自动生成中间源集
+        // （实测 Kotlin 2.0.21 下 appleMain 未被自动创建，报 not found）。
+        val appleMain by creating {
+            dependsOn(commonMain.get())
             dependencies {
                 implementation(libs.ktor.client.darwin)
                 implementation(libs.sqldelight.native.driver)
             }
         }
+        listOf("iosX64Main", "iosArm64Main", "iosSimulatorArm64Main", "macosArm64Main")
+            .forEach { getByName(it).dependsOn(appleMain) }
     }
 }
 
