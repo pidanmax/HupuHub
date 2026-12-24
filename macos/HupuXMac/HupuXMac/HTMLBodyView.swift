@@ -26,7 +26,7 @@ struct HTMLBodyView: NSViewRepresentable {
                          injectionTime: .atDocumentEnd,
                          forMainFrameOnly: true)
         )
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = PassThroughWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         return webView
@@ -121,6 +121,14 @@ struct HTMLBodyView: NSViewRepresentable {
             }
             decisionHandler(.allow)
         }
+    }
+}
+
+/// 正文 WebView 不自己滚动：滚轮透传给外层 SwiftUI ScrollView，
+/// 否则鼠标停在正文（尤其图片）上时页面滑不动。
+final class PassThroughWebView: WKWebView {
+    override func scrollWheel(with event: NSEvent) {
+        nextResponder?.scrollWheel(with: event)
     }
 }
 

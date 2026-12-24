@@ -138,6 +138,20 @@ struct HomeView: View {
         }
     }
 
+    private var scheduleTag: MatchTag? {
+        switch channelStore.channel {
+        case .nba: return .nba
+        case .cba: return .cba
+        case .lol: return .lol
+        case .kog: return .kog
+        case .val: return .val
+        case .pubg: return .pubg
+        case .epl, .fifa: return .epl
+        case .chlg: return .ucl
+        default: return nil
+        }
+    }
+
     @ViewBuilder
     private var newsContent: some View {
         if channelStore.loading && channelStore.newsItems.isEmpty {
@@ -150,6 +164,10 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
+                if let tag = scheduleTag {
+                    HomeScheduleStrip(tag: tag)
+                        .listRowInsets(EdgeInsets())
+                }
                 ForEach(channelStore.newsItems) { item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item)
@@ -298,5 +316,73 @@ private struct HotRowView: View {
             }
         }
         .padding(.vertical, 6)
+    }
+}
+
+
+/// 首页频道顶部赛程条：近几天比赛横向滚动，点进比赛详情。
+struct HomeScheduleStrip: View {
+    let tag: MatchTag
+    @State private var matches: [MatchItem] = []
+
+    var body: some View {
+        Group {
+            if !matches.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(matches, id: \.matchId) { match in
+                            NavigationLink {
+                                MatchDetailView(match: match)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(match.statusDesc.isEmpty ? match.competition : match.statusDesc)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
+                                        HStack(spacing: 6) {
+                                            AsyncImage(url: URL(string: side.logo)) { phase in
+                                                if let image = phase.image {
+                                                    image.resizable().scaledToFit()
+                                                } else {
+                                                    Color.secondary.opacity(0.12)
+                                                }
+                                            }
+                                            .frame(width: 18, height: 18)
+                                            Text(side.name).lineLimit(1)
+                                            Spacer()
+                                            Text(side.score).fontWeight(.semibold)
+                                        }
+                                        .font(.callout)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(width: 210, alignment: .leading)
+                                .background(Color.secondary.opacity(0.08),
+                                            in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+        .task(id: tag.businessId) { await load() }
+    }
+
+    private func load() async {
+        guard let schedule = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag)
+        else { return }
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let today = fmt.string(from: Date())
+        let tomorrow = fmt.string(from: Date().addingTimeInterval(86400))
+        // 今天优先，没有就明天，再没有就最近一天
+        let day = schedule.days.first { $0.date == today }
+            ?? schedule.days.first { $0.date == tomorrow }
+            ?? schedule.days.first { $0.date > today }
+            ?? schedule.days.last
+        matches = day?.matches ?? []
     }
 }

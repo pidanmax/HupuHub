@@ -26,7 +26,19 @@ final class MatchDetailStore: ObservableObject {
         errorMessage = nil
         defer { loading = false }
         do {
-            detail = try await Deps.shared.matchScraper.fetchMatchDetail(match: match)
+            detail = try await withThrowingTaskGroup(of: MatchDetailData.self) { group in
+                group.addTask {
+                    try await Deps.shared.matchScraper.fetchMatchDetail(match: match)
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 20_000_000_000)
+                    throw NSError(domain: "MatchDetail", code: -1001,
+                                  userInfo: [NSLocalizedDescriptionKey: "加载超时，请重试"])
+                }
+                let result = try await group.next()!
+                group.cancelAll()
+                return result
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -80,6 +92,8 @@ struct MatchDetailView: View {
                     .frame(maxWidth: 920, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle(store.detail?.competition ?? "比赛详情")
