@@ -230,6 +230,9 @@ struct RootView: View {
                     sectionView(section)
                         .opacity(selection == section ? 1 : 0)
                         .allowsHitTesting(selection == section)
+                        // 隐藏板块的工具栏按钮不能冒出来叠在左上角
+                        .toolbar(selection == section ? .visible : .hidden,
+                                 for: .windowToolbar)
                         .accessibilityHidden(selection != section)
                 }
             }
