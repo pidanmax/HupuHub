@@ -386,6 +386,9 @@ struct SearchView: View {
                         }
                     case .users:
                         ForEach(store.users, id: \.uid) { user in
+                            NavigationLink {
+                                UserSpaceView(uid: user.uid)
+                            } label: {
                             HStack(spacing: 12) {
                                 AsyncImage(url: URL(string: user.avatar)) { phase in
                                     if let image = phase.image {
@@ -416,6 +419,9 @@ struct SearchView: View {
                             .padding(.vertical, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .cardStyle()
+                            .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                     if store.hasMore {
