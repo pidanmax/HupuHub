@@ -43,6 +43,7 @@ final class ScoreStore: ObservableObject {
 
 struct ScoreView: View {
     @StateObject private var store = ScoreStore()
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         NavigationStack {
@@ -57,6 +58,7 @@ struct ScoreView: View {
                     .help("刷新 (⌘R)")
                     .padding(.trailing, 12)
                 }
+                .padding(.leading, leadingInset)
                 .topBarRow()
                 Divider()
                 content

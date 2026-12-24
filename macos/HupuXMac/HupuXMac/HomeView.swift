@@ -59,6 +59,7 @@ struct HomeView: View {
     @StateObject private var store = HomeStore.shared
     @StateObject private var channelStore = HomeChannelStore.shared
     @State private var showChannelManage = false
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     var body: some View {
         NavigationStack {
@@ -79,6 +80,7 @@ struct HomeView: View {
                     .help("刷新 (⌘R)")
                     .padding(.trailing, 12)
                 }
+                .padding(.leading, leadingInset)
                 .topBarRow()
                 Divider()
                 if let tag = scheduleTag {

@@ -47,6 +47,7 @@ struct DiscoverView: View {
     @StateObject private var store = DiscoverStore()
     @State private var selectedCategoryId: Int32? = nil
     @State private var query = ""
+    @Environment(\.topBarLeadingInset) private var leadingInset
 
     private var visibleCategories: [ZoneCategory] {
         store.categories.filter { category in
@@ -87,7 +88,8 @@ struct DiscoverView: View {
                     }
                     .buttonStyle(.plain).help("刷新")
                 }
-                .padding(.horizontal, 16)
+                .padding(.leading, 16 + leadingInset)
+                .padding(.trailing, 16)
                 .topBarRow()
                 Divider()
             Group {
