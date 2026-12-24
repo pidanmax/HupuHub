@@ -1135,19 +1135,23 @@ struct ScoreItemView: View {
     private func commentCard(_ comment: ScoreComment, alternate: Bool,
                              isHot: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            AsyncImage(url: URL(string: comment.userHead)) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Color.secondary.opacity(0.12)
+            UserSpaceLink(uid: comment.userId) {
+                AsyncImage(url: URL(string: comment.userHead)) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.secondary.opacity(0.12)
+                    }
                 }
+                .frame(width: 38, height: 38)
+                .clipShape(Circle())
             }
-            .frame(width: 38, height: 38)
-            .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(comment.userName).scaledFont(14, weight: .semibold)
+                    UserSpaceLink(uid: comment.userId) {
+                        Text(comment.userName).scaledFont(14, weight: .semibold)
+                    }
                     if comment.score > 0 {
                         HStack(spacing: 2) {
                             Image(systemName: "star.fill").scaledFont(10)
