@@ -11,8 +11,10 @@ kotlin {
     androidTarget()
     jvm("desktop")
 
-    listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
-        iosTarget.binaries.framework {
+    // iOS 与 macOS (Apple Silicon) 共用 appleMain：同一套 Swift 侧依赖入口
+    // (IosDependencies / IosCookieStorage) 与 Darwin 网络、Native SQLite 驱动。
+    listOf(iosX64(), iosArm64(), iosSimulatorArm64(), macosArm64()).forEach { appleTarget ->
+        appleTarget.binaries.framework {
             baseName = "Shared"
             isStatic = true
         }
@@ -45,9 +47,13 @@ kotlin {
                 implementation(libs.ktor.client.okhttp)
             }
         }
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
-            implementation(libs.sqldelight.native.driver)
+        // 默认层级模板下 iosMain / macosMain 都依赖 appleMain，
+        // 两端共用的 Apple 平台依赖与代码只写一份。
+        val appleMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.darwin)
+                implementation(libs.sqldelight.native.driver)
+            }
         }
     }
 }

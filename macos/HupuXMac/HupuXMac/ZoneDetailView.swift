@@ -1,0 +1,215 @@
+//
+//  ZoneDetailView.swift
+//  HupuXMac
+//
+//  专区帖子列表：最新回复 / 最新发布两种排序、分页加载、关注专区
+//  （对应 iOS ZoneDetailView 的核心功能；球队专区赛程/榜单随评分页移植）。
+//
+
+import Shared
+import SwiftUI
+
+@MainActor
+final class ZoneDetailStore: ObservableObject {
+    enum Sort: String, CaseIterable, Identifiable {
+        case reply = "最新回复"
+        case post = "最新发布"
+        var id: String { rawValue }
+        var zoneSort: ZoneSort { self == .reply ? .reply : .post }
+    }
+
+    @Published var sort: Sort = .reply
+    @Published var detail: ZoneDetail?
+    @Published var posts: [Post] = []
+    @Published var loading = false
+    @Published var loadingMore = false
+    @Published var errorMessage: String?
+    @Published var isFollowed = false
+
+    private var cursor: String?
+    let route: ZoneRoute
+
+    init(route: ZoneRoute) { self.route = route }
+
+    var hasMore: Bool { cursor != nil }
+
+    func loadFirst() async {
+        guard !loading else { return }
+        loading = true
+        errorMessage = nil
+        defer { loading = false }
+        do {
+            let page = try await Deps.shared.zoneRepository.getZonePosts(
+                topicId: route.topicId, cursor: nil, sort: sort.zoneSort)
+            if sort == .reply {
+                detail = page.zoneDetail
+            }
+            var seen = Set<String>()
+            posts = page.posts.filter { seen.insert($0.tid).inserted }
+            cursor = page.nextCursor
+        } catch {
+            if posts.isEmpty { errorMessage = error.localizedDescription }
+        }
+        await loadFollowState()
+    }
+
+    func loadMore() async {
+        guard !loadingMore, let current = cursor else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        guard let page = try? await Deps.shared.zoneRepository.getZonePosts(
+            topicId: route.topicId, cursor: current, sort: sort.zoneSort) else { return }
+        var seen = Set(posts.map(\.tid))
+        posts += page.posts.filter { seen.insert($0.tid).inserted }
+        cursor = page.nextCursor
+    }
+
+    func loadFollowState() async {
+        isFollowed = (try? await Deps.shared.followedZonesRepository
+            .isFollowed(topicId: route.topicId))?.boolValue ?? false
+    }
+
+    func toggleFollow() async {
+        let zone = Zone(
+            topicId: route.topicId,
+            topicName: detail?.name ?? route.name,
+            topicLogo: detail?.logo ?? route.logo,
+            count: "",
+            cateId: 0
+        )
+        try? await Deps.shared.followedZonesRepository.toggle(zone: zone)
+        await loadFollowState()
+    }
+}
+
+struct ZoneDetailView: View {
+    @StateObject private var store: ZoneDetailStore
+    @ObservedObject private var session = Session.shared
+    @State private var showNewPost = false
+
+    init(route: ZoneRoute) {
+        _store = StateObject(wrappedValue: ZoneDetailStore(route: route))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let detail = store.detail {
+                header(detail)
+                Divider()
+            }
+
+            Picker("", selection: $store.sort) {
+                ForEach(ZoneDetailStore.Sort.allCases) { sort in
+                    Text(sort.rawValue).tag(sort)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 280)
+            .padding(.vertical, 10)
+
+            if store.loading && store.posts.isEmpty {
+                Spacer()
+                ProgressView()
+                Spacer()
+            } else if let error = store.errorMessage, store.posts.isEmpty {
+                Spacer()
+                VStack(spacing: 12) {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("重试") { Task { await store.loadFirst() } }
+                }
+                Spacer()
+            } else {
+                List {
+                    ForEach(store.posts, id: \.tid) { post in
+                        NavigationLink(value: post.tid) {
+                            PostRowView(post: post)
+                        }
+                    }
+                    if store.hasMore {
+                        Button(store.loadingMore ? "加载中…" : "加载更多") {
+                            Task { await store.loadMore() }
+                        }
+                        .disabled(store.loadingMore)
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .listStyle(.inset)
+            }
+        }
+        .navigationTitle(store.detail?.name ?? store.route.name)
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    showNewPost = true
+                } label: {
+                    Label("发帖", systemImage: "square.and.pencil")
+                }
+                .disabled(!session.isLoggedIn)
+                .help(session.isLoggedIn ? "在这个专区发帖" : "登录后可发帖")
+            }
+            ToolbarItem {
+                Button(store.isFollowed ? "已关注" : "关注") {
+                    Task { await store.toggleFollow() }
+                }
+            }
+            ToolbarItem {
+                Button {
+                    Task { await store.loadFirst() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .help("刷新 (⌘R)")
+            }
+        }
+        .sheet(isPresented: $showNewPost) {
+            NewPostView(topicId: store.route.topicId,
+                        zoneName: store.detail?.name ?? store.route.name) {
+                Task { await store.loadFirst() }
+            }
+        }
+        .task { await store.loadFirst() }
+        .onChange(of: store.sort) { _, _ in
+            store.posts = []
+            Task { await store.loadFirst() }
+        }
+    }
+
+    private func header(_ detail: ZoneDetail) -> some View {
+        HStack(spacing: 14) {
+            AsyncImage(url: URL(string: detail.logo)) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color.secondary.opacity(0.15)
+                }
+            }
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(detail.name).font(.title3.weight(.bold))
+                if !detail.desc.isEmpty {
+                    Text(detail.desc)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                HStack(spacing: 12) {
+                    if !detail.followedUserNum.isEmpty {
+                        Text("关注 \(detail.followedUserNum)")
+                    }
+                    if !detail.allThreadNum.isEmpty {
+                        Text("帖子 \(detail.allThreadNum)")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+}
