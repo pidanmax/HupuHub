@@ -560,10 +560,10 @@ struct HomeScheduleStrip: View {
         guard !allDays.isEmpty else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
-        let yesterday = fmt.string(from: Date().addingTimeInterval(-86400))
-        // 昨天起未来 7 天；休赛期无未来赛程时显示最近 7 天
-        let upcoming = allDays.filter { $0.date >= yesterday }
-        days = Array((upcoming.isEmpty ? allDays.suffix(7) : upcoming.prefix(7)))
+        let monthAgo = fmt.string(from: Date().addingTimeInterval(-30 * 86400))
+        // 近 30 天 + 全部未来赛程；休赛期无未来时显示最近 30 天（官方约 100 场全量）
+        let window = allDays.filter { $0.date >= monthAgo }
+        days = window.isEmpty ? Array(allDays.suffix(30)) : window
     }
 }
 
@@ -583,6 +583,7 @@ struct ScheduleListView: View {
             } else if days.isEmpty {
                 LoadingErrorView(error: "这个分区暂时没有赛程")
             } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(days, id: \.date) { day in
@@ -599,11 +600,21 @@ struct ScheduleListView: View {
                                     .buttonStyle(.plain)
                                 }
                             }
+                            .id(day.date)
                         }
                     }
                     .padding(16)
                     .frame(maxWidth: 860, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                }
+                .onAppear {
+                    let fmt = DateFormatter()
+                    fmt.dateFormat = "yyyy-MM-dd"
+                    let today = fmt.string(from: Date())
+                    let target = days.first(where: { $0.date >= today })?.date
+                        ?? days.last?.date
+                    if let target { proxy.scrollTo(target, anchor: .top) }
+                }
                 }
             }
         }
@@ -616,14 +627,26 @@ struct ScheduleListView: View {
         errorMessage = nil
         defer { loading = false }
         do {
-            let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
-            let fmt = DateFormatter()
-            fmt.dateFormat = "yyyy-MM-dd"
-            let cutoff = fmt.string(from: Date().addingTimeInterval(-14 * 86400))
-            let filtered = schedule.days.filter { $0.date >= cutoff }
-            days = filtered.isEmpty
-                ? Array(schedule.days.suffix(14))
-                : Array(filtered.prefix(30))
+            // 完整赛程：官方返回的全部场次都显示；英雄联盟合并 LOL/LPL/LCK
+            let tags: [MatchTag] = tag.businessId == "lol" ? [.lol, .lpl, .lck] : [tag]
+            var byDate: [String: MatchDay] = [:]
+            var seen = Set<String>()
+            for t in tags {
+                let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: t)
+                for day in schedule.days {
+                    let fresh = day.matches.filter { seen.insert($0.matchId).inserted }
+                    guard !fresh.isEmpty else { continue }
+                    if let existing = byDate[day.date] {
+                        byDate[day.date] = MatchDay(
+                            date: day.date, label: existing.label,
+                            matches: existing.matches + fresh)
+                    } else {
+                        byDate[day.date] = MatchDay(
+                            date: day.date, label: day.label, matches: fresh)
+                    }
+                }
+            }
+            days = byDate.values.sorted { $0.date < $1.date }
         } catch {
             errorMessage = error.localizedDescription
         }

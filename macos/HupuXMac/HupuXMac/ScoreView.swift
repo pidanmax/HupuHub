@@ -71,14 +71,18 @@ struct ScoreView: View {
         }
     }
 
-    /// 显示近 14 天及之后的赛程；电竞休赛期无未来赛程时显示最近 14 天，
-    /// 而不是从几个月前整季排起（看起来像赛程不全/过期）。
-    private func visibleDays(_ schedule: MatchSchedule) -> [MatchDay] {
+    /// 官方接口每分区返回约 100 场完整赛程，全部显示（可上下滑看历史与未来），
+    /// 打开时定位到今天/官方锚点/最近一天，不再只截近 14 天（电竞看起来像不全）。
+    private func anchorDate(_ schedule: MatchSchedule) -> String? {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
-        let cutoff = fmt.string(from: Date().addingTimeInterval(-14 * 86400))
-        let filtered = schedule.days.filter { $0.date >= cutoff }
-        return filtered.isEmpty ? Array(schedule.days.suffix(14)) : filtered
+        let today = fmt.string(from: Date())
+        if let day = schedule.days.first(where: { $0.date == today }) { return day.date }
+        if let day = schedule.days.first(where: {
+            $0.matches.contains { $0.matchId == schedule.anchorMatchId }
+        }) { return day.date }
+        return schedule.days.last(where: { $0.date < today })?.date
+            ?? schedule.days.first?.date
     }
 
     private var tagBar: some View {
@@ -127,9 +131,10 @@ struct ScoreView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(visibleDays(schedule), id: \.date) { day in
+                        ForEach(schedule.days, id: \.date) { day in
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack(spacing: 8) {
                                     Text(day.label)
@@ -152,11 +157,18 @@ struct ScoreView: View {
                                     .buttonStyle(.plain)
                                 }
                             }
+                            .id(day.date)
                         }
                     }
                     .padding(16)
                     .frame(maxWidth: 980, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                }
+                .onAppear {
+                    if let date = anchorDate(schedule) {
+                        proxy.scrollTo(date, anchor: .top)
+                    }
+                }
                 }
             }
         } else {
