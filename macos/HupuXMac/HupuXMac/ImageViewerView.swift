@@ -37,7 +37,7 @@ struct ImageViewerView: View {
             if let notice {
                 Divider()
                 Text(notice)
-                    .font(.callout)
+                    .scaledFont(12)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -58,7 +58,7 @@ struct ImageViewerView: View {
             .disabled(scale <= 0.25)
 
             Text("\(Int(scale * 100))%")
-                .font(.callout.monospacedDigit())
+                .scaledFont(12, monospacedDigit: true)
                 .frame(width: 52)
 
             Button {
@@ -121,7 +121,7 @@ struct ImageViewerView: View {
                 case .failure:
                     VStack(spacing: 10) {
                         Image(systemName: "photo.badge.exclamationmark")
-                            .font(.largeTitle)
+                            .scaledFont(26)
                             .foregroundStyle(.secondary)
                         Text("图片加载失败").foregroundStyle(.secondary)
                         Button("在浏览器打开") { NSWorkspace.shared.open(url) }

@@ -100,7 +100,7 @@ struct HomeChannelBar: View {
                         onSelect(channel)
                     } label: {
                         Text(channel.title)
-                            .font(.body.weight(selection == channel ? .bold : .regular))
+                            .scaledFont(13, weight: selection == channel ? .bold : .regular)
                             .foregroundStyle(selection == channel
                                              ? Color.white : Color.primary)
                             .padding(.horizontal, 12)
@@ -127,19 +127,19 @@ struct HomeNewsRowView: View {
                 HStack(spacing: 6) {
                     if item.isPinned {
                         Text("置顶")
-                            .font(.caption2.weight(.bold))
+                            .scaledFont(10, weight: .bold)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.red, in: Capsule())
                     }
                     ForEach(item.badges, id: \.name) { badge in
                         Text(badge.name)
-                            .font(.caption2)
+                            .scaledFont(10)
                             .foregroundStyle(Color(hexString: badge.colorHex))
                     }
                 }
                 Text(item.title)
-                    .font(.body.weight(.medium))
+                    .scaledFont(13, weight: .medium)
                     .lineLimit(2)
                 HStack(spacing: 12) {
                     if !item.publishTime.isEmpty { Text(item.publishTime) }
@@ -149,7 +149,7 @@ struct HomeNewsRowView: View {
                         Label("视频", systemImage: "play.rectangle")
                     }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 .foregroundStyle(.secondary)
             }
             Spacer()
@@ -161,11 +161,11 @@ struct HomeNewsRowView: View {
                         Color.secondary.opacity(0.15)
                     }
                 }
-                .frame(width: 110, height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: 112, height: 74)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 
@@ -190,7 +190,7 @@ struct HomeChannelManageView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("频道管理").font(.headline)
+                Text("频道管理").scaledFont(13, weight: .semibold)
                 Spacer()
                 Button("恢复默认") {
                     HomeChannelPreferences.shared.resetToDefault()
@@ -209,7 +209,7 @@ struct HomeChannelManageView: View {
                             .foregroundStyle(.secondary)
                         Text(channel.title)
                         if channel.isCore {
-                            Text("核心").font(.caption).foregroundStyle(.secondary)
+                            Text("核心").scaledFont(11).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button {

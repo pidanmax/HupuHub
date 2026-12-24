@@ -63,6 +63,10 @@ struct HomeView: View {
                     Task { await channelChanged(channel) }
                 }
                 Divider()
+                if let tag = scheduleTag {
+                    HomeScheduleStrip(tag: tag)
+                        .id(tag.businessId)
+                }
                 content
             }
             .navigationTitle("首页")
@@ -104,7 +108,7 @@ struct HomeView: View {
             walkingContent
         case .ai:
             VStack(spacing: 10) {
-                Image(systemName: "cpu").font(.largeTitle).foregroundStyle(.secondary)
+                Image(systemName: "cpu").scaledFont(26).foregroundStyle(.secondary)
                 Text("AI工坊频道暂未移植").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -164,10 +168,6 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                if let tag = scheduleTag {
-                    HomeScheduleStrip(tag: tag)
-                        .listRowInsets(EdgeInsets())
-                }
                 ForEach(channelStore.newsItems) { item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item)
@@ -249,7 +249,7 @@ struct PostRowView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(post.title)
-                    .font(.body.weight(.medium))
+                    .scaledFont(13, weight: .medium)
                     .lineLimit(2)
                 HStack(spacing: 12) {
                     if !post.username.isEmpty {
@@ -263,7 +263,7 @@ struct PostRowView: View {
                         Text("亮了 \(post.lights)")
                     }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 .foregroundStyle(.secondary)
             }
             Spacer()
@@ -279,7 +279,7 @@ struct PostRowView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 
@@ -289,16 +289,16 @@ private struct HotRowView: View {
     var body: some View {
         HStack(spacing: 14) {
             Text("\(item.rank)")
-                .font(.title3.weight(.heavy).monospacedDigit())
+                .scaledFont(15, weight: .heavy, monospacedDigit: true)
                 .foregroundStyle(item.rank <= 3 ? Color.red : Color.secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.tagName)
-                    .font(.body.weight(.medium))
+                    .scaledFont(13, weight: .medium)
                     .lineLimit(2)
                 if item.heat > 0 {
                     Text("热度 \(item.heat)")
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -320,69 +320,92 @@ private struct HotRowView: View {
 }
 
 
-/// 首页频道顶部赛程条：近几天比赛横向滚动，点进比赛详情。
+/// 首页频道顶部赛程条：今天（无则最近一天）比赛横向滚动，点进比赛详情。
+/// 放在 List 外的 VStack 里：List 行内空视图会让 .task 不触发、行高为 0。
 struct HomeScheduleStrip: View {
     let tag: MatchTag
     @State private var matches: [MatchItem] = []
+    @State private var dayLabel = ""
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if !matches.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "sportscourt")
+                        .foregroundStyle(Color.red)
+                    Text(dayLabel.isEmpty ? "赛程" : "赛程 · \(dayLabel)")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(matches, id: \.matchId) { match in
                             NavigationLink {
                                 MatchDetailView(match: match)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(match.statusDesc.isEmpty ? match.competition : match.statusDesc)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
-                                        HStack(spacing: 6) {
-                                            AsyncImage(url: URL(string: side.logo)) { phase in
-                                                if let image = phase.image {
-                                                    image.resizable().scaledToFit()
-                                                } else {
-                                                    Color.secondary.opacity(0.12)
-                                                }
-                                            }
-                                            .frame(width: 18, height: 18)
-                                            Text(side.name).lineLimit(1)
-                                            Spacer()
-                                            Text(side.score).fontWeight(.semibold)
-                                        }
-                                        .font(.callout)
-                                    }
-                                }
-                                .padding(10)
-                                .frame(width: 210, alignment: .leading)
-                                .background(Color.secondary.opacity(0.08),
-                                            in: RoundedRectangle(cornerRadius: 10))
+                                matchCard(match)
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
+                Divider()
             }
         }
         .task(id: tag.businessId) { await load() }
     }
 
+    private func matchCard(_ match: MatchItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                StatusBadge(text: match.statusDesc.isEmpty ? match.competition : match.statusDesc,
+                            color: match.isLive ? .red : .secondary)
+                if !match.competition.isEmpty {
+                    Text(match.competition)
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
+                HStack(spacing: 7) {
+                    RemoteLogoView(urlString: side.logo, size: 20)
+                    Text(side.name)
+                        .scaledFont(13, weight: .medium)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(side.score.isEmpty ? "-" : side.score)
+                        .scaledFont(14, weight: .bold, monospacedDigit: true)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 220, alignment: .leading)
+        .cardStyle()
+        .contentShape(Rectangle())
+    }
+
     private func load() async {
+        matches = []
+        dayLabel = ""
         guard let schedule = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag)
         else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
         let today = fmt.string(from: Date())
         let tomorrow = fmt.string(from: Date().addingTimeInterval(86400))
-        // 今天优先，没有就明天，再没有就最近一天
+        // 今天优先，没有就明天，再没有就最近的未来一天，最后兜底最近一天
         let day = schedule.days.first { $0.date == today }
             ?? schedule.days.first { $0.date == tomorrow }
             ?? schedule.days.first { $0.date > today }
             ?? schedule.days.last
         matches = day?.matches ?? []
+        dayLabel = day?.label ?? ""
     }
 }
