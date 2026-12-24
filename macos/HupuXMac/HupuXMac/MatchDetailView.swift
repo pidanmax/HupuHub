@@ -62,9 +62,11 @@ struct MatchDetailView: View {
                         }
                         if detail.hasBoxScore {
                             boxScoreSection(title: detail.awayName,
-                                            players: detail.awayBoxScore)
+                                            players: detail.awayBoxScore,
+                                            league: playerLeague(detail))
                             boxScoreSection(title: detail.homeName,
-                                            players: detail.homeBoxScore)
+                                            players: detail.homeBoxScore,
+                                            league: playerLeague(detail))
                         }
                         if let report = detail.battleReport,
                            !report.summary.isEmpty || !report.events.isEmpty {
