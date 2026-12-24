@@ -344,11 +344,9 @@ struct UserThreadListView: View {
                 }
             }
             if hasMore && !items.isEmpty {
-                Button(loadingMore ? "加载中…" : "加载更多") {
+                LoadMoreSentinel(isLoading: loadingMore) {
                     Task { await loadMore() }
                 }
-                .disabled(loadingMore)
-                .frame(maxWidth: .infinity)
             }
         }
         .listStyle(.inset)
@@ -419,11 +417,9 @@ struct UserReplyListView: View {
                 }
             }
             if hasMore && !items.isEmpty {
-                Button(loadingMore ? "加载中…" : "加载更多") {
+                LoadMoreSentinel(isLoading: loadingMore) {
                     Task { await loadMore() }
                 }
-                .disabled(loadingMore)
-                .frame(maxWidth: .infinity)
             }
         }
         .listStyle(.inset)
@@ -470,11 +466,9 @@ struct UserRecommendListView: View {
                 }
             }
             if hasMore && !items.isEmpty {
-                Button(loadingMore ? "加载中…" : "加载更多") {
+                LoadMoreSentinel(isLoading: loadingMore) {
                     Task { await loadMore() }
                 }
-                .disabled(loadingMore)
-                .frame(maxWidth: .infinity)
             }
         }
         .listStyle(.inset)
@@ -514,11 +508,9 @@ struct UserFavoriteListView: View {
                 }
             }
             if hasMore && !items.isEmpty {
-                Button(loadingMore ? "加载中…" : "加载更多") {
+                LoadMoreSentinel(isLoading: loadingMore) {
                     Task { await loadMore() }
                 }
-                .disabled(loadingMore)
-                .frame(maxWidth: .infinity)
             }
         }
         .listStyle(.inset)
@@ -592,11 +584,9 @@ struct MessageView: View {
                         }
                     }
                     if hasMore {
-                        Button(loadingMore ? "加载中…" : "加载更多") {
+                        LoadMoreSentinel(isLoading: loadingMore) {
                             Task { await loadMore() }
                         }
-                        .disabled(loadingMore)
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 .listStyle(.inset)

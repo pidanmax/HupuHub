@@ -54,6 +54,7 @@ final class PlayerDetailStore: ObservableObject {
     @Published var gameLog: PlayerGameLogBundle?
     @Published var news: [PlayerNewsItem] = []
     @Published var newsPage = 1
+    @Published var loadingMoreNews = false
     @Published var injuries: [PlayerInjuryItem] = []
     @Published var tabLoading = false
 
@@ -116,7 +117,9 @@ final class PlayerDetailStore: ObservableObject {
     }
 
     func loadMoreNews() async {
-        guard newsPage > 0 else { return }
+        guard newsPage > 0, !loadingMoreNews else { return }
+        loadingMoreNews = true
+        defer { loadingMoreNews = false }
         if let page = try? await PlayerDetailService.shared.fetchNews(
             playerId: route.playerId, page: newsPage) {
             news += page.items
@@ -499,10 +502,9 @@ struct PlayerDetailView: View {
                     Divider()
                 }
                 if store.newsPage > 0 {
-                    Button("加载更多") {
+                    LoadMoreSentinel(isLoading: store.loadingMoreNews) {
                         Task { await store.loadMoreNews() }
                     }
-                    .padding(.top, 10)
                 }
             }
         }

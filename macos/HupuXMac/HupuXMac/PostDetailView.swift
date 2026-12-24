@@ -343,12 +343,9 @@ struct PostDetailView: View {
             }
 
             if store.hasMoreComments {
-                Button(store.loadingMore ? "加载中…" : "加载更多评论") {
+                LoadMoreSentinel(isLoading: store.loadingMore) {
                     Task { await store.loadMoreComments() }
                 }
-                .disabled(store.loadingMore)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
             } else if !store.comments.isEmpty {
                 Text("没有更多评论了")
                     .scaledFont(11)
