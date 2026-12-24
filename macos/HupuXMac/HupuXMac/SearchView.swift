@@ -136,43 +136,17 @@ final class SearchStore: ObservableObject {
 
 struct SearchView: View {
     @StateObject private var store = SearchStore()
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Picker("", selection: $store.scope) {
-                        ForEach(SearchStore.Scope.allCases) { scope in
-                            Text(scope.rawValue).tag(scope)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 220)
-
-                    if store.scope == .posts {
-                        Picker("", selection: $store.sort) {
-                            ForEach(SearchStore.Sort.allCases) { sort in
-                                Text(sort.rawValue).tag(sort)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 220)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
+                searchBar
+                tabBar
                 Divider()
                 content
             }
             .navigationTitle("搜索")
-            .searchable(text: $store.query, prompt: "搜索帖子、专区、用户")
-            .onSubmit(of: .search) {
-                Task { await store.search(store.query) }
-            }
             .navigationDestination(for: String.self) { tid in
                 PostDetailView(tid: tid)
             }
@@ -193,135 +167,357 @@ struct SearchView: View {
         }
     }
 
+    // MARK: 搜索框与标签栏
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(searchFocused ? Color.hupuRed : .secondary)
+                TextField("搜索帖子、专区、用户", text: $store.query)
+                    .textFieldStyle(.plain)
+                    .scaledFont(14)
+                    .focused($searchFocused)
+                    .onSubmit {
+                        Task { await store.search(store.query) }
+                    }
+                if !store.query.isEmpty {
+                    Button {
+                        store.query = ""
+                        store.searchedQuery = ""
+                        searchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .scaledFont(14)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("清除")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.08), in: Capsule())
+            .overlay(Capsule().stroke(
+                searchFocused ? Color.hupuRed.opacity(0.6)
+                              : Color.secondary.opacity(0.15),
+                lineWidth: 1))
+
+            Button("搜索") {
+                Task { await store.search(store.query) }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.hupuRed)
+            .controlSize(.large)
+            .disabled(store.query.trimmingCharacters(
+                in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .frame(maxWidth: 860)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var tabBar: some View {
+        DraggableHBar { suppress in
+            HStack(spacing: 8) {
+                ForEach(SearchStore.Scope.allCases) { scope in
+                    tabChip(scope.rawValue,
+                            selected: store.scope == scope) {
+                        guard !suppress else { return }
+                        store.scope = scope
+                    }
+                }
+                if store.scope == .posts {
+                    Divider().frame(height: 18).padding(.horizontal, 2)
+                    ForEach(SearchStore.Sort.allCases) { sort in
+                        tabChip(sort.rawValue,
+                                selected: store.sort == sort,
+                                small: true) {
+                            guard !suppress else { return }
+                            store.sort = sort
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func tabChip(_ title: String, selected: Bool,
+                         small: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .scaledFont(small ? 12 : 13,
+                            weight: selected ? .bold : .medium)
+                .foregroundStyle(selected ? .white : .primary)
+                .lineLimit(1)
+                .padding(.horizontal, small ? 12 : 16)
+                .padding(.vertical, small ? 5 : 7)
+                .background(selected ? Color.hupuRed
+                                     : Color.secondary.opacity(0.08),
+                            in: Capsule())
+                .overlay(Capsule().stroke(
+                    selected ? Color.clear
+                             : Color.secondary.opacity(0.15),
+                    lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 内容
+
     @ViewBuilder
     private var content: some View {
         if store.searchedQuery.isEmpty {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 26) {
                     if !store.history.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                Text("搜索历史").scaledFont(13, weight: .semibold)
-                                Spacer()
+                                SectionHeaderView(title: "搜索历史")
                                 Button("清空") { store.clearHistory() }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.plain)
+                                    .scaledFont(12)
+                                    .foregroundStyle(.secondary)
                             }
-                            chipGrid(store.history)
+                            chipGrid(store.history, icon: "clock")
                         }
                     }
                     if !store.hotSearches.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("热门搜索").scaledFont(13, weight: .semibold)
-                            chipGrid(store.hotSearches)
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionHeaderView(title: "热门搜索",
+                                              subtitle: "大家都在搜")
+                            hotGrid
                         }
+                    }
+                    if store.history.isEmpty && store.hotSearches.isEmpty {
+                        emptyState(icon: "magnifyingglass",
+                                   title: "搜索虎扑",
+                                   hint: "帖子、专区、用户，输入关键词开始搜索")
                     }
                 }
                 .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
         } else if store.loading && store.postHits.isEmpty
                     && store.zones.isEmpty && store.users.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoadingErrorView()
         } else if let error = store.errorMessage {
-            VStack(spacing: 12) {
-                Text(error).foregroundStyle(.secondary)
-                Button("重试") { Task { await store.search(store.searchedQuery) } }
+            LoadingErrorView(error: error) {
+                Task { await store.search(store.searchedQuery) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if currentIsEmpty {
+            emptyState(icon: "tray",
+                       title: "未找到「\(store.searchedQuery)」相关\(store.scope.rawValue)",
+                       hint: "换个关键词，或切换上方分类试试")
         } else {
-            List {
-                switch store.scope {
-                case .posts:
-                    ForEach(store.postHits, id: \.post.tid) { hit in
-                        NavigationLink { PostDetailView(tid: hit.post.tid) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                PostRowView(post: hit.post)
-                                if !hit.excerpt.isEmpty {
-                                    Text(HTMLText.parse(hit.excerpt).text)
-                                        .scaledFont(12)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    switch store.scope {
+                    case .posts:
+                        ForEach(Array(store.postHits.enumerated()),
+                                id: \.element.post.tid) { index, hit in
+                            NavigationLink {
+                                PostDetailView(tid: hit.post.tid)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    PostRowView(post: hit.post,
+                                                alternate: index % 2 == 1)
+                                    if !hit.excerpt.isEmpty {
+                                        Text(HTMLText.parse(hit.excerpt).text)
+                                            .scaledFont(12)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                            .padding(.horizontal, 14)
+                                    }
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
-                    }
-                case .zones:
-                    ForEach(store.zones, id: \.topicId) { zone in
-                        NavigationLink { ZoneDetailView(route: ZoneRoute(
-                            topicId: zone.topicId,
-                            name: zone.topicName,
-                            logo: zone.topicLogo)) } label: {
-                            HStack(spacing: 10) {
-                                AsyncImage(url: URL(string: zone.topicLogo)) { phase in
+                    case .zones:
+                        ForEach(store.zones, id: \.topicId) { zone in
+                            NavigationLink {
+                                ZoneDetailView(route: ZoneRoute(
+                                    topicId: zone.topicId,
+                                    name: zone.topicName,
+                                    logo: zone.topicLogo))
+                            } label: {
+                                HStack(spacing: 12) {
+                                    AsyncImage(url: URL(string: zone.topicLogo)) { phase in
+                                        if let image = phase.image {
+                                            image.resizable().scaledToFill()
+                                        } else {
+                                            Color.secondary.opacity(0.12)
+                                        }
+                                    }
+                                    .frame(width: 44, height: 44)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(zone.topicName)
+                                            .scaledFont(14, weight: .semibold)
+                                            .lineLimit(1)
+                                        if !zone.count.isEmpty {
+                                            Text("\(zone.count) 人关注")
+                                                .scaledFont(11)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .scaledFont(11, weight: .semibold)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .cardStyle()
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    case .users:
+                        ForEach(store.users, id: \.uid) { user in
+                            HStack(spacing: 12) {
+                                AsyncImage(url: URL(string: user.avatar)) { phase in
                                     if let image = phase.image {
                                         image.resizable().scaledToFill()
                                     } else {
                                         Color.secondary.opacity(0.12)
                                     }
                                 }
-                                .frame(width: 36, height: 36)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                Text(zone.topicName)
-                                Spacer()
-                                if !zone.count.isEmpty {
-                                    Text(zone.count)
+                                .frame(width: 44, height: 44)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(
+                                    Color.hupuRed.opacity(0.35), lineWidth: 1))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(user.nickname)
+                                        .scaledFont(14, weight: .semibold)
+                                        .lineLimit(1)
+                                    Text("ID \(user.uid)")
                                         .scaledFont(11)
                                         .foregroundStyle(.secondary)
                                 }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                case .users:
-                    ForEach(store.users, id: \.uid) { user in
-                        HStack(spacing: 10) {
-                            AsyncImage(url: URL(string: user.avatar)) { phase in
-                                if let image = phase.image {
-                                    image.resizable().scaledToFill()
-                                } else {
-                                    Color.secondary.opacity(0.12)
+                                Spacer()
+                                if !user.levelDesc.isEmpty {
+                                    StatusBadge(text: user.levelDesc,
+                                                color: .orange)
                                 }
                             }
-                            .frame(width: 40, height: 40)
-                            .clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(user.nickname).scaledFont(13, weight: .medium)
-                                Text("ID \(user.uid)")
-                                    .scaledFont(11)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if !user.levelDesc.isEmpty {
-                                Text(user.levelDesc)
-                                    .scaledFont(11)
-                                    .foregroundStyle(.secondary)
-                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .cardStyle()
                         }
-                        .padding(.vertical, 4)
+                    }
+                    if store.hasMore {
+                        LoadMoreSentinel(isLoading: store.loading) {
+                            Task { await store.loadMore() }
+                        }
                     }
                 }
-                if store.hasMore {
-                    LoadMoreSentinel(isLoading: store.loading) {
-                        Task { await store.loadMore() }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.inset)
         }
     }
 
-    private func chipGrid(_ terms: [String]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)],
+    private var currentIsEmpty: Bool {
+        switch store.scope {
+        case .posts: return store.postHits.isEmpty
+        case .zones: return store.zones.isEmpty
+        case .users: return store.users.isEmpty
+        }
+    }
+
+    private func emptyState(icon: String, title: String,
+                            hint: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .scaledFont(34)
+                .foregroundStyle(Color.hupuRed.opacity(0.55))
+                .frame(width: 72, height: 72)
+                .background(Color.hupuRed.opacity(0.08), in: Circle())
+            Text(title).scaledFont(14, weight: .semibold)
+            Text(hint)
+                .scaledFont(12)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 36)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func chipGrid(_ terms: [String], icon: String) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)],
                   alignment: .leading, spacing: 10) {
             ForEach(terms, id: \.self) { term in
-                Button(term) {
+                Button {
                     Task { await store.search(term) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: icon)
+                            .scaledFont(11)
+                            .foregroundStyle(.secondary)
+                        Text(term).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .scaledFont(13)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.secondary.opacity(0.07),
+                                in: Capsule())
+                    .overlay(Capsule().stroke(
+                        Color.secondary.opacity(0.14), lineWidth: 1))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Color.secondary.opacity(0.08), in: Capsule())
+            }
+        }
+    }
+
+    private var hotGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)],
+                  alignment: .leading, spacing: 10) {
+            ForEach(Array(store.hotSearches.enumerated()),
+                    id: \.offset) { index, term in
+                Button {
+                    Task { await store.search(term) }
+                } label: {
+                    HStack(spacing: 10) {
+                        Text("\(index + 1)")
+                            .scaledFont(14, weight: .heavy,
+                                        monospacedDigit: true)
+                            .foregroundStyle(index < 3 ? Color.hupuRed
+                                                        : .secondary)
+                            .frame(width: 22)
+                        Text(term)
+                            .scaledFont(13, weight: index < 3 ? .semibold
+                                                               : .regular)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if index < 3 {
+                            Image(systemName: "flame.fill")
+                                .scaledFont(11)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cardStyle(cornerRadius: 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
