@@ -369,7 +369,7 @@ struct HomeScheduleStrip: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: true) {
+                    ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(flatMatches, id: \.match.matchId) { entry in
                                 NavigationLink {

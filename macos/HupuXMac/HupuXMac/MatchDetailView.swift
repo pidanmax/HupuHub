@@ -102,12 +102,26 @@ struct MatchDetailView: View {
         }
         .navigationTitle(store.detail?.competition ?? "比赛详情")
         .sheet(item: $selectedPlayer) { route in
-            NavigationStack { PlayerDetailView(route: route) }
-                .frame(minWidth: 760, minHeight: 560)
+            NavigationStack {
+                PlayerDetailView(route: route)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { selectedPlayer = nil }
+                                .keyboardShortcut(.cancelAction)
+                        }
+                    }
+            }
+            .frame(minWidth: 760, minHeight: 560)
         }
         .sheet(item: $selectedScoreItem) { route in
             NavigationStack {
                 ScoreItemView(bizType: route.bizType, bizNo: route.bizNo)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("关闭") { selectedScoreItem = nil }
+                                .keyboardShortcut(.cancelAction)
+                        }
+                    }
             }
             .frame(minWidth: 680, minHeight: 560)
         }
