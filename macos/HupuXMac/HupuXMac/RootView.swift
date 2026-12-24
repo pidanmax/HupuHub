@@ -38,15 +38,25 @@ struct RootView: View {
     @AppStorage("appearance") private var appearanceRaw = AppearanceSetting.system.rawValue
     @AppStorage("amoled_theme") private var amoled = false
     @AppStorage("font_size") private var fontSizeRaw = FontSizeSetting.standard.rawValue
+    @AppStorage("display_mode") private var displayModeRaw = DisplayModeSetting.auto.rawValue
+    /// 自动模式下按窗口尺寸检测到的竖屏状态
+    @State private var autoPortrait = false
 
     var body: some View {
         GeometryReader { geo in
-            let portrait = geo.size.width < geo.size.height
+            let detected = geo.size.width < geo.size.height
                 || geo.size.width < 760
             splitView
-                .onAppear { applyLayout(portrait: portrait) }
-                .onChange(of: portrait) { _, newValue in
-                    applyLayout(portrait: newValue)
+                .onAppear {
+                    autoPortrait = detected
+                    applyLayout(portrait: effectivePortrait(detected))
+                }
+                .onChange(of: detected) { _, newValue in
+                    autoPortrait = newValue
+                    applyLayout(portrait: effectivePortrait(newValue))
+                }
+                .onChange(of: displayModeRaw) { _, _ in
+                    applyLayout(portrait: effectivePortrait(autoPortrait))
                 }
         }
         .frame(minWidth: WindowFrameMemory.minSize.width,
@@ -93,6 +103,15 @@ struct RootView: View {
             ProfileView()
         case .settings:
             SettingsView()
+        }
+    }
+
+    /// 设置「显示模式」：强制竖/横屏覆盖自动检测。
+    private func effectivePortrait(_ detected: Bool) -> Bool {
+        switch DisplayModeSetting(rawValue: displayModeRaw) ?? .auto {
+        case .auto: return detected
+        case .portrait: return true
+        case .landscape: return false
         }
     }
 

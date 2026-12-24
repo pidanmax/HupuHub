@@ -43,11 +43,20 @@ enum FontSizeSetting: String, CaseIterable, Identifiable {
     }
 }
 
+/// 显示模式：自动按窗口宽高检测竖屏，或强制竖/横屏。
+enum DisplayModeSetting: String, CaseIterable, Identifiable {
+    case auto = "自动"
+    case portrait = "强制竖屏"
+    case landscape = "强制横屏"
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
     @ObservedObject private var session = Session.shared
     @AppStorage("appearance") private var appearanceRaw = AppearanceSetting.system.rawValue
     @AppStorage("amoled_theme") private var amoled = false
     @AppStorage("font_size") private var fontSizeRaw = FontSizeSetting.standard.rawValue
+    @AppStorage("display_mode") private var displayModeRaw = DisplayModeSetting.auto.rawValue
 
     @State private var signature = Deps.shared.cookieStorage.replySignature
     @State private var signatureSaved = false
@@ -80,6 +89,18 @@ struct SettingsView: View {
                 // 实时预览：改档位后此行与各页面正文立即按系数缩放
                 Text("字号预览：虎扑 X 资讯标题与正文示例 123")
                     .scaledFont(13, weight: .medium)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("显示模式") {
+                Picker("竖屏模式", selection: $displayModeRaw) {
+                    ForEach(DisplayModeSetting.allCases) { item in
+                        Text(item.rawValue).tag(item.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text("自动：按窗口宽高检测，竖屏时收起侧边栏改为底部悬浮菜单；强制竖屏：始终悬浮菜单；强制横屏：始终显示侧边栏。")
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
 
