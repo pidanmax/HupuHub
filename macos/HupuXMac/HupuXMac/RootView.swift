@@ -55,8 +55,9 @@ struct RootView: View {
                     autoPortrait = newValue
                     applyLayout(portrait: effectivePortrait(newValue))
                 }
-                .onChange(of: displayModeRaw) { _, _ in
+                .onChange(of: displayModeRaw) { _, newValue in
                     applyLayout(portrait: effectivePortrait(autoPortrait))
+                    resizeWindow(for: DisplayModeSetting(rawValue: newValue) ?? .auto)
                 }
         }
         .frame(minWidth: WindowFrameMemory.minSize.width,
@@ -113,6 +114,32 @@ struct RootView: View {
         case .portrait: return true
         case .landscape: return false
         }
+    }
+
+    /// 强制竖/横屏时把窗口本身也调成对应比例（保持左上角不动）。
+    private func resizeWindow(for mode: DisplayModeSetting) {
+        let target: NSSize?
+        switch mode {
+        case .portrait: target = NSSize(width: 500, height: 920)
+        case .landscape: target = NSSize(width: 1180, height: 780)
+        case .auto: target = nil
+        }
+        guard let target,
+              let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible })
+        else { return }
+        var frame = window.frame
+        let top = frame.maxY
+        frame.size = target
+        frame.origin.y = top - target.height
+        if let visible = window.screen?.visibleFrame {
+            frame.size.width = min(frame.size.width, visible.width)
+            frame.size.height = min(frame.size.height, visible.height)
+            frame.origin.x = min(max(frame.origin.x, visible.minX),
+                                 visible.maxX - frame.size.width)
+            frame.origin.y = min(max(frame.origin.y, visible.minY),
+                                 visible.maxY - frame.size.height)
+        }
+        window.setFrame(frame, display: true, animate: true)
     }
 
     private func applyLayout(portrait: Bool) {
