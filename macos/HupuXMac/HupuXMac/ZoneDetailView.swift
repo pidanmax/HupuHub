@@ -141,7 +141,6 @@ struct ZoneDetailView: View {
                 }
             }
         }
-        .navigationTitle(store.detail?.name ?? store.route.name)
         .toolbar {
             if TeamZoneService.target(for: store.route.topicId) != nil {
                 ToolbarItem {

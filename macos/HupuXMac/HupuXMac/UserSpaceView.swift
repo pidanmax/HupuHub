@@ -58,7 +58,6 @@ struct UserSpaceView: View {
         }
         .frame(maxWidth: 860)
         .frame(maxWidth: .infinity)
-        .navigationTitle(profile?.nickname ?? "个人中心")
         .task { await loadProfile() }
     }
 
@@ -159,7 +158,7 @@ struct UserSpaceView: View {
     private func tabPill(_ title: String, index: Int) -> some View {
         let selected = tab == index
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { tab = index }
+            tab = index
         } label: {
             Text(title)
                 .scaledFont(13, weight: selected ? .bold : .medium)
