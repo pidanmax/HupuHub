@@ -9,6 +9,7 @@
 import Shared
 import Combine
 import SwiftUI
+import AppKit
 
 @MainActor
 final class HomeStore: ObservableObject {
@@ -324,7 +325,12 @@ private struct HotRowView: View {
 struct HomeScheduleStrip: View {
     let tag: MatchTag
     @State private var days: [MatchDay] = []
-    @State private var scrollTarget: String?
+    // 按住鼠标左键拖动滑动：offset 平移，无滚动条
+    @State private var dragOffset: CGFloat = 0
+    @State private var dragBase: CGFloat = 0
+    @State private var isDragging = false
+    @State private var containerWidth: CGFloat = 0
+    @State private var contentHeight: CGFloat = 104
 
     private var flatMatches: [(day: MatchDay, match: MatchItem)] {
         days.flatMap { day in day.matches.map { (day, $0) } }
@@ -368,40 +374,81 @@ struct HomeScheduleStrip: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(flatMatches, id: \.match.matchId) { entry in
-                                NavigationLink {
-                                    MatchDetailView(match: entry.match)
-                                } label: {
-                                    matchCard(entry.match, dayLabel: entry.day.label)
-                                }
-                                .buttonStyle(.plain)
-                                .id(entry.match.matchId)
-                            }
+                HStack(spacing: 10) {
+                    ForEach(flatMatches, id: \.match.matchId) { entry in
+                        NavigationLink {
+                            MatchDetailView(match: entry.match)
+                        } label: {
+                            matchCard(entry.match, dayLabel: entry.day.label)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                    }
-                    .onChange(of: scrollTarget) { _, target in
-                        if let target {
-                            withAnimation { proxy.scrollTo(target, anchor: .leading) }
-                        }
+                        .buttonStyle(.plain)
+                        .allowsHitTesting(!isDragging)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(GeometryReader { geo in
+                    Color.clear.onAppear { contentHeight = geo.size.height }
+                        .onChange(of: geo.size.height) { _, h in contentHeight = h }
+                })
+                .offset(x: dragOffset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: contentHeight)
+                .clipped()
+                .background(GeometryReader { geo in
+                    Color.clear.onAppear { containerWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { _, w in
+                            containerWidth = w
+                            dragOffset = clamped(dragOffset)
+                            dragBase = dragOffset
+                        }
+                })
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 6)
+                        .onChanged { value in
+                            isDragging = true
+                            NSCursor.closedHand.set()
+                            dragOffset = clamped(dragBase + value.translation.width)
+                        }
+                        .onEnded { _ in
+                            dragBase = dragOffset
+                            NSCursor.openHand.set()
+                            // 松手后短暂禁用点击，避免拖动结束误触卡片
+                            Task {
+                                try? await Task.sleep(nanoseconds: 80_000_000)
+                                isDragging = false
+                            }
+                        }
+                )
+                .onHover { hovering in
+                    if hovering { NSCursor.openHand.push() }
+                    else { NSCursor.pop() }
+                }
+                .help("按住鼠标左键拖动查看更多赛程")
                 Divider()
             }
         }
         .task(id: tag.businessId) { await load() }
     }
 
-    private func scroll(by offset: Int) {
-        let ids = flatMatches.map(\.match.matchId)
-        guard !ids.isEmpty else { return }
-        let current = scrollTarget.flatMap { ids.firstIndex(of: $0) } ?? 0
-        let next = min(max(current + offset, 0), ids.count - 1)
-        scrollTarget = ids[next]
+    /// 卡片宽 220 + 间距 10，左右内边距各 16。
+    private var contentWidth: CGFloat {
+        let n = CGFloat(flatMatches.count)
+        return n > 0 ? n * 220 + (n - 1) * 10 + 32 : 0
+    }
+
+    private func clamped(_ value: CGFloat) -> CGFloat {
+        let minOffset = min(0, containerWidth - contentWidth)
+        return min(0, max(minOffset, value))
+    }
+
+    private func scroll(by cards: Int) {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            dragOffset = clamped(dragOffset - CGFloat(cards) * 230)
+        }
+        dragBase = dragOffset
     }
 
     private func matchCard(_ match: MatchItem, dayLabel: String) -> some View {
@@ -435,6 +482,8 @@ struct HomeScheduleStrip: View {
 
     private func load() async {
         days = []
+        dragOffset = 0
+        dragBase = 0
         guard let schedule = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag)
         else { return }
         let fmt = DateFormatter()
