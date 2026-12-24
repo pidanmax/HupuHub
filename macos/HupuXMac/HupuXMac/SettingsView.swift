@@ -71,64 +71,113 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("外观") {
-                Picker("主题", selection: $appearanceRaw) {
-                    ForEach(AppearanceSetting.allCases) { item in
-                        Text(item.rawValue).tag(item.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Toggle("纯黑背景（深色下 AMOLED 省电）", isOn: $amoled)
-                Picker("显示字号", selection: $fontSizeRaw) {
-                    ForEach(FontSizeSetting.allCases) { item in
-                        Text(item.rawValue).tag(item.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                // 实时预览：改档位后此行与各页面正文立即按系数缩放
-                Text("字号预览：虎扑 X 资讯标题与正文示例 123")
-                    .scaledFont(13, weight: .medium)
-                    .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                appearanceSection
+                displaySection
+                windowSection
+                signatureSection
+                cookieSection
+                aboutSection
             }
+            .padding(20)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("设置")
+        .onChange(of: signature) { _, _ in signatureSaved = false }
+        .onChange(of: cookieText) { _, _ in cookieSaved = false }
+    }
 
-            Section("显示模式") {
-                Picker("竖屏模式", selection: $displayModeRaw) {
-                    ForEach(DisplayModeSetting.allCases) { item in
-                        Text(item.rawValue).tag(item.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Text("自动：按窗口宽高检测，竖屏时收起侧边栏改为底部悬浮菜单；强制竖屏：始终悬浮菜单；强制横屏：始终显示侧边栏。")
-                    .scaledFont(11)
-                    .foregroundStyle(.secondary)
+    // MARK: 分组
+
+    private var appearanceSection: some View {
+        section("外观") {
+            settingRow(icon: "circle.lefthalf.filled", color: .hupuRed,
+                       title: "主题", subtitle: "跟随系统或固定浅色 / 深色") {
+                segmented(selection: $appearanceRaw,
+                          options: AppearanceSetting.allCases.map(\.rawValue))
             }
-
-            Section("窗口") {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("窗口大小记忆")
-                        Text("已开启：重启后恢复上次的大小和位置")
-                            .scaledFont(11)
-                            .foregroundStyle(.secondary)
-                    }
+            rowDivider
+            settingRow(icon: "moon.fill", color: .indigo,
+                       title: "纯黑背景", subtitle: "深色下 AMOLED 省电") {
+                Toggle("", isOn: $amoled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(.hupuRed)
+            }
+            rowDivider
+            settingRow(icon: "textformat.size", color: .orange,
+                       title: "显示字号", subtitle: "全局资讯与正文字号") {
+                segmented(selection: $fontSizeRaw,
+                          options: FontSizeSetting.allCases.map(\.rawValue))
+            }
+            // 实时预览：改档位后预览与各页面正文立即按系数缩放
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    StatusBadge(text: "预览 · \(fontSizeRaw)", color: .hupuRed)
                     Spacer()
-                    Button(windowReset ? "已重置 ✓" : "重置为默认大小") {
-                        UserDefaults.standard.removeObject(
-                            forKey: "HupuXMacMainWindowFrame")
-                        UserDefaults.standard.removeObject(
-                            forKey: "NSWindow Frame HupuXMacMainWindow")
-                        windowReset = true
-                    }
                 }
+                Text("Shams：迪温琴佐将在圣诞大战复出")
+                    .scaledFont(15, weight: .semibold)
+                    .lineLimit(1)
+                Text("虎扑 X 资讯标题与正文示例，调整字号后全页立即生效。123")
+                    .scaledFont(13)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 12)
+        }
+    }
 
-            Section("回复签名") {
+    private var displaySection: some View {
+        section("显示模式") {
+            settingRow(icon: "rectangle.portrait.on.rectangle.portrait",
+                       color: .blue,
+                       title: "竖屏模式",
+                       subtitle: "自动按窗口宽高检测；强制竖屏始终悬浮菜单，强制横屏始终显示侧边栏") {
+                segmented(selection: $displayModeRaw,
+                          options: DisplayModeSetting.allCases.map(\.rawValue))
+            }
+        }
+    }
+
+    private var windowSection: some View {
+        section("窗口") {
+            settingRow(icon: "macwindow", color: .teal,
+                       title: "窗口大小记忆",
+                       subtitle: "已开启：重启后恢复上次的大小和位置") {
+                Button(windowReset ? "已重置 ✓" : "重置为默认大小") {
+                    UserDefaults.standard.removeObject(
+                        forKey: "HupuXMacMainWindowFrame")
+                    UserDefaults.standard.removeObject(
+                        forKey: "NSWindow Frame HupuXMacMainWindow")
+                    windowReset = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private var signatureSection: some View {
+        section("回复签名") {
+            VStack(alignment: .leading, spacing: 10) {
                 TextEditor(text: $signature)
                     .scaledFont(13)
                     .frame(height: 64)
+                    .padding(6)
+                    .background(Color.secondary.opacity(0.05),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.secondary.opacity(0.15), lineWidth: 1))
                 HStack {
-                    Text("回复帖子时自动追加到末尾")
+                    Label("回复帖子时自动追加到末尾", systemImage: "signature")
                         .scaledFont(11)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -136,65 +185,162 @@ struct SettingsView: View {
                         Deps.shared.cookieStorage.replySignature = signature
                         signatureSaved = true
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.hupuRed)
+                    .controlSize(.small)
                 }
             }
+            .padding(14)
+        }
+    }
 
-            Section("登录 Cookie") {
+    private var cookieSection: some View {
+        section("登录 Cookie") {
+            VStack(alignment: .leading, spacing: 10) {
                 TextEditor(text: $cookieText)
                     .font(.body.monospaced())
                     .frame(height: 80)
-                HStack {
-                    Text(session.isLoggedIn ? "当前已登录" : "当前未登录")
-                        .scaledFont(11)
-                        .foregroundStyle(.secondary)
+                    .padding(6)
+                    .background(Color.secondary.opacity(0.05),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.secondary.opacity(0.15), lineWidth: 1))
+                HStack(spacing: 10) {
+                    StatusBadge(text: session.isLoggedIn ? "已登录" : "未登录",
+                                color: session.isLoggedIn ? .green : .secondary)
                     Spacer()
                     if session.isLoggedIn {
                         Button("退出登录", role: .destructive) {
                             session.logout()
                             cookieText = ""
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
                     Button(cookieSaved ? "已保存 ✓" : "保存 Cookie") {
                         session.setCookie(
                             cookieText.trimmingCharacters(in: .whitespacesAndNewlines))
                         cookieSaved = true
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.hupuRed)
+                    .controlSize(.small)
                 }
             }
+            .padding(14)
+        }
+    }
 
-            Section("关于") {
-                HStack {
-                    Text("虎扑 X · macOS 原生版")
-                    Spacer()
-                    Text("版本 \(appVersion)")
+    private var aboutSection: some View {
+        section("关于") {
+            settingRow(icon: "sportscourt.fill", color: .hupuRed,
+                       title: "虎扑 X · macOS 原生版",
+                       subtitle: "个人学习用途，数据来源于虎扑公开页面，请勿用于商业目的") {
+                StatusBadge(text: "版本 \(appVersion)", color: .secondary)
+            }
+            rowDivider
+            HStack(spacing: 10) {
+                Button(checkingUpdate ? "检查中…" : "检查更新") {
+                    Task { await checkUpdate() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.hupuRed)
+                .controlSize(.small)
+                .disabled(checkingUpdate)
+                if let updateMessage {
+                    Text(updateMessage)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                HStack {
-                    Button(checkingUpdate ? "检查中…" : "检查更新") {
-                        Task { await checkUpdate() }
-                    }
-                    .disabled(checkingUpdate)
-                    if let updateMessage {
-                        Text(updateMessage)
-                            .scaledFont(12)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("GitHub 仓库") {
-                        if let url = URL(string: "https://github.com/Mavskero/hupuX") {
-                            NSWorkspace.shared.open(url)
-                        }
+                Spacer()
+                Button("GitHub 仓库") {
+                    if let url = URL(string: "https://github.com/Mavskero/hupuX") {
+                        NSWorkspace.shared.open(url)
                     }
                 }
-                Text("个人学习用途，数据来源于虎扑公开页面，请勿用于商业目的。")
-                    .scaledFont(11)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+    }
+
+    // MARK: 组件
+
+    private func section<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderView(title: title)
+            VStack(spacing: 0) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardStyle(cornerRadius: 14)
+        }
+    }
+
+    private var rowDivider: some View {
+        Divider().padding(.leading, 54)
+    }
+
+    private func settingRow<Trailing: View>(
+        icon: String, color: Color, title: String, subtitle: String,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: icon)
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(color, in: RoundedRectangle(cornerRadius: 7))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).scaledFont(13, weight: .medium)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(minWidth: 110, alignment: .leading)
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    /// 统一分段选择器：选中虎扑红底白字，未选中浅灰底。
+    private func segmented(selection: Binding<String>,
+                           options: [String]) -> some View {
+        HStack(spacing: 3) {
+            ForEach(options, id: \.self) { option in
+                let selected = selection.wrappedValue == option
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        selection.wrappedValue = option
+                    }
+                } label: {
+                    Text(option)
+                        .scaledFont(12, weight: selected ? .semibold : .regular)
+                        .foregroundStyle(selected ? .white : .primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity)
+                        .background(selected ? Color.hupuRed : Color.clear,
+                                    in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("设置")
-        .onChange(of: signature) { _, _ in signatureSaved = false }
-        .onChange(of: cookieText) { _, _ in cookieSaved = false }
+        .padding(3)
+        .background(Color.secondary.opacity(0.10), in: Capsule())
+        .frame(minWidth: 210, maxWidth: 320)
     }
 
     private func checkUpdate() async {
