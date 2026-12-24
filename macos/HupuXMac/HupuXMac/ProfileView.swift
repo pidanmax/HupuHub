@@ -336,7 +336,8 @@ struct UserThreadListView: View {
     @State private var loadingMore = false
 
     var body: some View {
-        List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items, id: \.tid) { item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
@@ -348,8 +349,12 @@ struct UserThreadListView: View {
                     Task { await loadMore() }
                 }
             }
+        
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .buttonStyle(.plain)
         }
-        .listStyle(.inset)
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无发帖").foregroundStyle(.secondary) }
@@ -385,7 +390,8 @@ struct UserReplyListView: View {
     @State private var loadingMore = false
 
     var body: some View {
-        List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items, id: \.pid) { item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     VStack(alignment: .leading, spacing: 5) {
@@ -421,8 +427,12 @@ struct UserReplyListView: View {
                     Task { await loadMore() }
                 }
             }
+        
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .buttonStyle(.plain)
         }
-        .listStyle(.inset)
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无回帖").foregroundStyle(.secondary) }
@@ -458,7 +468,8 @@ struct UserRecommendListView: View {
     @State private var loadingMore = false
 
     var body: some View {
-        List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items, id: \.tid) { item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
@@ -470,8 +481,12 @@ struct UserRecommendListView: View {
                     Task { await loadMore() }
                 }
             }
+        
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .buttonStyle(.plain)
         }
-        .listStyle(.inset)
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无推荐").foregroundStyle(.secondary) }
@@ -500,7 +515,8 @@ struct UserFavoriteListView: View {
     @State private var loadingMore = false
 
     var body: some View {
-        List {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(items, id: \.tid) { item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
@@ -512,8 +528,12 @@ struct UserFavoriteListView: View {
                     Task { await loadMore() }
                 }
             }
+        
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .buttonStyle(.plain)
         }
-        .listStyle(.inset)
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无收藏").foregroundStyle(.secondary) }
@@ -573,7 +593,8 @@ struct MessageView: View {
                 Text("暂无消息").foregroundStyle(.secondary)
                 Spacer()
             } else {
-                List {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         if item.tid > 0 {
                             NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
@@ -588,8 +609,12 @@ struct MessageView: View {
                             Task { await loadMore() }
                         }
                     }
+                
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .buttonStyle(.plain)
                 }
-                .listStyle(.inset)
             }
         }
         .navigationTitle("消息中心")
@@ -692,7 +717,8 @@ struct PostHistoryView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(session.history.entries) { entry in
                         NavigationLink { PostDetailView(tid: entry.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
@@ -716,13 +742,12 @@ struct PostHistoryView: View {
                             }
                         }
                     }
-                    .onDelete { offsets in
-                        for index in offsets {
-                            session.removeHistory(session.history.entries[index])
-                        }
+                
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .buttonStyle(.plain)
                 }
-                .listStyle(.inset)
             }
         }
         .navigationTitle("浏览历史")
