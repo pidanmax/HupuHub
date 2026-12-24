@@ -93,7 +93,6 @@ struct TeamZoneView: View {
                 LoadingErrorView()
             }
         }
-        .navigationTitle(store.data?.header.fullName ?? store.teamName)
         .toolbar {
             ToolbarItem {
                 Button {
@@ -959,7 +958,6 @@ struct TeamDetailSheetView: View {
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle(sheet.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭", action: onClose)

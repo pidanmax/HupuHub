@@ -81,6 +81,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        NavigationStack {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 appearanceSection
@@ -97,6 +98,7 @@ struct SettingsView: View {
         }
         .onChange(of: signature) { _, _ in signatureSaved = false }
         .onChange(of: cookieText) { _, _ in cookieSaved = false }
+        }
     }
 
     // MARK: 分组
@@ -381,9 +383,7 @@ struct SettingsView: View {
             ForEach(options, id: \.self) { option in
                 let selected = selection.wrappedValue == option
                 Button {
-                    withAnimation(Motion.select) {
-                        selection.wrappedValue = option
-                    }
+                    selection.wrappedValue = option
                 } label: {
                     Text(option)
                         .scaledFont(12, weight: selected ? .semibold : .regular)
@@ -397,7 +397,7 @@ struct SettingsView: View {
                                     in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(PressableButtonStyle())
+                .buttonStyle(.plain)
             }
         }
         .padding(3)

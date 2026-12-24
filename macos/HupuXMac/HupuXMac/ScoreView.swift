@@ -43,8 +43,6 @@ final class ScoreStore: ObservableObject {
 
 struct ScoreView: View {
     @StateObject private var store = ScoreStore()
-    @Namespace private var tagNS
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -93,9 +91,7 @@ struct ScoreView: View {
                     let selected = tag.businessId == store.tag.businessId
                     Button {
                         guard !suppressTap else { return }
-                        withAnimation(reduceMotion ? nil : Motion.select) {
-                            store.tag = tag
-                        }
+                        store.tag = tag
                     } label: {
                         Text(tag.label)
                             .scaledFont(13, weight: selected ? .bold : .medium)
@@ -105,8 +101,6 @@ struct ScoreView: View {
                             .background {
                                 if selected {
                                     Capsule().fill(Color.hupuRed)
-                                        .matchedGeometryEffect(
-                                            id: "scoreTagCapsule", in: tagNS)
                                 } else {
                                     Capsule()
                                         .fill(Color.secondary.opacity(0.1))
@@ -118,7 +112,7 @@ struct ScoreView: View {
                                     lineWidth: 1)
                             )
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -262,7 +256,6 @@ private struct MatchRowView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(cornerRadius: 14)
-        .shadow(color: Color.black.opacity(0.04), radius: 4, y: 1)
         .contentShape(Rectangle())
     }
 
