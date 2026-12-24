@@ -40,7 +40,7 @@ struct NewPostView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("发帖到「\(zoneName)」").font(.headline)
+                Text("发帖到「\(zoneName)」").scaledFont(13, weight: .semibold)
                 Spacer()
                 Button("取消") { dismiss() }.disabled(isBusy)
                 Button(posting ? "发布中…" : "发布") {
@@ -59,10 +59,10 @@ struct NewPostView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField("标题", text: $title)
                         .textFieldStyle(.roundedBorder)
-                        .font(.title3.weight(.semibold))
+                        .scaledFont(15, weight: .semibold)
 
                     TextEditor(text: $content)
-                        .font(.body)
+                        .scaledFont(13)
                         .frame(minHeight: 180)
                         .overlay(RoundedRectangle(cornerRadius: 6)
                             .stroke(Color.secondary.opacity(0.3)))
@@ -85,7 +85,7 @@ struct NewPostView: View {
 
                     if let errorText {
                         Text(errorText)
-                            .font(.callout)
+                            .scaledFont(12)
                             .foregroundStyle(Color.red)
                     }
                 }
@@ -165,7 +165,7 @@ struct NewPostView: View {
                         .frame(width: 120, height: 76)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         Image(systemName: "play.circle.fill")
-                            .font(.title)
+                            .scaledFont(22)
                             .foregroundStyle(.white.opacity(0.9))
                     }
                     Text("已添加视频").foregroundStyle(.secondary)

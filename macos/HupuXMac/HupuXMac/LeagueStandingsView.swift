@@ -168,7 +168,7 @@ struct LeagueStandingsView: View {
                     }
                     Spacer()
                     Text(standings.source)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 16)
@@ -203,14 +203,14 @@ struct LeagueStandingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.caption.weight(.semibold))
+        .scaledFont(11, weight: .semibold)
     }
 
     @ViewBuilder
     private func standingRow(_ row: StandingRow, columns: [String]) -> some View {
         let line = HStack(spacing: 10) {
             Text(row.rank)
-                .font(.body.weight(.bold))
+                .scaledFont(13, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle((Int(row.rank) ?? 99) <= 3 ? Color.red : Color.secondary)
                 .frame(width: 36, alignment: .leading)
@@ -284,7 +284,7 @@ private struct PlayerCategoryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(category.name).font(.headline)
+                Text(category.name).scaledFont(13, weight: .semibold)
                 Spacer()
                 if !category.query.isEmpty && players.count <= category.players.count {
                     Button(loadingFull ? "加载中…" : "前 10") {
@@ -297,7 +297,7 @@ private struct PlayerCategoryCard: View {
             ForEach(players.isEmpty ? category.players : players) { player in
                 HStack(spacing: 8) {
                     Text("\(player.rank)")
-                        .font(.callout.weight(.bold))
+                        .scaledFont(12, weight: .bold)
                         .monospacedDigit()
                         .foregroundStyle(player.rank <= 3 ? Color.red : Color.secondary)
                         .frame(width: 28, alignment: .leading)
@@ -316,7 +316,7 @@ private struct PlayerCategoryCard: View {
                             .filter { !$0.isEmpty }.joined(separator: " · ")
                         if !detail.isEmpty {
                             Text(detail)
-                                .font(.caption)
+                                .scaledFont(11)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
@@ -326,7 +326,7 @@ private struct PlayerCategoryCard: View {
                         .fontWeight(.bold)
                         .monospacedDigit()
                 }
-                .font(.callout)
+                .scaledFont(12)
             }
         }
         .padding(14)

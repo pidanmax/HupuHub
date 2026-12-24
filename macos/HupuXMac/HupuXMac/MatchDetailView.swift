@@ -105,7 +105,7 @@ struct MatchDetailView: View {
     private func scoreboard(_ detail: MatchDetailData) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                Text(detail.competition).font(.headline)
+                Text(detail.competition).scaledFont(13, weight: .semibold)
                 if !detail.stageDesc.isEmpty {
                     Text(detail.stageDesc).foregroundStyle(.secondary)
                 }
@@ -115,7 +115,7 @@ struct MatchDetailView: View {
             HStack(alignment: .center, spacing: 24) {
                 teamColumn(name: detail.awayName, logo: detail.awayLogo)
                 Text("\(detail.awayScore) - \(detail.homeScore)")
-                    .font(.system(size: 40, weight: .heavy).monospacedDigit())
+                    .scaledFont(40, weight: .heavy, monospacedDigit: true)
                 teamColumn(name: detail.homeName, logo: detail.homeLogo)
             }
             HStack(spacing: 14) {
@@ -123,11 +123,13 @@ struct MatchDetailView: View {
                 if !detail.venue.isEmpty { Text(detail.venue) }
                 if !detail.raterText.isEmpty { Text(detail.raterText) }
             }
-            .font(.caption)
+            .scaledFont(11)
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .padding(.vertical, 18)
+        .padding(.horizontal, 16)
+        .cardStyle(cornerRadius: 16)
     }
 
     private func teamColumn(name: String, logo: String) -> some View {
@@ -140,7 +142,7 @@ struct MatchDetailView: View {
                 }
             }
             .frame(width: 56, height: 56)
-            Text(name).font(.body.weight(.semibold)).lineLimit(1)
+            Text(name).scaledFont(13, weight: .semibold).lineLimit(1)
         }
         .frame(width: 140)
     }
@@ -150,7 +152,7 @@ struct MatchDetailView: View {
     private func quarterTable(_ detail: MatchDetailData,
                               quarter: MatchQuarterScore) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("单节比分").font(.headline)
+            Text("单节比分").scaledFont(13, weight: .semibold)
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("").frame(width: 120, alignment: .leading)
@@ -158,7 +160,7 @@ struct MatchDetailView: View {
                         Text(label).foregroundStyle(.secondary)
                     }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 GridRow {
                     Text(detail.awayName).frame(width: 120, alignment: .leading)
                     ForEach(Array(quarter.awayScores.enumerated()), id: \.offset) { _, score in
@@ -177,7 +179,7 @@ struct MatchDetailView: View {
 
     private func teamStatsSection(_ detail: MatchDetailData) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("球队统计").font(.headline)
+            Text("球队统计").scaledFont(13, weight: .semibold)
             ForEach(Array(detail.teamStats.enumerated()), id: \.offset) { _, stat in
                 HStack {
                     Text(stat.away).monospacedDigit().frame(width: 80, alignment: .trailing)
@@ -186,7 +188,7 @@ struct MatchDetailView: View {
                         .frame(maxWidth: .infinity)
                     Text(stat.home).monospacedDigit().frame(width: 80, alignment: .leading)
                 }
-                .font(.callout)
+                .scaledFont(12)
             }
         }
     }
@@ -199,14 +201,14 @@ struct MatchDetailView: View {
                                  players: [BasketballPlayerBoxScore],
                                  league: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("\(title) · 球员数据").font(.headline)
+            Text("\(title) · 球员数据").scaledFont(13, weight: .semibold)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                 GridRow {
                     Text("球员").frame(width: 150, alignment: .leading)
                     ForEach(["时间", "得分", "篮板", "助攻", "抢断", "盖帽", "失误", "犯规"],
                             id: \.self) { Text($0) }
                 }
-                .font(.caption)
+                .scaledFont(11)
                 .foregroundStyle(.secondary)
                 ForEach(players, id: \.playerId) { player in
                     GridRow {
@@ -238,7 +240,7 @@ struct MatchDetailView: View {
                         Text("\(player.to)")
                         Text("\(player.pf)")
                     }
-                    .font(.callout.monospacedDigit())
+                    .scaledFont(12, monospacedDigit: true)
                 }
             }
         }
@@ -248,13 +250,13 @@ struct MatchDetailView: View {
 
     private func battleReportSection(_ report: MatchBattleReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("战报").font(.headline)
+            Text("战报").scaledFont(13, weight: .semibold)
             if !report.summary.isEmpty {
                 Text(report.summary).textSelection(.enabled)
             }
             ForEach(Array(report.events.enumerated()), id: \.offset) { _, event in
                 Text(eventText(event))
-                    .font(.callout)
+                    .scaledFont(12)
                     .foregroundStyle(.secondary)
             }
         }
@@ -268,10 +270,10 @@ struct MatchDetailView: View {
     private func scoreBoardSection(_ board: MatchScoreBoard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("球员评分").font(.headline)
+                Text("球员评分").scaledFont(13, weight: .semibold)
                 if !board.raterText.isEmpty {
                     Text(board.raterText)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -312,33 +314,33 @@ private struct ScoredItemRowView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(item.name).font(.body.weight(.medium)).lineLimit(1)
+                    Text(item.name).scaledFont(13, weight: .medium).lineLimit(1)
                     if !item.label.isEmpty {
                         Text(item.label)
-                            .font(.caption2)
+                            .scaledFont(10)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.orange.opacity(0.18), in: Capsule())
                     }
                 }
                 if !item.stats.isEmpty {
                     Text(item.stats)
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Text("\(item.scoreCount) 人评分 · \(item.commentCount) 条评论")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
                 if !item.hotComment.isEmpty {
                     Text(item.hotComment)
-                        .font(.callout)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
             }
             Spacer()
             Text(String(format: "%.1f", item.score))
-                .font(.title2.weight(.bold).monospacedDigit())
+                .scaledFont(17, weight: .bold, monospacedDigit: true)
                 .foregroundStyle(item.score >= 9 ? Color.red : Color.primary)
         }
         .padding(.vertical, 8)
@@ -497,10 +499,10 @@ struct ScoreItemView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(detail.name).font(.title2.weight(.bold))
+                    Text(detail.name).scaledFont(17, weight: .bold)
                     if !detail.label.isEmpty {
                         Text(detail.label)
-                            .font(.caption)
+                            .scaledFont(11)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.orange.opacity(0.18), in: Capsule())
                     }
@@ -509,15 +511,15 @@ struct ScoreItemView: View {
                     Text(detail.stats).foregroundStyle(.secondary)
                 }
                 Text("\(detail.scoreCount) 人评分 · \(detail.commentCount) 条评论")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             VStack(spacing: 2) {
                 Text(String(format: "%.1f", detail.scoreAvg))
-                    .font(.system(size: 36, weight: .heavy).monospacedDigit())
+                    .scaledFont(36, weight: .heavy, monospacedDigit: true)
                     .foregroundStyle(detail.scoreAvg >= 9 ? Color.red : Color.primary)
-                Text("平均分").font(.caption).foregroundStyle(.secondary)
+                Text("平均分").scaledFont(11).foregroundStyle(.secondary)
             }
         }
     }
@@ -526,7 +528,7 @@ struct ScoreItemView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Text(detail.myScore > 0 ? "我的评分 \(detail.myScore) 分" : "给 TA 打分")
-                    .font(.headline)
+                    .scaledFont(13, weight: .semibold)
                 HStack(spacing: 4) {
                     ForEach(1...5, id: \.self) { star in
                         Button {
@@ -534,7 +536,7 @@ struct ScoreItemView: View {
                         } label: {
                             Image(systemName: star * 2 <= Int(detail.myScore)
                                   ? "star.fill" : "star")
-                                .font(.title3)
+                                .scaledFont(15)
                                 .foregroundStyle(Color.orange)
                         }
                         .buttonStyle(.plain)
@@ -547,11 +549,11 @@ struct ScoreItemView: View {
             }
             if !store.isLoggedIn {
                 Text("登录后可打分和评论")
-                    .font(.caption)
+                    .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
             if let notice = store.notice {
-                Text(notice).font(.callout).foregroundStyle(Color.red)
+                Text(notice).scaledFont(12).foregroundStyle(Color.red)
             }
             HStack(spacing: 10) {
                 TextField("写下你的评价…", text: $store.draft)
@@ -566,7 +568,7 @@ struct ScoreItemView: View {
 
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("评论").font(.headline).padding(.bottom, 8)
+            Text("评论").scaledFont(13, weight: .semibold).padding(.bottom, 8)
             ForEach(store.comments, id: \.commentId) { comment in
                 HStack(alignment: .top, spacing: 10) {
                     AsyncImage(url: URL(string: comment.userHead)) { phase in
@@ -581,17 +583,17 @@ struct ScoreItemView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            Text(comment.userName).font(.body.weight(.semibold))
+                            Text(comment.userName).scaledFont(13, weight: .semibold)
                             if comment.score > 0 {
                                 Text("\(comment.score) 分")
-                                    .font(.caption.weight(.bold))
+                                    .scaledFont(11, weight: .bold)
                                     .foregroundStyle(Color.orange)
                             }
                             Spacer()
                             if comment.lightCount > 0 {
                                 Label("\(comment.lightCount)",
                                       systemImage: "hand.thumbsup")
-                                    .font(.caption)
+                                    .scaledFont(11)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -600,7 +602,7 @@ struct ScoreItemView: View {
                             if !comment.date.isEmpty { Text(comment.date) }
                             if !comment.ipLocation.isEmpty { Text(comment.ipLocation) }
                         }
-                        .font(.caption)
+                        .scaledFont(11)
                         .foregroundStyle(.secondary)
                     }
                 }
