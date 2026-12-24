@@ -128,14 +128,16 @@ struct HomeView: View {
         } else {
             List {
                 if channelStore.channel == .recommend {
-                    ForEach(store.posts, id: \.tid) { post in
+                    ForEach(Array(store.posts.enumerated()), id: \.element.tid) { index, post in
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
-                            PostRowView(post: post)
+                            PostRowView(post: post, alternate: index % 2 == 1)
                         }
+                        .feedListRow()
                     }
                 } else {
-                    ForEach(store.hotItems, id: \.tagId) { item in
-                        HotRowView(item: item)
+                    ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
+                        HotRowView(item: item, alternate: index % 2 == 1)
+                            .feedListRow()
                     }
                 }
             }
@@ -169,10 +171,11 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                ForEach(channelStore.newsItems) { item in
+                ForEach(Array(channelStore.newsItems.enumerated()), id: \.element.id) { index, item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
-                        HomeNewsRowView(item: item)
+                        HomeNewsRowView(item: item, alternate: index % 2 == 1)
                     }
+                    .feedListRow()
                 }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -193,10 +196,11 @@ struct HomeView: View {
             errorView(error) { Task { await channelStore.load(reset: true) } }
         } else {
             List {
-                ForEach(channelStore.walkingPosts, id: \.tid) { post in
+                ForEach(Array(channelStore.walkingPosts.enumerated()), id: \.element.tid) { index, post in
                     NavigationLink { PostDetailView(tid: post.tid) } label: {
-                        PostRowView(post: post)
+                        PostRowView(post: post, alternate: index % 2 == 1)
                     }
+                    .feedListRow()
                 }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
@@ -241,12 +245,14 @@ struct HomeView: View {
 
 struct PostRowView: View {
     let post: Post
+    var alternate = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text(post.title)
-                    .scaledFont(13, weight: .medium)
+                    .scaledFont(15, weight: .semibold)
+                    .lineSpacing(2)
                     .lineLimit(2)
                 HStack(spacing: 12) {
                     if !post.username.isEmpty {
@@ -260,7 +266,7 @@ struct PostRowView: View {
                         Text("亮了 \(post.lights)")
                     }
                 }
-                .scaledFont(11)
+                .scaledFont(12)
                 .foregroundStyle(.secondary)
             }
             Spacer()
@@ -272,16 +278,21 @@ struct PostRowView: View {
                         Color.secondary.opacity(0.15)
                     }
                 }
-                .frame(width: 96, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: 112, height: 74)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
+        .contentShape(Rectangle())
     }
 }
 
 private struct HotRowView: View {
     let item: HotItem
+    var alternate = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -291,11 +302,12 @@ private struct HotRowView: View {
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.tagName)
-                    .scaledFont(13, weight: .medium)
+                    .scaledFont(15, weight: .semibold)
+                    .lineSpacing(2)
                     .lineLimit(2)
                 if item.heat > 0 {
                     Text("热度 \(item.heat)")
-                        .scaledFont(11)
+                        .scaledFont(12)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -308,11 +320,15 @@ private struct HotRowView: View {
                         Color.secondary.opacity(0.15)
                     }
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
+        .contentShape(Rectangle())
     }
 }
 
@@ -325,6 +341,11 @@ struct HomeScheduleStrip: View {
     @State private var dragOffset: CGFloat = 0
     @State private var dragBase: CGFloat = 0
     @State private var isDragging = false
+    /// 本次按压是否已发生拖动（>4pt）：松手后 300ms 内卡片点击一律作废，
+    /// 拖动绝不误点进详情；纯单击（无拖动）正常进入。
+    @State private var didDrag = false
+    @State private var suppressTapUntil = Date.distantPast
+    @State private var selectedMatch: MatchItem?
     @State private var containerWidth: CGFloat = 0
     @State private var contentHeight: CGFloat = 104
 
@@ -375,13 +396,16 @@ struct HomeScheduleStrip: View {
                 GeometryReader { geo in
                     HStack(spacing: 10) {
                         ForEach(flatMatches, id: \.match.matchId) { entry in
-                            NavigationLink {
-                                MatchDetailView(match: entry.match)
+                            Button {
+                                // 拖动过的按压 / 松手后 300ms 内的点击全部作废
+                                guard !didDrag, Date() >= suppressTapUntil
+                                else { return }
+                                selectedMatch = entry.match
                             } label: {
                                 matchCard(entry.match, dayLabel: entry.day.label)
                             }
                             .buttonStyle(.plain)
-                            .allowsHitTesting(!isDragging)
+                            .help("查看比赛详情")
                         }
                     }
                     .padding(.horizontal, 16)
@@ -400,8 +424,12 @@ struct HomeScheduleStrip: View {
                     .clipped()
                     .contentShape(Rectangle())
                     .simultaneousGesture(
-                        DragGesture(minimumDistance: 6)
+                        DragGesture(minimumDistance: 4)
                             .onChanged { value in
+                                if abs(value.translation.width) > 4
+                                    || abs(value.translation.height) > 4 {
+                                    didDrag = true
+                                }
                                 isDragging = true
                                 NSCursor.closedHand.set()
                                 dragOffset = clamped(dragBase + value.translation.width,
@@ -410,10 +438,12 @@ struct HomeScheduleStrip: View {
                             .onEnded { _ in
                                 dragBase = dragOffset
                                 NSCursor.openHand.set()
-                                // 松手后短暂禁用点击，避免拖动结束误触卡片
+                                // 松手后 300ms 内禁用卡片点击，防拖动误点
+                                suppressTapUntil = Date().addingTimeInterval(0.3)
                                 Task {
-                                    try? await Task.sleep(nanoseconds: 80_000_000)
+                                    try? await Task.sleep(nanoseconds: 300_000_000)
                                     isDragging = false
+                                    didDrag = false
                                 }
                             }
                     )
@@ -434,6 +464,14 @@ struct HomeScheduleStrip: View {
             }
         }
         .task(id: tag.businessId) { await load() }
+        .navigationDestination(isPresented: Binding(
+            get: { selectedMatch != nil },
+            set: { if !$0 { selectedMatch = nil } }
+        )) {
+            if let selectedMatch {
+                MatchDetailView(match: selectedMatch)
+            }
+        }
     }
 
     /// 卡片宽 220 + 间距 10，左右内边距各 16。

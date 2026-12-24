@@ -628,6 +628,8 @@ final class ScoreItemStore: ObservableObject {
 
 struct ScoreItemView: View {
     @StateObject private var store: ScoreItemStore
+    /// 五星控件悬停预览（0 = 无悬停）
+    @State private var hoverStars = 0
 
     init(bizType: String, bizNo: String) {
         _store = StateObject(wrappedValue: ScoreItemStore(bizType: bizType, bizNo: bizNo))
@@ -641,10 +643,10 @@ struct ScoreItemView: View {
                 LoadingErrorView(error: error) { Task { await store.load() } }
             } else if let detail = store.detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         header(detail)
                         ratingSection(detail)
-                        Divider()
+                        distributionSection
                         commentsSection
                     }
                     .padding(20)
@@ -656,132 +658,208 @@ struct ScoreItemView: View {
             }
         }
         .navigationTitle(store.detail?.name ?? "球员评分")
+        .safeAreaInset(edge: .bottom) {
+            if store.detail != nil { commentBar }
+        }
         .task { await store.load() }
     }
 
+    // MARK: 头部：头像 + 队标角标 / 姓名 / 平均分大字
+
     private func header(_ detail: ScoreItemDetail) -> some View {
-        HStack(spacing: 16) {
-            AsyncImage(url: URL(string: detail.avatar)) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Color.secondary.opacity(0.12)
+        HStack(spacing: 18) {
+            ZStack(alignment: .bottomTrailing) {
+                AsyncImage(url: URL(string: detail.avatar)) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Color.secondary.opacity(0.12)
+                    }
+                }
+                .frame(width: 88, height: 88)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color.hupuRed.opacity(0.55), lineWidth: 2))
+
+                if !detail.teamLogo.isEmpty {
+                    RemoteLogoView(urlString: detail.teamLogo, size: 32,
+                                   cornerRadius: 16)
+                        .background(Circle().fill(Color(nsColor: .windowBackgroundColor)))
+                        .overlay(Circle().stroke(Color.secondary.opacity(0.25),
+                                                 lineWidth: 1))
+                        .offset(x: 4, y: 4)
                 }
             }
-            .frame(width: 72, height: 72)
-            .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(detail.name).scaledFont(17, weight: .bold)
+                    Text(detail.name).scaledFont(22, weight: .bold)
                     if !detail.label.isEmpty {
                         Text(detail.label)
-                            .scaledFont(11)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.18), in: Capsule())
+                            .scaledFont(11, weight: .semibold)
+                            .foregroundStyle(Color.orange)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.16), in: Capsule())
                     }
                 }
                 if !detail.stats.isEmpty {
-                    Text(detail.stats).foregroundStyle(.secondary)
+                    Text(detail.stats)
+                        .scaledFont(13)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
-                Text("\(detail.scoreCount) 人评分 · \(detail.commentCount) 条评论")
+                HStack(spacing: 14) {
+                    Label("\(detail.scoreCount) 人评分", systemImage: "star.fill")
+                    Label("\(detail.commentCount) 条评论",
+                          systemImage: "text.bubble.fill")
+                }
+                .scaledFont(12)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+
+            VStack(spacing: 3) {
+                Text(String(format: "%.1f", detail.scoreAvg))
+                    .scaledFont(44, weight: .heavy, monospacedDigit: true)
+                    .foregroundStyle(detail.scoreAvg >= 9
+                                     ? Color.hupuRed : Color.primary)
+                HStack(spacing: 2) {
+                    ForEach(1...5, id: \.self) { star in
+                        Image(systemName: Double(star * 2) <= detail.scoreAvg + 0.5
+                              ? "star.fill" : "star")
+                            .scaledFont(12)
+                            .foregroundStyle(Color.orange)
+                    }
+                }
+                Text("平均分")
                     .scaledFont(11)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            VStack(spacing: 2) {
-                Text(String(format: "%.1f", detail.scoreAvg))
-                    .scaledFont(36, weight: .heavy, monospacedDigit: true)
-                    .foregroundStyle(detail.scoreAvg >= 9 ? Color.red : Color.primary)
-                Text("平均分").scaledFont(11).foregroundStyle(.secondary)
-            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.hupuRed.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 14))
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(cornerRadius: 16)
     }
 
+    // MARK: 五星打分
+
     private func ratingSection(_ detail: ScoreItemDetail) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Text(detail.myScore > 0 ? "我的评分 \(detail.myScore) 分" : "给 TA 打分")
-                    .scaledFont(13, weight: .semibold)
-                HStack(spacing: 4) {
+        let shownStars = hoverStars > 0 ? hoverStars : Int(detail.myScore) / 2
+        return VStack(alignment: .leading, spacing: 12) {
+            SectionHeaderView(
+                title: detail.myScore > 0
+                    ? "我的评分 \(detail.myScore) 分" : "给 TA 打分",
+                subtitle: store.isLoggedIn ? "" : "登录后可打分和评论")
+            HStack(spacing: 14) {
+                HStack(spacing: 6) {
                     ForEach(1...5, id: \.self) { star in
                         Button {
                             Task { await store.submitScore(stars: star) }
                         } label: {
-                            Image(systemName: star * 2 <= Int(detail.myScore)
+                            Image(systemName: star <= shownStars
                                   ? "star.fill" : "star")
-                                .scaledFont(15)
-                                .foregroundStyle(Color.orange)
+                                .scaledFont(30)
+                                .foregroundStyle(star <= shownStars
+                                                 ? Color.orange
+                                                 : Color.secondary.opacity(0.45))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .onHover { hovering in
+                            hoverStars = hovering ? star : 0
+                        }
                         .help("\(star * 2) 分")
                     }
                 }
+                Text(shownStars > 0 ? "\(shownStars * 2) 分" : "点星星打分")
+                    .scaledFont(15, weight: .bold, monospacedDigit: true)
+                    .foregroundStyle(shownStars > 0
+                                     ? Color.orange : Color.secondary)
+                Spacer()
                 if detail.myScore > 0 {
                     Button("取消评分") { Task { await store.cancelScore() } }
+                        .buttonStyle(.bordered)
                 }
             }
-            if !store.isLoggedIn {
-                Text("登录后可打分和评论")
-                    .scaledFont(11)
-                    .foregroundStyle(.secondary)
-            }
             if let notice = store.notice {
-                Text(notice).scaledFont(12).foregroundStyle(Color.red)
+                Text(notice)
+                    .scaledFont(12)
+                    .foregroundStyle(Color.hupuRed)
             }
-            HStack(spacing: 10) {
-                TextField("写下你的评价…", text: $store.draft)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await store.publish() } }
-                Button("发布") { Task { await store.publish() } }
-                    .disabled(store.draft.trimmingCharacters(
-                        in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(cornerRadius: 16)
+    }
+
+    // MARK: 评分分布（按已加载评论的打分统计，10 分制分档）
+
+    @ViewBuilder
+    private var distributionSection: some View {
+        let scored = store.comments.map { Int($0.score) }.filter { $0 > 0 }
+        if scored.count >= 5 {
+            let buckets: [(String, Int)] = [
+                ("9-10 分", scored.filter { $0 >= 9 }.count),
+                ("7-8 分", scored.filter { (7...8).contains($0) }.count),
+                ("5-6 分", scored.filter { (5...6).contains($0) }.count),
+                ("3-4 分", scored.filter { (3...4).contains($0) }.count),
+                ("1-2 分", scored.filter { $0 <= 2 }.count)
+            ]
+            let maxCount = max(buckets.map(\.1).max() ?? 1, 1)
+            VStack(alignment: .leading, spacing: 10) {
+                SectionHeaderView(title: "评分分布",
+                                  subtitle: "按已加载评论统计")
+                ForEach(Array(buckets.enumerated()), id: \.offset) { _, bucket in
+                    HStack(spacing: 10) {
+                        Text(bucket.0)
+                            .scaledFont(12, weight: .medium, monospacedDigit: true)
+                            .frame(width: 56, alignment: .trailing)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.secondary.opacity(0.12))
+                                Capsule()
+                                    .fill(Color.hupuRed.opacity(0.85))
+                                    .frame(width: geo.size.width
+                                           * CGFloat(bucket.1)
+                                           / CGFloat(maxCount))
+                            }
+                        }
+                        .frame(height: 12)
+                        Text("\(bucket.1)")
+                            .scaledFont(12, monospacedDigit: true)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 40, alignment: .leading)
+                    }
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardStyle(cornerRadius: 16)
         }
     }
 
-    private var commentsSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeaderView(title: "评论").padding(.bottom, 4)
-            ForEach(store.comments, id: \.commentId) { comment in
-                HStack(alignment: .top, spacing: 10) {
-                    AsyncImage(url: URL(string: comment.userHead)) { phase in
-                        if let image = phase.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            Color.secondary.opacity(0.12)
-                        }
-                    }
-                    .frame(width: 32, height: 32)
-                    .clipShape(Circle())
+    // MARK: 评论（热门在前，卡片化）
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(comment.userName).scaledFont(13, weight: .semibold)
-                            if comment.score > 0 {
-                                Text("\(comment.score) 分")
-                                    .scaledFont(11, weight: .bold)
-                                    .foregroundStyle(Color.orange)
-                            }
-                            Spacer()
-                            if comment.lightCount > 0 {
-                                Label("\(comment.lightCount)",
-                                      systemImage: "hand.thumbsup")
-                                    .scaledFont(11)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Text(comment.content).textSelection(.enabled)
-                        HStack(spacing: 8) {
-                            if !comment.date.isEmpty { Text(comment.date) }
-                            if !comment.ipLocation.isEmpty { Text(comment.ipLocation) }
-                        }
-                        .scaledFont(11)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 8)
-                Divider()
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeaderView(title: "评论",
+                              subtitle: store.comments.isEmpty
+                                  ? "" : "热门评论在前")
+            if store.comments.isEmpty && !store.loadingMore {
+                Text("暂无评论，来抢沙发")
+                    .scaledFont(13)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+            }
+            ForEach(Array(store.comments.enumerated()),
+                    id: \.element.commentId) { index, comment in
+                commentCard(comment, alternate: index % 2 == 1,
+                            isHot: index < 3 && comment.lightCount > 0)
             }
             if store.hasMore {
                 LoadMoreSentinel(isLoading: store.loadingMore) {
@@ -789,5 +867,92 @@ struct ScoreItemView: View {
                 }
             }
         }
+    }
+
+    private func commentCard(_ comment: ScoreComment, alternate: Bool,
+                             isHot: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            AsyncImage(url: URL(string: comment.userHead)) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color.secondary.opacity(0.12)
+                }
+            }
+            .frame(width: 38, height: 38)
+            .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(comment.userName).scaledFont(14, weight: .semibold)
+                    if comment.score > 0 {
+                        HStack(spacing: 2) {
+                            Image(systemName: "star.fill").scaledFont(10)
+                            Text("\(comment.score) 分")
+                                .scaledFont(11, weight: .bold)
+                        }
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+                    if isHot {
+                        Text("热门")
+                            .scaledFont(10, weight: .bold)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.hupuRed, in: Capsule())
+                    }
+                    Spacer()
+                    if comment.lightCount > 0 {
+                        Label("\(comment.lightCount)",
+                              systemImage: "hand.thumbsup.fill")
+                            .scaledFont(12)
+                            .foregroundStyle(Color.hupuRed.opacity(0.85))
+                    }
+                }
+                Text(comment.content)
+                    .scaledFont(15)
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                HStack(spacing: 10) {
+                    if !comment.date.isEmpty { Text(comment.date) }
+                    if !comment.ipLocation.isEmpty { Text(comment.ipLocation) }
+                }
+                .scaledFont(12)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
+    }
+
+    // MARK: 底部发表评论栏
+
+    private var commentBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let notice = store.notice {
+                Text(notice)
+                    .scaledFont(12)
+                    .foregroundStyle(Color.hupuRed)
+            }
+            HStack(alignment: .center, spacing: 10) {
+                TextField(store.isLoggedIn ? "写下你的评价…" : "登录后可评论",
+                          text: $store.draft, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .onSubmit { Task { await store.publish() } }
+                Button("发布") { Task { await store.publish() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.hupuRed)
+                    .disabled(store.draft.trimmingCharacters(
+                        in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
     }
 }

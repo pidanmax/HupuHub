@@ -251,7 +251,7 @@ struct PostDetailView: View {
     private func header(_ detail: PostDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(detail.title)
-                .scaledFont(19, weight: .bold)
+                .scaledFont(21, weight: .bold)
                 .textSelection(.enabled)
             HStack(spacing: 10) {
                 if !detail.authorAvatar.isEmpty,
@@ -267,7 +267,7 @@ struct PostDetailView: View {
                     .clipShape(Circle())
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(detail.author).scaledFont(13, weight: .semibold)
+                    Text(detail.author).scaledFont(14, weight: .semibold)
                     HStack(spacing: 8) {
                         if !detail.topicName.isEmpty { Text(detail.topicName) }
                         if !detail.time.isEmpty { Text(detail.time) }
@@ -275,7 +275,7 @@ struct PostDetailView: View {
                         Text("浏览 \(detail.views)")
                         Text("回复 \(detail.replies)")
                     }
-                    .scaledFont(11)
+                    .scaledFont(12)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -322,16 +322,17 @@ struct PostDetailView: View {
     }
 
     private func commentsSection(_ detail: PostDetail) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeaderView(title: "全部评论", subtitle: "\(detail.replies) 条")
-                .padding(.bottom, 4)
+                .padding(.bottom, 2)
 
-            ForEach(store.comments, id: \.pid) { comment in
+            ForEach(Array(store.comments.enumerated()), id: \.element.pid) { index, comment in
                 CommentRowView(
                     comment: comment,
                     subReplies: store.subReplies[comment.pid] ?? [],
                     expanded: store.expandedPids.contains(comment.pid),
                     liked: store.likedPids.contains(comment.pid),
+                    alternate: index % 2 == 1,
                     onToggleSubReplies: {
                         Task { await store.toggleSubReplies(for: comment) }
                     },
@@ -339,7 +340,6 @@ struct PostDetailView: View {
                     onReply: { store.replyTarget = comment },
                     onImageTap: { viewerItem = ImageViewerItem(url: $0) }
                 )
-                Divider()
             }
 
             if store.hasMoreComments {
@@ -362,6 +362,7 @@ private struct CommentRowView: View {
     var subReplies: [Comment] = []
     var expanded = false
     var liked = false
+    var alternate = false
     var onToggleSubReplies: (() -> Void)? = nil
     var onLike: (() -> Void)? = nil
     var onReply: (() -> Void)? = nil
@@ -378,12 +379,12 @@ private struct CommentRowView: View {
                     Color.secondary.opacity(0.15)
                 }
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 36, height: 36)
             .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    Text(comment.username).scaledFont(13, weight: .semibold)
+                    Text(comment.username).scaledFont(14, weight: .semibold)
                     if comment.isAuthor {
                         Text("楼主")
                             .scaledFont(10, weight: .bold)
@@ -398,14 +399,14 @@ private struct CommentRowView: View {
                             Label("\(comment.lights + (liked ? 1 : 0))",
                                   systemImage: liked
                                       ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                .scaledFont(11)
+                                .scaledFont(12)
                                 .foregroundStyle(liked ? Color.red : Color.secondary)
                         }
                         .buttonStyle(.plain)
                         .help("点亮")
                     } else if comment.lights > 0 {
                         Label("\(comment.lights)", systemImage: "hand.thumbsup")
-                            .scaledFont(11)
+                            .scaledFont(12)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -413,10 +414,10 @@ private struct CommentRowView: View {
                 if let quote = comment.quoteContent, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         if let name = comment.quoteUsername, !name.isEmpty {
-                            Text(name).scaledFont(11, weight: .semibold)
+                            Text(name).scaledFont(12, weight: .semibold)
                         }
                         Text(HTMLText.parse(quote).text)
-                            .scaledFont(12)
+                            .scaledFont(13)
                             .foregroundStyle(.secondary)
                             .lineLimit(3)
                     }
@@ -428,7 +429,8 @@ private struct CommentRowView: View {
 
                 if !parsed.text.isEmpty {
                     Text(parsed.text)
-                        .scaledFont(13)
+                        .scaledFont(15)
+                        .lineSpacing(3)
                         .textSelection(.enabled)
                 }
 
@@ -469,22 +471,22 @@ private struct CommentRowView: View {
                         .buttonStyle(.link)
                     }
                 }
-                .scaledFont(11)
+                .scaledFont(12)
                 .foregroundStyle(.secondary)
 
                 if expanded {
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
                         if subReplies.isEmpty {
                             Text("加载中…")
                                 .scaledFont(11)
                                 .foregroundStyle(.secondary)
                                 .padding(.vertical, 6)
                         }
-                        ForEach(subReplies, id: \.pid) { sub in
+                        ForEach(Array(subReplies.enumerated()), id: \.element.pid) { index, sub in
                             CommentRowView(comment: sub,
+                                           alternate: index % 2 == 1,
                                            onImageTap: onImageTap,
                                            isSubReply: true)
-                            Divider()
                         }
                     }
                     .padding(.leading, 12)
@@ -496,6 +498,9 @@ private struct CommentRowView: View {
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
     }
 }
