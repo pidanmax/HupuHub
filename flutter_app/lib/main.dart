@@ -2957,22 +2957,9 @@ class _MatchPageState extends State<MatchPage> {
             ? skeletonList()
             : _error != null
             ? errorRetry(_error!, _load)
-            : TabSwipe(
-                onPrev: () {
-                  if (_tab > 0) setState(() => _tab--);
-                },
-                onNext: () {
-                  if (_tab < tabs.length - 1) setState(() => _tab++);
-                },
-                child: RefreshIndicator(
-                  onRefresh: _load,
-                  color: const Color(kRed),
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
-                    ),
-                    padding: const EdgeInsets.only(bottom: 96),
-                    children: [
+            : Column(
+                children: [
+                  // 比分牌固定：左右滑只滑下方标签内容
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(20),
@@ -3063,6 +3050,23 @@ class _MatchPageState extends State<MatchPage> {
                         expand: true,
                         onTap: (n) => setState(() => _tab = n),
                       ),
+                  Expanded(
+                    child: TabSwipe(
+                      onPrev: () {
+                        if (_tab > 0) setState(() => _tab--);
+                      },
+                      onNext: () {
+                        if (_tab < tabs.length - 1) setState(() => _tab++);
+                      },
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        color: const Color(kRed),
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(
+                            parent: BouncingScrollPhysics(),
+                          ),
+                          padding: const EdgeInsets.only(bottom: 96),
+                          children: [
                       if (_tab == 0) ...[
                         if (quarter.isNotEmpty) ...[
                           sectionTitle('单节比分'),
@@ -3302,9 +3306,12 @@ class _MatchPageState extends State<MatchPage> {
                         else
                           ..._discuss.map((post) => PostCard(post)),
                       ],
-                    ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
       ),
     );
