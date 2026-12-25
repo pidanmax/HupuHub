@@ -432,6 +432,37 @@ actor TeamZoneService {
         return parsed
     }
 
+    private var targetCache: [String: (fetchedAt: Date, data: TeamEntryData)] = [:]
+
+    /// 按 (league, teamId) 直接拉球队页（全赛季赛程含 matchId），
+    /// 供球员逐场列表按日期+对阵解析比赛详情。league 传 "nba"/"cba"。
+    func fetchEntry(league: String, teamId: String) async -> TeamEntryData? {
+        let lg = league.lowercased()
+        guard (lg == "nba" || lg == "cba"), !teamId.isEmpty else { return nil }
+        let key = "\(lg)|\(teamId)"
+        if let cached = targetCache[key],
+           Date().timeIntervalSince(cached.fetchedAt) < cacheTTL {
+            return cached.data
+        }
+        guard let url = URL(string: "https://m.hupu.com/\(lg)/team/entry/\(teamId)") else {
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let html = String(data: data, encoding: .utf8),
+              let parsed = try? Self.parse(html: html,
+                                           target: TeamZoneTarget(league: lg, teamId: teamId))
+        else { return nil }
+        targetCache[key] = (Date(), parsed)
+        return parsed
+    }
+
     // MARK: - __NEXT_DATA__ 解析
 
     private static func parse(html: String, target: TeamZoneTarget) throws -> TeamEntryData {
