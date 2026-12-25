@@ -2156,20 +2156,47 @@ class MatchCard extends StatelessWidget {
                         ],
                         Expanded(
                           child: Text(
-                            '${match.competition} · ${match.statusDesc}',
+                            () {
+                              final t = match.startTime;
+                              if (t == null) {
+                                return '${match.competition} · ${match.statusDesc}';
+                              }
+                              const wk = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+                              String two(int v) => v.toString().padLeft(2, '0');
+                              final hasTime =
+                                  match.startTimeStamp > 0 ||
+                                  t.hour != 0 ||
+                                  t.minute != 0;
+                              return '${t.month}月${t.day}日 ${wk[t.weekday - 1]}'
+                                  '${hasTime ? ' ${two(t.hour)}:${two(t.minute)}' : ''}';
+                            }(),
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.15,
-                              fontWeight: match.live
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
+                              fontWeight: FontWeight.w600,
                               color: match.live
                                   ? const Color(kRed)
                                   : const Color(0xFF868D96),
                             ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          match.statusDesc,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.15,
+                            fontWeight: match.live
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            color: match.live
+                                ? const Color(kRed)
+                                : const Color(0xFF868D96),
                           ),
                         ),
                       ],
@@ -2945,7 +2972,20 @@ class _ScorePageState extends State<ScorePage> {
                       child: Builder(
                         builder: (_) {
                           final rows = <Widget>[];
-                          for (final (label, matches) in _days) {
+                          // 优先当天比赛，没有则上一个比赛日：
+                          // 只留今天及以前并倒序，首组即目标比赛日。
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final past = _days.where((d) {
+                            final t = d.$2.first.startTime;
+                            if (t == null) return false;
+                            return !DateTime(
+                              t.year,
+                              t.month,
+                              t.day,
+                            ).isAfter(today);
+                          }).toList().reversed;
+                          for (final (label, matches) in past) {
                             rows.add(sectionTitle(label));
                             rows.addAll(matches.map((m) => MatchCard(m)));
                           }

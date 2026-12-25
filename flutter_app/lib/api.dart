@@ -52,6 +52,7 @@ class MatchItem {
   final List<Map<String, String>> sides;
   final String scoreBizType, scoreBizNo, topName, topNum;
   final String businessType, subBusinessType, liveRoomLink, scoreCountText;
+  final int startTimeStamp;
   const MatchItem(
     this.id,
     this.statusDesc,
@@ -66,7 +67,11 @@ class MatchItem {
     this.subBusinessType = '',
     this.liveRoomLink = '',
     this.scoreCountText = '',
+    this.startTimeStamp = 0,
   });
+  DateTime? get startTime => startTimeStamp > 0
+      ? DateTime.fromMillisecondsSinceEpoch(startTimeStamp)
+      : DateTime.tryParse(date);
   bool get isBasketball =>
       businessType == 'basketball' ||
       subBusinessType == 'basketball' ||
@@ -328,6 +333,7 @@ class HupuApi {
             subBusinessType: s(o['subMatchBusinessType']),
             liveRoomLink: s(o['liveRoomLink']),
             scoreCountText: s(o['scoreCountText']),
+            startTimeStamp: i(o['matchStartTimeStamp']),
           ),
         );
       }
