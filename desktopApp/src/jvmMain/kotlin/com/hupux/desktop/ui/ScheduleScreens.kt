@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import com.hupux.desktop.ui.theme.AppBg
 import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,13 +46,35 @@ import java.util.Locale
  * 数据走 shared 已有 HupuMatchScraper.fetchSchedule(MatchTag)。
  */
 
-/** businessId 对应的赛程分区；英雄联盟合并 LOL/LPL/LCK，避免只看到一部分。 */
-private fun scheduleTagsFor(businessId: String): List<MatchTag> =
-    if (businessId == "lol") {
+/**
+ * businessId 对应的赛程分区；英雄联盟合并 LOL/LPL/LCK，避免只看到一部分。
+ *
+ * 调用方给的标识并不统一：首页频道 id（fifa）、SportsLeague 的 case 名
+ * （ucl / worldCup / asiaCup）、联赛榜 label（CUBAL / 英超 / 王者荣耀…）
+ * 都可能传进来。先归一到 MatchTag.businessId 再匹配，否则分区明明存在
+ * 却被判「未知赛程分区」整页无数据（Mac 版靠 MatchTag 枚举强类型没这问题）。
+ */
+private fun scheduleTagsFor(businessId: String): List<MatchTag> {
+    val normalized = when (businessId.trim().lowercase()) {
+        "ucl", "欧冠" -> "chlg"
+        "fifa", "英超" -> "epl"
+        "worldcup", "世界杯" -> "worldcup"
+        "asiacup", "男篮亚洲杯" -> "asiacup"
+        "cubal", "cuba" -> "cuba"
+        "kpl", "王者荣耀" -> "kog"
+        "valorant", "无畏契约" -> "val"
+        "csgo", "cs" -> "cs2"
+        "英雄联盟" -> "lol"
+        "绝地求生" -> "pubg"
+        "网球" -> "tennis"
+        else -> businessId.trim().lowercase()
+    }
+    return if (normalized == "lol") {
         listOf(MatchTag.LOL, MatchTag.LPL, MatchTag.LCK)
     } else {
-        MatchTag.entries.filter { it.businessId == businessId }
+        MatchTag.entries.filter { it.businessId == normalized }
     }
+}
 
 /** 拉取并按日期合并多分区赛程（按 matchId 去重），全量返回。 */
 private suspend fun fetchMergedSchedule(
@@ -66,7 +90,11 @@ private suspend fun fetchMergedSchedule(
             val schedule = matchScraper.fetchSchedule(tag)
             anySuccess = true
             for (day in schedule.days) {
-                val fresh = day.matches.filter { seen.add(it.matchId) }
+                // 只按非空 matchId 去重：空 id 的场次若也进 seen 集合，
+                // 第一场之后同分区的空 id 场次会被整批误杀。
+                val fresh = day.matches.filter {
+                    it.matchId.isEmpty() || seen.add(it.matchId)
+                }
                 if (fresh.isEmpty()) continue
                 val existing = byDate[day.date]
                 byDate[day.date] = if (existing != null) {
@@ -75,12 +103,22 @@ private suspend fun fetchMergedSchedule(
                     MatchDay(day.date, day.label, fresh)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             lastError = e
         }
     }
     if (!anySuccess && lastError != null) throw lastError
-    return byDate.values.sortedBy { it.date }
+    // 合并多分区后同一天内按开赛时间交错排序（LOL/LPL/LCK 合并时尤其明显），
+    // 无时间戳的排在当天最后；日期本身升序，全量不截断。
+    return byDate.values.sortedBy { it.date }.map { day ->
+        day.copy(
+            matches = day.matches.sortedWith(
+                compareBy({ it.startTimeMillis <= 0L }, { it.startTimeMillis })
+            )
+        )
+    }
 }
 
 private fun dateString(offsetDays: Int): String {
@@ -135,6 +173,27 @@ fun HomeScheduleStrip(
         days.flatMap { day -> day.matches.map { day to it } }
     }
 
+    // 首次定位到今天/下一比赛日：窗口含近 30 天历史，若从最旧一场开始，
+    // 今天与未来赛程被埋在几十张卡之后，看起来像「没有未来赛程」。
+    var didInitialScroll by remember(businessId) { mutableStateOf(false) }
+    LaunchedEffect(days) {
+        if (didInitialScroll || days.isEmpty()) return@LaunchedEffect
+        didInitialScroll = true
+        val today = dateString(0)
+        var flat = 0
+        var target = -1
+        for (day in days) {
+            if (day.date >= today) {
+                target = flat
+                break
+            }
+            flat += day.matches.size
+        }
+        // 全部是过去比赛（休赛期）时定位到最近几场，而不是窗口最旧一场
+        if (target < 0) target = maxOf(0, flat - 3)
+        if (target > 0) runCatching { listState.scrollToItem(target) }
+    }
+
     Column(
         Modifier.fillMaxWidth().animateContentSize()
     ) {
@@ -182,7 +241,10 @@ fun HomeScheduleStrip(
                     )
                 }
             }
-            items(flatMatches, key = { it.second.matchId }) { (day, match) ->
+            itemsIndexed(
+                flatMatches,
+                key = { index, entry -> "strip-$index-${entry.second.matchId}" }
+            ) { _, (day, match) ->
                 ScheduleMatchCard(match, day.label) {
                     if (!suppressTap.value) onMatchClick(match)
                 }
@@ -370,15 +432,24 @@ fun ScheduleListScreen(
                     onRetry = { reloadKey++ }
                 )
                 days.isEmpty() -> HomeLoadingErrorView(emptyText = "这个分区暂时没有赛程")
-                else -> LazyColumn(
+                else -> MxPullToRefresh(
+                    isRefreshing = loading,
+                    canPull = {
+                        listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                    },
+                    onRefresh = { if (!loading) reloadKey++ },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    days.forEach { day ->
-                        item(key = "day-${day.date}") {
+                    days.forEachIndexed { dayIndex, day ->
+                        item(key = "day-$dayIndex-${day.date}") {
                             Box(Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
                                 HomeSectionHeader(
                                     title = day.label,
@@ -386,12 +457,16 @@ fun ScheduleListScreen(
                                 )
                             }
                         }
-                        items(day.matches, key = { it.matchId }) { match ->
+                        itemsIndexed(
+                            day.matches,
+                            key = { index, match -> "m-$dayIndex-$index-${match.matchId}" }
+                        ) { _, match ->
                             Box(Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
                                 ScheduleMatchRow(match) { onMatchClick(match) }
                             }
                         }
                     }
+                }
                 }
             }
         }
