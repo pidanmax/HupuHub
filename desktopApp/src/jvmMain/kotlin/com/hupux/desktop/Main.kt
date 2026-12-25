@@ -17,6 +17,7 @@ import com.hupux.data.scraper.HupuMatchScraper
 import com.hupux.data.scraper.HupuScraper
 import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
+import com.hupux.desktop.data.DisplayModeSetting
 import com.hupux.desktop.di.desktopModule
 import org.koin.core.context.startKoin
 
@@ -37,6 +38,10 @@ fun main() {
             icon = painterResource("icon.png"),
             state = windowState
         ) {
+            // 最小宽 420：允许把窗口拉成竖屏（宽<760 触发悬浮菜单模式），与 Mac 一致
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                window.minimumSize = java.awt.Dimension(420, 520)
+            }
             App(
                 homeRepo       = koin.get<HomeRepository>(),
                 zoneRepo       = koin.get<ZoneRepository>(),
@@ -48,7 +53,18 @@ fun main() {
                 imageUploader  = koin.get<DesktopImageUploader>(),
                 cookieStorage  = koin.get<DesktopCookieStorage>(),
                 updateChecker  = koin.get<UpdateChecker>(),
-                matchScraper   = koin.get<HupuMatchScraper>()
+                matchScraper   = koin.get<HupuMatchScraper>(),
+                // 显示模式强制竖/横屏时把窗口本身也调成对应比例（Mac resizeWindow，
+                // 左上角不动；新尺寸经上面的 snapshotFlow 自动落盘记忆）
+                onDisplayModeChange = { mode ->
+                    when (mode) {
+                        DisplayModeSetting.PORTRAIT ->
+                            windowState.size = DpSize(500.dp, 920.dp)
+                        DisplayModeSetting.LANDSCAPE ->
+                            windowState.size = DpSize(1180.dp, 780.dp)
+                        DisplayModeSetting.AUTO -> Unit
+                    }
+                }
             )
         }
     }
@@ -62,7 +78,7 @@ private fun loadWindowState(): WindowState {
     runCatching {
         if (windowPropsFile.exists()) windowPropsFile.inputStream().use { props.load(it) }
     }
-    val width = props.getProperty("width")?.toFloatOrNull()?.coerceIn(480f, 5120f) ?: 1180f
+    val width = props.getProperty("width")?.toFloatOrNull()?.coerceIn(420f, 5120f) ?: 1180f
     val height = props.getProperty("height")?.toFloatOrNull()?.coerceIn(520f, 3200f) ?: 780f
     val x = props.getProperty("x")?.toFloatOrNull()
     val y = props.getProperty("y")?.toFloatOrNull()
