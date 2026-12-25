@@ -30,28 +30,13 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
     private weak var window: NSWindow?
     private var isRestoring = false
 
-    // 同步拦截 SwiftUI 注入的系统工具栏（导航返回钮）：
-    // 事后在 windowDidUpdate 里摘 toolbar 晚一帧，push 瞬间返回钮
-    // 会在红绿灯旁闪一下。改为在赋值/变可见/加 item 的当下同步隐藏，
-    // 赶在布局与绘制之前，返回钮永远不露脸；也不摘除 toolbar，
-    // 避免 SwiftUI 往已摘除的 toolbar 里插 item 时崩溃。
-    private var toolbarObservation: NSKeyValueObservation?
-    private var toolbarVisibilityObservation: NSKeyValueObservation?
-    private weak var observedToolbar: NSToolbar?
-    private var toolbarItemObservers: [NSObjectProtocol] = []
-    private var isSuppressingToolbar = false
-
     /// 把记忆逻辑挂到主窗口上。可重复调用（SwiftUI 视图更新时会多次触发）：
-    /// 标题栏外观每次都重申（防 SwiftUI 导航时把工具栏加回来），
-    /// frame 恢复只在首次挂载时做。
+    /// 标题栏外观每次都重申，frame 恢复只在首次挂载时做。
     func attach(to window: NSWindow) {
         let isFirstAttach = self.window !== window
         self.window = window
 
         window.minSize = Self.minSize
-        if isFirstAttach {
-            installToolbarInterception(on: window)
-        }
         applyTitleBarChrome(to: window)
         guard isFirstAttach else { return }
         window.isRestorable = true
@@ -63,75 +48,24 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         restoreFrame(of: window)
     }
 
-    /// 标准高度标题栏：系统工具栏保持隐藏（不留空白条，
-    /// 系统返回钮不露脸，返回走页内小号按钮），
-    /// 红绿灯左上角正常显示可点，只隐藏标题文字。
+    /// 标准高度标题栏：红绿灯左上角正常显示可点，只隐藏标题文字。
+    /// 系统返回钮不在这里处理——它由各详情页的
+    /// navigationBarBackButtonHidden(true) 在源头禁用，SwiftUI
+    /// 不生成它，窗口层无需隐藏/摘除工具栏，也就没有闪现、
+    /// 空白条与 NSToolbar 插入崩溃。
     private func applyTitleBarChrome(to window: NSWindow) {
         window.styleMask.remove(.fullSizeContentView)
         window.titlebarAppearsTransparent = false
         window.toolbarStyle = .unifiedCompact
-        suppressToolbar(of: window)
+        // 唯一保留的工具栏设置：不自动保存/恢复旧配置。
+        // 旧版本藏工具栏时存下的配置在恢复插入 item 处崩过，
+        // 关掉它让工具栏始终按当前（无 item）状态生成。
+        window.toolbar?.autosavesConfiguration = false
         window.titleVisibility = .hidden
         window.title = ""
         for button in [NSWindow.ButtonType.closeButton,
                        .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(button)?.isHidden = false
-        }
-    }
-
-    /// 同步隐藏窗口当前的系统工具栏。不可见的 toolbar 不占标题栏高度，
-    /// 插进来的系统返回钮也不会被绘制。关闭配置自动保存，
-    /// 避免旧的 toolbar 配置恢复时在插入 item 处崩溃。
-    private func suppressToolbar(of window: NSWindow) {
-        guard let toolbar = window.toolbar else { return }
-        suppress(toolbar)
-        observeVisibility(of: toolbar)
-    }
-
-    private func suppress(_ toolbar: NSToolbar) {
-        guard !isSuppressingToolbar else { return }
-        isSuppressingToolbar = true
-        toolbar.autosavesConfiguration = false
-        toolbar.allowsUserCustomization = false
-        if toolbar.isVisible {
-            toolbar.isVisible = false
-        }
-        isSuppressingToolbar = false
-    }
-
-    /// 三路同步拦截，全部赶在绘制前：
-    /// 1. KVO 盯 window.toolbar：SwiftUI 一装上工具栏就隐藏；
-    /// 2. KVO 盯 toolbar.isVisible：SwiftUI 一把它设为可见就改回隐藏；
-    /// 3. willAddItem/didAddItem 通知：返回钮加入当下再隐藏一次。
-    /// 通知不指定 object，弹窗窗口的工具栏同样拦截。
-    private func installToolbarInterception(on window: NSWindow) {
-        toolbarObservation = window.observe(\.toolbar, options: [.new]) { [weak self] window, _ in
-            MainActor.assumeIsolated {
-                self?.suppressToolbar(of: window)
-            }
-        }
-        for name in [NSToolbar.willAddItemNotification,
-                     NSToolbar.didAddItemNotification] {
-            let observer = NotificationCenter.default.addObserver(
-                forName: name, object: nil, queue: nil
-            ) { [weak self] notification in
-                guard let toolbar = notification.object as? NSToolbar else { return }
-                MainActor.assumeIsolated {
-                    self?.suppress(toolbar)
-                    self?.observeVisibility(of: toolbar)
-                }
-            }
-            toolbarItemObservers.append(observer)
-        }
-    }
-
-    private func observeVisibility(of toolbar: NSToolbar) {
-        guard observedToolbar !== toolbar else { return }
-        observedToolbar = toolbar
-        toolbarVisibilityObservation = toolbar.observe(\.isVisible, options: [.new]) { [weak self] toolbar, _ in
-            MainActor.assumeIsolated {
-                self?.suppress(toolbar)
-            }
         }
     }
 
@@ -192,14 +126,6 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
     }
 
     // MARK: - NSWindowDelegate
-
-    /// 兜底：同步拦截若有漏网，工具栏一旦可见就立刻隐藏，
-    /// 避免顶部空白条复发。正常路径下不会走到这里。
-    func windowDidUpdate(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow,
-              window.toolbar?.isVisible == true else { return }
-        applyTitleBarChrome(to: window)
-    }
 
     func windowDidResize(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }

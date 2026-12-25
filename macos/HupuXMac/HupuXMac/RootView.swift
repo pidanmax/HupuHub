@@ -61,9 +61,9 @@ struct RootView: View {
             let detected = geo.size.width < geo.size.height
                 || geo.size.width < 760
             splitView
-                // 根层隐藏系统工具栏：sheet 内导航栈的系统返回钮
-                // 由各顶栏组件的 windowToolbarHidden() 兜底隐藏
-                .windowToolbarHidden()
+                // 源头禁用系统返回钮：各详情页顶栏组件统一携带
+                // systemBackButtonHidden()，此处根层再声明一次
+                .systemBackButtonHidden()
                 .onAppear {
                     autoPortrait = detected
                     applyLayout(portrait: effectivePortrait(detected))
@@ -103,9 +103,9 @@ struct RootView: View {
             // 板块切换瞬间干净替换：无过渡、无动画，
             // 标题栏不显示标题，左上角位置纹丝不动。
             detailView
-                // 系统工具栏全隐藏：巨大圆形返回钮不再出现，
-                // 标题栏高度恒定；返回改走页内小号按钮。
-                .windowToolbarHidden()
+                // 不生成系统返回钮，标题栏高度恒定；
+                // 返回走页内小号按钮。
+                .systemBackButtonHidden()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // 竖屏悬浮菜单用 safeAreaInset 预留底部空间，
                 // 详情页回复栏等底部栏被顶到菜单上方，不被遮挡。
