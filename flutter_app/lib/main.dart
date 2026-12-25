@@ -380,12 +380,13 @@ Widget postFeed(
                 sliver: SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
-                    mainAxisExtent: 176,
+                    mainAxisExtent:
+                        132 * MediaQuery.textScalerOf(_).scale(1),
                     crossAxisSpacing: 2,
                     mainAxisSpacing: 2,
                   ),
                   itemCount: posts.length,
-                  itemBuilder: (_, n) => PostCard(posts[n]),
+                  itemBuilder: (_, n) => PostCard(posts[n], fill: true),
                 ),
               ),
             SliverToBoxAdapter(
@@ -763,7 +764,8 @@ Widget officialBadge(String text) => Container(
 
 class PostCard extends StatelessWidget {
   final Post post;
-  const PostCard(this.post, {super.key});
+  final bool fill;
+  const PostCard(this.post, {super.key, this.fill = false});
   @override
   Widget build(BuildContext context) {
     final meta = post.author;
@@ -778,7 +780,8 @@ class PostCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment:
+                fill ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -795,37 +798,43 @@ class PostCard extends StatelessWidget {
                         height: 1.38,
                         fontWeight: FontWeight.w600,
                       ),
-                      maxLines: 3,
+                      maxLines: fill ? 2 : 3,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 9),
+                    if (fill) const Spacer() else const SizedBox(height: 9),
                     Row(
                       children: [
-                        if (meta.isNotEmpty)
-                          Flexible(
-                            child: Text(
-                              meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF868D96),
-                              ),
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              if (meta.isNotEmpty)
+                                Flexible(
+                                  child: Text(
+                                    meta,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF868D96),
+                                    ),
+                                  ),
+                                ),
+                              if (post.time.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  post.time,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF868D96),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        if (post.time.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            post.time,
-                            maxLines: 1,
-                            softWrap: false,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: Color(0xFF868D96),
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
+                        ),
+                        const SizedBox(width: 12),
                         const Icon(
                           Icons.mode_comment_outlined,
                           size: 13,
@@ -860,13 +869,16 @@ class PostCard extends StatelessWidget {
               ),
               if (post.img.isNotEmpty) ...[
                 const SizedBox(width: 14),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                      width: 108,
-                      child: AspectRatio(
-                          aspectRatio: 4 / 3,
-                          child: netImg(post.img, w: 108, h: 81))),
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(
+                        width: 108,
+                        child: AspectRatio(
+                            aspectRatio: 4 / 3,
+                            child: netImg(post.img, w: 108, h: 81))),
+                  ),
                 ),
               ],
             ],
@@ -2869,8 +2881,7 @@ class MatchCard extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               for (var idx = 0; idx < sides.length; idx++) sideRow(idx),
-              if (match.scoreCountText.isNotEmpty ||
-                  match.topName.isNotEmpty)
+              if (match.scoreCountText.isNotEmpty || match.topName.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Row(
@@ -3402,12 +3413,14 @@ class _ZonePageState extends State<ZonePage> {
                                 gridDelegate:
                                     SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: cols,
-                                  mainAxisExtent: 176,
+                                  mainAxisExtent: 132 *
+                                      MediaQuery.textScalerOf(context).scale(1),
                                   crossAxisSpacing: 2,
                                   mainAxisSpacing: 2,
                                 ),
                                 itemCount: list.length,
-                                itemBuilder: (_, n) => PostCard(list[n]),
+                                itemBuilder: (_, n) =>
+                                    PostCard(list[n], fill: true),
                               );
                             },
                           ),

@@ -42,3 +42,4 @@ jobs:
           name: HupuHub-iOS-Unsigned
           path: HupuHub-iOS-unsigned.ipa
           compression-level: 0
+# trigger v1.0.42 2026-12-25
