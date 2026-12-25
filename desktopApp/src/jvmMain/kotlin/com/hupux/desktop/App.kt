@@ -1,7 +1,5 @@
 package com.hupux.desktop
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,17 +11,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -136,11 +130,13 @@ fun App(
     LaunchedEffect(Unit) {
         DesktopSession.refreshUnreadCount()
         while (true) {
-            delay(2500)
-            DesktopPrefs.refresh()
-            if (DesktopSession.refreshLoginState()) {
-                DesktopSession.refreshUnreadCount()
+            delay(5000)
+            // prefs.sync() 在 Windows 上读注册表，绝不能堵 UI 线程
+            val loginChanged = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                DesktopPrefs.refresh()
+                DesktopSession.refreshLoginState()
             }
+            if (loginChanged) DesktopSession.refreshUnreadCount()
         }
     }
 
@@ -234,8 +230,9 @@ fun App(
                                 val sectionSelected = section == selection
                                 Box(
                                     Modifier.fillMaxSize()
-                                        .alpha(if (sectionSelected) 1f else 0f)
-                                        .drawWithContent { if (sectionSelected) drawContent() }
+                                        // 隐藏板块不放置：不绘制、不接指针、不参与命中，
+                                        // 只保留组合状态（滚动位置/数据），切换零重建
+                                        .skipPlacementIf(!sectionSelected)
                                         .then(
                                             if (sectionSelected) Modifier
                                             else Modifier.clearAndSetSemantics { }
@@ -303,37 +300,30 @@ fun App(
 }
 
 /**
- * 导航层：push 时右滑淡入，被覆盖时淡出（普通动画）；
- * 非顶层/隐藏板块的层不接指针事件，避免看不见的页面抢点击。
+ * 跳过放置：子项照常测量（状态保留）但不放进场景，
+ * 因此不绘制、不接指针事件。隐藏板块/被覆盖层用它保活，
+ * 避免六个板块同时参与绘制与命中测试拖慢滚动和鼠标移动。
+ */
+private fun Modifier.skipPlacementIf(skip: Boolean): Modifier =
+    if (!skip) this
+    else this.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { }
+    }
+
+/**
+ * 导航层：push 瞬间替换（普通动画，与 Mac 一致，不做全屏淡入/位移合成）；
+ * 非顶层不放置，不绘制也不抢点击/滚轮。
  */
 @Composable
 private fun NavLayer(isTop: Boolean, interactive: Boolean, content: @Composable () -> Unit) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(isTop) {
-        progress.animateTo(if (isTop) 1f else 0f, tween(durationMillis = 220))
-    }
     Box(
         Modifier.fillMaxSize()
-            .graphicsLayer {
-                alpha = progress.value
-                translationX = (1f - progress.value) * 40.dp.toPx()
-            }
+            .skipPlacementIf(!interactive)
             .background(MaterialTheme.colorScheme.background)
             .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { })
     ) {
         content()
-        if (!interactive) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                                .changes.forEach { it.consume() }
-                        }
-                    }
-                }
-            )
-        }
     }
 }
 

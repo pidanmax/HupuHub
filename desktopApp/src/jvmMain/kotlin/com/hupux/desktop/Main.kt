@@ -19,9 +19,17 @@ import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
 import com.hupux.desktop.data.DisplayModeSetting
 import com.hupux.desktop.di.desktopModule
+import coil3.request.allowRgb565
+import coil3.request.crossfade
 import org.koin.core.context.startKoin
 
 fun main() {
+    // 渲染：Windows 明确走 DirectX 硬件加速，避免 Skia 回退软件渲染整窗逐像素绘制
+    if (System.getProperty("os.name").lowercase().contains("windows")) {
+        if (System.getProperty("skiko.renderApi") == null)
+            System.setProperty("skiko.renderApi", "DIRECTX")
+        System.setProperty("sun.java2d.d3d", "true")
+    }
     // Coil 图片缓存：内存128MB+磁盘256MB跨重启保留，关 crossfade 减合成开销
     coil3.SingletonImageLoader.setSafe { context ->
         coil3.ImageLoader.Builder(context)
@@ -31,6 +39,8 @@ fun main() {
                     .directory(with(okio.Path.Companion) { java.io.File(System.getProperty("user.home"), ".hupux/image_cache").absolutePath.toPath() })
                     .maxSizeBytes(256L * 1024 * 1024).build()
             }
+            .crossfade(false)
+            .allowRgb565(true)
             .build()
     }
     val koin = startKoin { modules(desktopModule) }.koin
