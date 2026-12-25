@@ -134,6 +134,9 @@ final class HomeChannelStore: ObservableObject {
 struct HomeChannelBar: View {
     @Binding var selection: HomeChannel
     var onSelect: (HomeChannel) -> Void
+    /// 双击当前频道：刷新并回顶部（单击当前频道仍走 onSelect 原行为）
+    var onDoubleTapCurrent: (HomeChannel) -> Void = { _ in }
+    @State private var doubleTap = CurrentTabDoubleTap()
 
     var body: some View {
         DraggableHBar { suppressTap in
@@ -141,6 +144,12 @@ struct HomeChannelBar: View {
                 ForEach(HomeChannelPreferences.shared.visibleChannels) { channel in
                     Button {
                         guard !suppressTap else { return }
+                        if doubleTap.register(
+                            id: channel.rawValue,
+                            isCurrent: selection == channel) {
+                            onDoubleTapCurrent(channel)
+                            return
+                        }
                         selection = channel
                         onSelect(channel)
                     } label: {
@@ -159,6 +168,8 @@ struct HomeChannelBar: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .help(selection == channel
+                          ? "双击刷新并回到顶部" : channel.title)
                 }
             }
             .padding(.horizontal, 14)
