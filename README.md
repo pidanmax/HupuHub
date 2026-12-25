@@ -4,34 +4,41 @@
 
 # HupuHub
 
-**简约、精致、无广告的虎扑第三方桌面客户端**
+**简约、精致、无广告的虎扑第三方客户端**
 
-macOS Apple Silicon 原生版 · Windows 版
+macOS Apple Silicon 原生版 · Windows 版 · Android 版
 
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-black)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
-![SwiftUI](https://img.shields.io/badge/SwiftUI-原生-orange)
-![Version](https://img.shields.io/badge/version-1.0.0-red)
+![Android](https://img.shields.io/badge/Android-arm64-green)
+![Version](https://img.shields.io/badge/version-1.0.24-red)
 
 </div>
 
 ---
 
-HupuHub 是虎扑的第三方桌面客户端。界面按官方 App 的排版语言重新设计：虎扑红、卡片化、紧凑的信息密度；但去掉了一切广告、营销弹窗与推送骚扰，只保留看球、逛步行街、打分本身。
+HupuHub 是虎扑的第三方客户端，覆盖 Mac、Windows、安卓三平台。界面按官方 App 的排版语言重新设计：虎扑红、卡片化、紧凑的信息密度；但去掉了一切广告、营销弹窗与推送骚扰，只保留看球、逛步行街、打分本身。官方能点进去的数据，这里也都能点进去。
+
+## 三个平台
+
+| 平台 | 技术 | 定位 |
+|---|---|---|
+| **macOS（Apple Silicon）** | SwiftUI 原生 + Kotlin Multiplatform 数据层 | 原生流畅，窗口大小/位置记忆，竖屏液态玻璃胶囊导航 |
+| **Windows** | Flutter（与安卓同一套代码） | 宽屏侧边栏布局，六大板块一比一 |
+| **Android** | Flutter | 悬浮磨砂/液态玻璃底栏，左右滑跟手切频道，安装包仅约 17MB |
 
 ## 特色
 
-- **Mac ARM 原生**：SwiftUI 编写，Apple Silicon 原生运行，启动快、滚动顺；数据层复用 Kotlin Multiplatform Shared，与移动版同源
-- **Windows 版**：Compose Multiplatform，与 Mac 版一比一复刻界面与功能，MSI / EXE 安装包
-- **六大板块**：首页 / 发现 / 评分 / 搜索 / 我的 / 设置，侧边栏常驻保活，切换零重建、零卡顿
+- **六大板块**：首页 / 发现 / 评分 / 搜索 / 我的 / 设置，板块常驻保活，切换零重建、零卡顿
 - **无广告**：资讯流广告角标自动过滤，没有开屏、没有信息流广告、没有营销推送
-- **窗口大小记忆**：拖多大就记多大，重启不恢复默认尺寸
-- **赛程与评分补全**：NBA / CBA / 足球 / 电竞（LOL、LPL、LCK、KPL、VALORANT、CS2、PUBG）全量赛程，打开自动定位今天；比赛战报 / 虎扑评分 / 统计 / 讨论四标签，球员五星打分、评分评论、点亮
-- **球员页按官方标准**：逐场比赛可点进详情，赛季可切换查看历年数据，投篮热图 14 分区、生涯、动态、资料齐全
-- **竖屏模式**：窗口拉窄自动切换竖屏布局 + 底部液态玻璃胶囊导航，也可强制竖屏 / 横屏
-- **隐私设置**：主页 / 帖子回复 / 关注粉丝可见性、私信权限、隐身模式等一应俱全（本地保存）
-- **完整互动**：发帖（文字 / 图片 / 视频）、带图回复、虎扑经典表情包、收藏 / 推荐 / 点亮、浏览历史、网友个人中心、大图查看保存
-- **字体与主题**：四档字号全页面生效，深色 / AMOLED 主题
+- **赛程智能显示**：首页赛程条当天有比赛显示当天、没有显示下一个比赛日，带日期与开赛时间；评分页优先当天、没有显示上一个比赛日；直播比分 30 秒自动刷新，比赛详情带文字直播
+- **赛程与评分补全**：NBA / CBA / 足球 / 电竞（LOL、LPL、LCK、KPL、VALORANT、CS2、PUBG）全量赛程；比赛战报 / 虎扑评分 / 统计 / 讨论四标签，比分牌固定只滑内容，球员五星打分、评分评论、点亮
+- **球员页按官方标准**：数据 / 投篮 / 生涯 / 比赛 / 动态 / 资料六分区，逐场可点进详情，赛季可切换，投篮热图 14 分区
+- **社区完整**：发现页我的关注 + 全部专区，专区最新回复 / 最新发布 / 24 小时榜 / 精华四分类；发帖（文字 / 图片 / 视频）、带图回复、楼中楼、虎扑经典表情、收藏分组、浏览历史、网友个人中心
+- **安卓手感**：悬浮玻璃底栏长按拖动滑到哪切到哪、上滑隐藏停下显现；帖子玻璃回复栏带点赞 / 收藏 / 分享；左右滑频道顶栏同步跟随、整条下划线丝滑滑动；固定签名，覆盖升级不丢登录
+- **Mac 桌面体验**：窗口大小记忆重启不恢复默认，⌘1-6 切板块、右滑返回带提示、双击标签刷新、竖屏模式液态玻璃胶囊栏
+- **隐私设置**：主页 / 帖子回复 / 关注粉丝可见性、私信权限、隐身模式等（本地保存），无个性化推荐与个性化广告开关
+- **字体与主题**：多档字号全页面生效，深色模式可读性优化
 
 ## 截图
 
@@ -45,20 +52,32 @@ HupuHub 是虎扑的第三方桌面客户端。界面按官方 App 的排版语�
     <td align="center"><img src="https://raw.githubusercontent.com/pidanmax/HupuHub/macos-swift/docs/screenshots/match.png" width="480" alt="比赛详情"><br><b>比赛详情</b><br>战报 / 评分 / 统计 / 讨论</td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="https://raw.githubusercontent.com/pidanmax/HupuHub/macos-swift/docs/screenshots/settings.png" width="640" alt="设置"><br><b>设置</b><br>外观、竖屏模式、窗口记忆与隐私</td>
+    <td align="center" colspan="2"><img src="https://raw.githubusercontent.com/pidanmax/HupuHub/macos-swift/docs/screenshots/settings.png" width="640" alt="设置"><br><b>设置</b><br>外观、玻璃底栏、窗口记忆与隐私</td>
   </tr>
 </table>
 
 ## 下载安装
 
-前往 [Releases](https://github.com/pidanmax/HupuHub/releases) 下载最新版：
+前往 [Releases](https://github.com/pidanmax/HupuHub/releases) 下载最新版（当前 v1.0.24）：
 
+- **Android**：下载 `.apk` 直接安装（arm64，约 17MB）。固定签名，后续版本直接覆盖升级，登录与收藏不丢
+- **Windows**：下载 Windows 压缩包，解压后运行 `HupuHub.exe`
 - **macOS（Apple Silicon）**：下载 `.dmg`，拖入「应用程序」即可。未签名，首次打开如被拦截：右键 App → 打开，或在「系统设置 → 隐私与安全性」中允许
-- **Windows**：下载 `.exe` 或 `.msi` 安装包，双击安装
 
-登录方式：Mac 版支持网页登录自动抓取 Cookie；双平台均支持粘贴 Cookie 登录。
+登录方式：网页登录自动抓取 Cookie，或粘贴 Cookie 登录；登录信息本地持久保存，升级不丢失。
 
 ## 自行构建
+
+### Android / Windows（Flutter）
+
+```bash
+git clone -b macos-swift https://github.com/pidanmax/HupuHub.git
+cd HupuHub/flutter_app
+flutter build apk --release --target-platform android-arm64
+flutter build windows --release
+```
+
+或直接使用 GitHub Actions 的 Flutter Build 产物（公开仓库免费云构建，双平台同时出包）。
 
 ### macOS（Apple Silicon）
 
@@ -78,19 +97,9 @@ bash macos/build-macos.sh
 hdiutil create -volname HupuHub -srcfolder macos/HupuXMac/build/Build/Products/Release/HupuXMac.app -ov -format UDZO HupuHub.dmg
 ```
 
-### Windows
-
-需要 JDK 17：
-
-```bat
-gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe
-```
-
-或直接使用 GitHub Actions 的 Windows Build 产物（公开仓库免费云构建）。
-
 ## 免责声明
 
-- 本项目为个人学习用途的第三方客户端，与虎扑官方无关
+- 本项目为个人学习用途的第三方客户端，与虎扑官方无关，非官方出品
 - 数据来源于虎扑公开页面，请勿用于商业目的
 - 使用本软件产生的账号风险（限流、风控等）由使用者自行承担
 - 如虎扑官方认为本项目侵犯其权益，请联系删除
