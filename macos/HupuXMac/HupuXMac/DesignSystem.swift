@@ -583,6 +583,9 @@ final class EdgeSwipeBackCoordinator {
             else { return }
             dragStart = event.locationInWindow
             dragWindow = window
+            // 起手即显示提示：快速滑动时进度可能一帧跳过阈值，
+            // 只在 dx>8 后显示会整段手势都看不到胶囊（实证）。
+            updateHint(window: window, entry: entry, progress: 0)
         case .leftMouseDragged:
             guard let start = dragStart, !dragTriggered,
                   event.window === dragWindow else { return }
@@ -596,7 +599,7 @@ final class EdgeSwipeBackCoordinator {
                 // 明显左拖/纵向拖（滚动、选文本）：放弃本次
                 dragStart = nil
                 hideHint()
-            } else if dx > 8, let window = dragWindow,
+            } else if dx > 2, let window = dragWindow,
                       let entry = topEntry(for: window) {
                 updateHint(window: window, entry: entry,
                            progress: min(1, dx / 80))
@@ -655,7 +658,7 @@ final class EdgeSwipeBackCoordinator {
             // 纵向滚动起手：放弃本次，免得中途横移误触发
             scrollTracking = false
             hideHint()
-        } else if scrollAccumX > 8, let window = event.window,
+        } else if scrollAccumX > 2, let window = event.window,
                   let entry = topEntry(for: window) {
             updateHint(window: window, entry: entry,
                        progress: min(1, scrollAccumX / 56))
@@ -672,6 +675,7 @@ final class EdgeSwipeBackCoordinator {
         else { return }
         scrollTracking = true
         accumulateScroll(event)
+        updateHint(window: window, entry: entry, progress: 0)
     }
 
     private func accumulateScroll(_ event: NSEvent) {
@@ -727,7 +731,7 @@ final class EdgeSwipeBackCoordinator {
         if hintView == nil || hintWindow !== window {
             hideHint(animated: false)
             let hint = EdgeSwipeHintView()
-            content.addSubview(hint)
+            content.addSubview(hint, positioned: .above, relativeTo: nil)
             hintView = hint
             hintWindow = window
         }
@@ -737,9 +741,10 @@ final class EdgeSwipeBackCoordinator {
         let center = content.convert(
             NSPoint(x: edgeX + 10 + progress * 18,
                     y: window.frame.height / 2), from: nil)
-        hint.frame = NSRect(x: center.x - 18, y: center.y - 28,
-                            width: 36, height: 56)
-        hint.alphaValue = 0.25 + progress * 0.75
+        hint.frame = NSRect(x: center.x - 22, y: center.y - 36,
+                            width: 44, height: 72)
+        hint.alphaValue = 0.9 + progress * 0.1
+        hint.layer?.zPosition = 9999
     }
 
     private func hideHint(animated: Bool = true) {
@@ -777,14 +782,19 @@ private final class EdgeSwipeHintView: NSView {
         layer?.backgroundColor =
             NSColor(red: 0.92, green: 0.05, blue: 0.13,
                     alpha: 1).cgColor
-        layer?.cornerRadius = 18
+        layer?.cornerRadius = 22
+        layer?.zPosition = 9999
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.35
+        layer?.shadowRadius = 8
+        layer?.shadowOffset = NSSize(width: 0, height: -2)
         let arrow = NSImageView()
         arrow.image = NSImage(systemSymbolName: "chevron.left",
                               accessibilityDescription: "返回")
         arrow.contentTintColor = .white
         arrow.symbolConfiguration =
-            NSImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        arrow.frame = NSRect(x: 10, y: 20, width: 16, height: 16)
+            NSImage.SymbolConfiguration(pointSize: 20, weight: .bold)
+        arrow.frame = NSRect(x: 12, y: 26, width: 20, height: 20)
         addSubview(arrow)
     }
 
