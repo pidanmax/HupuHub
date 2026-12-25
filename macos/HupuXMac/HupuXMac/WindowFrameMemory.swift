@@ -30,19 +30,16 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
     private weak var window: NSWindow?
     private var isRestoring = false
 
-    /// 把记忆逻辑挂到主窗口上。可重复调用（SwiftUI 视图更新时会多次触发）。
+    /// 把记忆逻辑挂到主窗口上。可重复调用（SwiftUI 视图更新时会多次触发）：
+    /// 标题栏外观每次都重申（防 SwiftUI 导航时把工具栏加回来），
+    /// frame 恢复只在首次挂载时做。
     func attach(to window: NSWindow) {
-        guard self.window !== window else { return }
+        let isFirstAttach = self.window !== window
         self.window = window
 
         window.minSize = Self.minSize
-        // 普通标题栏（不用 fullSizeContentView 延伸方案）：
-        // 红绿灯正常显示可点，只隐藏标题文字。
-        window.styleMask.remove(.fullSizeContentView)
-        window.titlebarAppearsTransparent = false
-        window.toolbarStyle = .automatic
-        window.titleVisibility = .hidden
-        window.title = ""
+        applyTitleBarChrome(to: window)
+        guard isFirstAttach else { return }
         window.isRestorable = true
         window.identifier = NSUserInterfaceItemIdentifier(Self.autosaveName)
         // AppKit 原生 frame 持久化：之后每次 resize/move 系统都会自动保存。
@@ -50,6 +47,24 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         window.delegate = self
 
         restoreFrame(of: window)
+    }
+
+    /// 标准高度标题栏：摘掉系统工具栏（不留空工具栏空白条，
+    /// 系统返回钮随之消失，返回走页内小号按钮），
+    /// 红绿灯左上角正常显示可点，只隐藏标题文字。
+    private func applyTitleBarChrome(to window: NSWindow) {
+        window.styleMask.remove(.fullSizeContentView)
+        window.titlebarAppearsTransparent = false
+        window.toolbarStyle = .unifiedCompact
+        if window.toolbar != nil {
+            window.toolbar = nil
+        }
+        window.titleVisibility = .hidden
+        window.title = ""
+        for button in [NSWindow.ButtonType.closeButton,
+                       .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(button)?.isHidden = false
+        }
     }
 
     /// 退出前再落一次盘，防止最后一次调整没被系统记下。
@@ -109,6 +124,14 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
     }
 
     // MARK: - NSWindowDelegate
+
+    /// SwiftUI 导航 push 时可能把工具栏加回来（系统返回钮），
+    /// 一出现就摘掉，避免顶部空白条复发。
+    func windowDidUpdate(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window.toolbar != nil else { return }
+        applyTitleBarChrome(to: window)
+    }
 
     func windowDidResize(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }

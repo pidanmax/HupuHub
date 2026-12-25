@@ -350,11 +350,12 @@ struct SkeletonRows: View {
 // MARK: - 统一顶栏（高度固定，进出页面不跳）
 
 extension View {
-    /// 隐藏系统窗口工具栏（含 NavigationStack 的系统返回钮）：
-    /// 主窗口与 sheet 内的导航栈都只走页内小号返回钮，避免双层返回。
-    /// 顶栏组件统一带上，sheet 根只要用了顶栏即生效。
+    /// 系统工具栏由 WindowFrameMemory 在窗口层摘掉（window.toolbar = nil）。
+    /// 不能用 .toolbar(.hidden, for: .windowToolbar)：它只藏内容，
+    /// 空工具栏高度还在，窗口顶部留一条高空白、红绿灯被推走。
+    /// 此修饰保留为空操作，兼容各顶栏组件的既有调用。
     func windowToolbarHidden() -> some View {
-        toolbar(.hidden, for: .windowToolbar)
+        self
     }
 }
 

@@ -23,6 +23,9 @@ struct HupuXMacApp: App {
         .defaultSize(width: WindowFrameMemory.defaultSize.width,
                      height: WindowFrameMemory.defaultSize.height)
         .windowResizability(.contentMinSize)
+        // 紧凑标题栏且不显示标题：顶部只留标准高度，
+        // 红绿灯左上角正常显示，不留空工具栏空白条。
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {}
         }
