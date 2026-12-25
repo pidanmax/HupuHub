@@ -37,17 +37,27 @@ final class HomeChannelStore: ObservableObject {
     private var cache: [HomeChannel: ChannelCache] = [:]
     /// 切频道/刷新递增，作废在途旧频道请求
     private var generation = 0
+    /// newsItems / walkingPosts 当前实际属于哪个频道（nil = 无数据）。
+    /// 绝不能用 `channel` 推断数据归属：`channel` 是选中态，可能已先被
+    /// 改成新频道而列表里还是旧频道数据。旧实现正是这样把旧频道资讯
+    /// 按新频道键写入缓存、随即命中缓存返回，切换后永远不发请求，
+    /// 列表卡在旧频道（赛程条按频道 id 重建所以看起来正常）。
+    private var loadedChannel: HomeChannel?
 
     var isNewsChannel: Bool { channel.newsTagCode != nil }
 
     private func snapshotCurrentChannel() {
-        guard !newsItems.isEmpty || !walkingPosts.isEmpty else { return }
-        cache[channel] = ChannelCache(
+        guard let owner = loadedChannel,
+              !newsItems.isEmpty || !walkingPosts.isEmpty else { return }
+        cache[owner] = ChannelCache(
             newsItems: newsItems, walkingPosts: walkingPosts,
             preCount: preCount, walkingCursor: walkingCursor,
             hasMore: hasMore)
     }
 
+    /// 切换频道（资讯/步行街/推荐/热榜统一入口，`channel` 的唯一写入方）。
+    /// 同步段内先按数据归属存缓存、再改选中态并换上新频道数据或清空，
+    /// 保证任何一帧都不会出现「新频道标题 + 旧频道列表」。
     func select(_ newChannel: HomeChannel) async {
         generation += 1
         snapshotCurrentChannel()
@@ -55,6 +65,15 @@ final class HomeChannelStore: ObservableObject {
         errorMessage = nil
         loading = false
         loadingMore = false
+        // 推荐/热榜走 HomeStore，这里只切选中态；
+        // 已加载的资讯保留在 loadedChannel 名下，切回时直接复用。
+        guard newChannel.newsTagCode != nil || newChannel == .gambia else {
+            return
+        }
+        if loadedChannel == newChannel,
+           !newsItems.isEmpty || !walkingPosts.isEmpty {
+            return
+        }
         if let cached = cache[newChannel],
            !cached.newsItems.isEmpty || !cached.walkingPosts.isEmpty {
             newsItems = cached.newsItems
@@ -62,6 +81,7 @@ final class HomeChannelStore: ObservableObject {
             preCount = cached.preCount
             walkingCursor = cached.walkingCursor
             hasMore = cached.hasMore
+            loadedChannel = newChannel
             return
         }
         newsItems = []
@@ -69,6 +89,7 @@ final class HomeChannelStore: ObservableObject {
         preCount = 0
         walkingCursor = nil
         hasMore = false
+        loadedChannel = nil
         await load(reset: true)
     }
 
@@ -79,7 +100,21 @@ final class HomeChannelStore: ObservableObject {
         if reset {
             preCount = 0
             walkingCursor = nil
-            if isNewsChannel { newsItems = cache[channel]?.newsItems ?? [] }
+            if loadedChannel != requestChannel {
+                // 当前列表属于别的频道（或为空）：只能换上本频道缓存，
+                // 绝不把旧频道列表留在新频道下展示/误判 loading 已结束。
+                // 同频道刷新则保留现有列表（含已加载更多的部分）边拉边看。
+                newsItems = cache[requestChannel]?.newsItems ?? []
+                walkingPosts = cache[requestChannel]?.walkingPosts ?? []
+                loadedChannel = newsItems.isEmpty && walkingPosts.isEmpty
+                    ? nil : requestChannel
+            }
+            // 清掉另一类列表的残留，避免 loading/空状态判断被旧数据干扰
+            if requestChannel.newsTagCode != nil {
+                walkingPosts = []
+            } else if requestChannel == .gambia {
+                newsItems = []
+            }
         }
         let requestPreCount = reset ? 0 : preCount
         let requestCursor = reset ? nil : walkingCursor
@@ -99,6 +134,7 @@ final class HomeChannelStore: ObservableObject {
                 }
                 preCount = requestPreCount + page.rawCount
                 hasMore = page.hasMore
+                loadedChannel = requestChannel
                 snapshotCurrentChannel()
             } else if requestChannel == .gambia {
                 let page = try await HomeFeedService.shared.fetchWalkingStreet(
@@ -112,6 +148,7 @@ final class HomeChannelStore: ObservableObject {
                 }
                 walkingCursor = page.nextCursor
                 hasMore = page.hasMore
+                loadedChannel = requestChannel
                 snapshotCurrentChannel()
             }
         } catch {
@@ -126,13 +163,19 @@ final class HomeChannelStore: ObservableObject {
     func loadMore() async {
         guard hasMore, !loading, !loadingMore else { return }
         loadingMore = true
+        let gen = generation
         await load(reset: false)
-        loadingMore = false
+        // 期间切过频道则 loadingMore 已由 select 复位/归新频道所有，
+        // 旧请求的收尾不能清掉新频道的加载中状态
+        if gen == generation { loadingMore = false }
     }
 }
 
 struct HomeChannelBar: View {
-    @Binding var selection: HomeChannel
+    /// 只读选中态：由 HomeChannelStore.select 统一写入。
+    /// 这里绝不能先改 selection 再回调 onSelect——那会让 store 在
+    /// 快照旧列表时误以为数据已属于新频道（本次卡旧频道的根源）。
+    let selection: HomeChannel
     var onSelect: (HomeChannel) -> Void
     /// 双击当前频道：刷新并回顶部（单击当前频道仍走 onSelect 原行为）
     var onDoubleTapCurrent: (HomeChannel) -> Void = { _ in }
@@ -150,7 +193,6 @@ struct HomeChannelBar: View {
                             onDoubleTapCurrent(channel)
                             return
                         }
-                        selection = channel
                         onSelect(channel)
                     } label: {
                         Text(channel.title)
