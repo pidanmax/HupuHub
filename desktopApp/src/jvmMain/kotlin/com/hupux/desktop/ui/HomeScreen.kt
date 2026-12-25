@@ -1,12 +1,19 @@
 package com.hupux.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -48,10 +56,13 @@ import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * 首页（对齐 Mac 版 HomeView.swift）：
@@ -234,6 +245,94 @@ fun HomeScreen(
     }
 }
 
+// ── 平滑惯性 ────────────────────────────────────────────────────────────
+
+/**
+ * 信息流 fling：指数衰减、摩擦略低于默认（0.85），松手后滑行更顺、
+ * 不突然刹停；初速封顶 8000px/s，避免猛甩时一帧要组合/解码
+ * 大量新项；速度降到 50px/s 直接停，不留长时间蠕动尾巴。
+ * 普通克制：无回弹、无吸附、无额外动画。
+ */
+private class HomeFlingBehavior(
+    private val decay: DecayAnimationSpec<Float>
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val startVelocity = initialVelocity.coerceIn(-8000f, 8000f)
+        if (abs(startVelocity) <= 50f) return initialVelocity
+        var lastValue = 0f
+        var velocityLeft = startVelocity
+        AnimationState(initialValue = 0f, initialVelocity = startVelocity)
+            .animateDecay(decay) {
+                val delta = value - lastValue
+                val consumed = scrollBy(delta)
+                lastValue = value
+                velocityLeft = velocity
+                if (abs(delta - consumed) > 0.5f || abs(velocity) < 50f) {
+                    cancelAnimation()
+                }
+            }
+        return velocityLeft
+    }
+}
+
+@Composable
+private fun rememberHomeFlingBehavior(): FlingBehavior = remember {
+    HomeFlingBehavior(exponentialDecay(frictionMultiplier = 0.85f))
+}
+
+// ── 图片预加载 ──────────────────────────────────────────────────────────
+
+/**
+ * 预取可见区下方 12 项的缩略图进 Coil 内存/磁盘缓存，滚动到时直接命中。
+ * 请求尺寸与 [FeedThumbnail] 完全一致（同 dp × 同密度上限），
+ * 否则内存缓存键对不上、预取白做。滚动降负：collectLatest + 60ms
+ * 防抖，快速 fling 期间末项下标不断变化、预取一直被推迟，
+ * 不与可见项抢解码；滑速放缓/停下才补预取。同一 URL 只请求一次。
+ * [urls] 与列表下标对齐（无图项为 null）。
+ */
+@Composable
+private fun FeedImagePrefetchEffect(
+    listState: LazyListState,
+    urls: List<String?>,
+    width: Dp,
+    height: Dp
+) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current.density.coerceAtMost(2f)
+    val decodeWidthPx = (width.value * density).toInt().coerceAtLeast(1)
+    val decodeHeightPx = (height.value * density).toInt().coerceAtLeast(1)
+    val requested = remember { mutableSetOf<String>() }
+    val latestUrls by rememberUpdatedState(urls)
+    LaunchedEffect(listState, decodeWidthPx, decodeHeightPx) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }.distinctUntilChanged().collectLatest { (last, _) ->
+            delay(60)
+            val current = latestUrls
+            if (current.isEmpty()) return@collectLatest
+            val start = (last + 1).coerceIn(0, current.size)
+            val end = minOf(current.size, start + 12)
+            if (start >= end) return@collectLatest
+            val loader = SingletonImageLoader.get(context)
+            for (i in start until end) {
+                val url = current[i]?.takeIf { it.isNotEmpty() } ?: continue
+                if (!requested.add(url)) continue
+                if (requested.size > 800) {
+                    requested.clear()
+                    requested.add(url)
+                }
+                loader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(url)
+                        .size(decodeWidthPx, decodeHeightPx)
+                        .build()
+                )
+            }
+        }
+    }
+}
+
 // ── 滑到底加载更多哨兵 ──────────────────────────────────────────────────
 
 @Composable
@@ -252,8 +351,9 @@ private fun LoadMoreEffect(
             val info = listState.layoutInfo
             (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
         }.distinctUntilChanged().collect { (last, total) ->
-            // 提前 8 项预取：快速滚动时在撞到底部（转圈+等网络）之前就把下一页拉回来
-            if (total > 0 && last >= total - 8) latestOnLoadMore()
+            // 提前 12 项（约一屏多）预取：快速滚动时在撞到底部
+            //（转圈+等网络）之前就把下一页拉回来
+            if (total > 0 && last >= total - 12) latestOnLoadMore()
         }
     }
 }
@@ -292,6 +392,9 @@ private fun RecommendContent(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val flingBehavior = rememberHomeFlingBehavior()
+    val imageUrls = remember(posts) { posts.map { it.images.firstOrNull() } }
+    FeedImagePrefetchEffect(listState, imageUrls, width = 112.dp, height = 74.dp)
 
     suspend fun load(reset: Boolean) {
         if (reset) {
@@ -359,12 +462,13 @@ private fun RecommendContent(
     ) {
         LazyColumn(
             state = listState,
+            flingBehavior = flingBehavior,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(posts, key = { _, post -> post.tid }, contentType = { _, _ -> "post" }) { index, post ->
-                PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick)
+                PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick, stableHeight = true)
             }
             if (hasMore) {
                 item(key = "load-more", contentType = "footer") { LoadMoreFooter() }
@@ -388,6 +492,9 @@ private fun HotContent(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val flingBehavior = rememberHomeFlingBehavior()
+    val imageUrls = remember(hotItems) { hotItems.map { it.icon } }
+    FeedImagePrefetchEffect(listState, imageUrls, width = 48.dp, height = 48.dp)
 
     suspend fun load() {
         loading = hotItems.isEmpty()
@@ -434,6 +541,7 @@ private fun HotContent(
     ) {
         LazyColumn(
             state = listState,
+            flingBehavior = flingBehavior,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -470,6 +578,9 @@ private fun NewsContent(
     val scope = rememberCoroutineScope()
     // 滚动状态也按频道隔离，避免复用旧频道槽时新列表停在旧偏移
     val listState = remember(channel) { LazyListState() }
+    val flingBehavior = rememberHomeFlingBehavior()
+    val imageUrls = remember(items) { items.map { it.img } }
+    FeedImagePrefetchEffect(listState, imageUrls, width = 124.dp, height = 82.dp)
 
     fun saveCache() {
         HomeContentCache.newsItems[channel] = items
@@ -580,6 +691,7 @@ private fun NewsContent(
     ) {
         LazyColumn(
             state = listState,
+            flingBehavior = flingBehavior,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -612,6 +724,9 @@ private fun WalkingContent(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+    val flingBehavior = rememberHomeFlingBehavior()
+    val imageUrls = remember(posts) { posts.map { it.images.firstOrNull() } }
+    FeedImagePrefetchEffect(listState, imageUrls, width = 112.dp, height = 74.dp)
 
     fun saveCache() {
         HomeContentCache.walkingPosts = posts
@@ -716,12 +831,13 @@ private fun WalkingContent(
     ) {
         LazyColumn(
             state = listState,
+            flingBehavior = flingBehavior,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(posts, key = { _, post -> post.tid }, contentType = { _, _ -> "post" }) { index, post ->
-                PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick)
+                PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick, stableHeight = true)
             }
             if (hasMore) {
                 item(key = "load-more", contentType = "footer") { LoadMoreFooter() }
@@ -758,12 +874,24 @@ fun PostCard(
     post: Post,
     onClick: (String) -> Unit,
     alternate: Boolean = false,
-    onZoneClick: (String, String) -> Unit = { _, _ -> }
+    onZoneClick: (String, String) -> Unit = { _, _ -> },
+    /** 首页信息流传 true：标题恒两行、整卡恒高，滚动估高准确不跳动 */
+    stableHeight: Boolean = false
 ) {
+    val fontScale = LocalDensity.current.fontScale
     Row(
         Modifier.fillMaxWidth()
+            .then(
+                if (stableHeight) {
+                    Modifier.heightIn(min = maxOf(98f, 56f * fontScale + 31f).dp)
+                } else Modifier
+            )
             .homeFeedCard(alternate)
-            .clickable { onClick(post.tid) }
+            // 无水波纹：桌面端普通点击反馈即可，省每卡 indication 图层与动画
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick(post.tid) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -775,11 +903,17 @@ fun PostCard(
                 color = TextPrimary,
                 lineHeight = 20.sp,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (stableHeight) {
+                    Modifier.heightIn(min = (40f * fontScale).dp)
+                } else Modifier
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (stableHeight) {
+                    Modifier.heightIn(min = (16f * fontScale).dp)
+                } else Modifier
             ) {
                 if (post.label.isNotEmpty()) {
                     Text(
@@ -791,7 +925,10 @@ fun PostCard(
                         overflow = TextOverflow.Ellipsis,
                         // 不用 clip：clip 会给每张卡再建一个离屏图层，滚动时逐项合成
                         modifier = Modifier
-                            .clickable {
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
                                 onZoneClick(post.topicId.toString(), post.label)
                             }
                             .padding(horizontal = 2.dp, vertical = 1.dp)
@@ -825,19 +962,27 @@ fun PostCard(
 
 @Composable
 private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
     Row(
         Modifier.fillMaxWidth()
+            // 整卡恒高：徽标行/标题/元信息均占位定高（见下），滚动不跳动
+            .heightIn(min = maxOf(106f, 73f * fontScale + 38f).dp)
             .homeFeedCard(alternate)
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (item.isPinned || item.badges.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            // 徽标行恒占位，无徽标也留高
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = (17f * fontScale).dp)
+            ) {
+                if (item.isPinned || item.badges.isNotEmpty()) {
                     if (item.isPinned) {
                         Text(
                             "置顶",
@@ -869,11 +1014,13 @@ private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> 
                 color = TextPrimary,
                 lineHeight = 20.sp,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heightIn(min = (40f * fontScale).dp)
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = (16f * fontScale).dp)
             ) {
                 Text(
                     buildList {
@@ -899,10 +1046,15 @@ private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> 
 
 @Composable
 private fun HotItemCard(item: HotItem, alternate: Boolean, onClick: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
     Row(
         Modifier.fillMaxWidth()
+            .heightIn(min = maxOf(70f, 56f * fontScale + 25f).dp)
             .homeFeedCard(alternate)
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onClick() }
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -925,11 +1077,16 @@ private fun HotItemCard(item: HotItem, alternate: Boolean, onClick: () -> Unit) 
                 color = TextPrimary,
                 lineHeight = 20.sp,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heightIn(min = (40f * fontScale).dp)
             )
+            // 热度行恒占位，无热度也留高，整卡等高
             if (item.heat > 0) {
                 Text("热度 ${item.heat}", fontSize = 12.sp, color = TextSecondary,
-                    maxLines = 1, softWrap = false)
+                    maxLines = 1, softWrap = false,
+                    modifier = Modifier.heightIn(min = (16f * fontScale).dp))
+            } else {
+                Spacer(Modifier.height((16f * fontScale).dp))
             }
         }
         if (item.icon.isNotEmpty()) {
@@ -978,13 +1135,22 @@ private fun FeedThumbnail(
     )
 }
 
-/** draw 期圆角裁剪：clipPath 不分配离屏图层，替代 Modifier.clip。 */
-private fun Modifier.roundedClip(radius: Dp): Modifier = drawWithContent {
-    val r = radius.toPx()
-    val path = Path().apply {
-        addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+/**
+ * draw 期圆角裁剪：clipPath 不分配离屏图层，替代 Modifier.clip。
+ * Path 复用同一个实例（reset 后重填）：此前每帧 draw 都新建 Path，
+ * 滚动时可见项逐帧分配，是纯浪费。
+ */
+@Composable
+private fun Modifier.roundedClip(radius: Dp): Modifier {
+    val path = remember { Path() }
+    return drawWithContent {
+        val r = radius.toPx()
+        path.reset()
+        path.addRoundRect(
+            RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r))
+        )
+        clipPath(path) { drawContent() }
     }
-    clipPath(path) { drawContent() }
 }
 
 private fun parseHexColor(hex: String): Color {
