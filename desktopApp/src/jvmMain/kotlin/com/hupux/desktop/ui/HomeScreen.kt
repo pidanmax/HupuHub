@@ -47,6 +47,8 @@ import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,15 +179,22 @@ fun HomeScreen(
             label = "homeChannelContent",
             modifier = Modifier.weight(1f)
         ) { current ->
-            when (current) {
-                HomeChannel.HOT -> HotContent(homeRepo, reloadKey, onTopicClick)
-                HomeChannel.RECOMMEND -> RecommendContent(
-                    homeRepo, reloadKey, onPostClick, onZoneClick
-                )
-                HomeChannel.GAMBIA -> WalkingContent(
-                    zoneRepo, reloadKey, onPostClick, onZoneClick
-                )
-                else -> NewsContent(current, zoneRepo, reloadKey, onPostClick)
+            // 显式按频道 key：AnimatedContent 过渡期新旧两列并存，
+            // 每个频道必须有独立组合槽（remember/LaunchedEffect/listState
+            // 互不串扰），不依赖 AnimatedContent 内部是否按 targetState 分槽。
+            // 否则切频道可能复用旧槽、旧频道的在途 scope 请求回写新列表，
+            // 表现为赛程条已更新而资讯列表卡在旧频道（Mac 版同款 bug）。
+            key(current.id) {
+                when (current) {
+                    HomeChannel.HOT -> HotContent(homeRepo, reloadKey, onTopicClick)
+                    HomeChannel.RECOMMEND -> RecommendContent(
+                        homeRepo, reloadKey, onPostClick, onZoneClick
+                    )
+                    HomeChannel.GAMBIA -> WalkingContent(
+                        zoneRepo, reloadKey, onPostClick, onZoneClick
+                    )
+                    else -> NewsContent(current, zoneRepo, reloadKey, onPostClick)
+                }
             }
         }
     }
@@ -459,7 +468,8 @@ private fun NewsContent(
     var loadingMore by remember(channel) { mutableStateOf(false) }
     var error by remember(channel) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    // 滚动状态也按频道隔离，避免复用旧频道槽时新列表停在旧偏移
+    val listState = remember(channel) { LazyListState() }
 
     fun saveCache() {
         HomeContentCache.newsItems[channel] = items
@@ -469,6 +479,8 @@ private fun NewsContent(
     suspend fun loadFromZone(reset: Boolean) {
         val cursor = if (reset) null else HomeContentCache.newsZoneCursor[channel]
         val (zoneItems, nextCursor) = fetchZoneFallbackNews(zoneRepo, channel, cursor)
+        // 已切走频道（组合销毁/scope 取消）时不再回写列表与缓存
+        currentCoroutineContext().ensureActive()
         val seen = if (reset) mutableSetOf() else items.map { it.tid }.toMutableSet()
         val fresh = zoneItems.filter { seen.add(it.tid) }
         items = if (reset) fresh else items + fresh
@@ -494,6 +506,7 @@ private fun NewsContent(
                 val page = withContext(Dispatchers.IO) {
                     HomeFeedService.fetchNewsChannel(tagCode, preCount)
                 }
+                currentCoroutineContext().ensureActive()
                 if (page.items.isEmpty() && reset) {
                     // 资讯接口无数据：改走 shared 专区帖子兜底
                     loadFromZone(reset = true)
@@ -516,7 +529,12 @@ private fun NewsContent(
             if (reset && items.isEmpty()) {
                 // 资讯接口失败：改走 shared 专区帖子兜底，兜底也失败才报错
                 runCatching { loadFromZone(reset = true) }
-                    .onFailure { error = e.message ?: "加载失败" }
+                    .onFailure {
+                        // runCatching 会吞 CancellationException：切频道取消后
+                        // 必须重抛，否则已销毁组合还会继续写 error/缓存
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        error = e.message ?: "加载失败"
+                    }
                 if (items.isEmpty() && error == null) error = e.message ?: "加载失败"
             } else if (items.isEmpty()) {
                 error = e.message ?: "加载失败"
@@ -647,7 +665,12 @@ private fun WalkingContent(
         } catch (e: Exception) {
             if (reset && posts.isEmpty()) {
                 runCatching { loadFromZone(reset = true) }
-                    .onFailure { error = e.message ?: "加载失败" }
+                    .onFailure {
+                        // runCatching 会吞 CancellationException：切频道取消后
+                        // 必须重抛，否则已销毁组合还会继续写 error/缓存
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        error = e.message ?: "加载失败"
+                    }
                 if (posts.isEmpty() && error == null) error = e.message ?: "加载失败"
             } else if (posts.isEmpty()) {
                 error = e.message ?: "加载失败"
