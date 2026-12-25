@@ -4,10 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -15,94 +13,108 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hupux.data.model.UserThread
 import com.hupux.data.scraper.HupuDesktopScraper
-import com.hupux.desktop.ui.theme.CardBg
-import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.*
 
+/** 发帖/推荐/收藏共用行卡片（对应 Mac ThreadRowView）。 */
 @Composable
-fun UserThreadListScreen(uid: String, scraper: HupuDesktopScraper, onPostClick: (String) -> Unit, showHeader: Boolean = true) {
-    var threads by remember { mutableStateOf<List<UserThread>>(emptyList()) }
-    var hasMore by remember { mutableStateOf(false) }
-    var nextMaxTime by remember { mutableStateOf(0L) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
+internal fun ThreadRowOfficial(
+    title: String,
+    topic: String,
+    replies: Int,
+    lights: Int,
+    onClick: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxWidth().officialCard()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Text(
+            title, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (topic.isNotEmpty()) {
+                Text(topic, fontSize = 11.sp, color = TextSecondary, maxLines = 1)
+            }
+            Text("回复 $replies", fontSize = 11.sp, color = TextSecondary)
+            if (lights > 0) {
+                Text("亮了 $lights", fontSize = 11.sp, color = TextSecondary)
+            }
+        }
+    }
+}
+
+/** 我的发帖 / 网友帖子（对应 Mac UserThreadListView）。 */
+@Composable
+fun UserThreadListScreen(
+    uid: String,
+    scraper: HupuDesktopScraper,
+    onPostClick: (String) -> Unit,
+    showHeader: Boolean = true,
+    onBack: () -> Unit = {}
+) {
+    var items by remember(uid) { mutableStateOf<List<UserThread>>(emptyList()) }
+    var maxTime by remember(uid) { mutableStateOf(0L) }
+    var hasMore by remember(uid) { mutableStateOf(false) }
+    var loading by remember(uid) { mutableStateOf(true) }
+    var loadingMore by remember(uid) { mutableStateOf(false) }
+    var error by remember(uid) { mutableStateOf<String?>(null) }
+    var reloadKey by remember(uid) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(uid) {
-        loading = true
+    suspend fun load(reset: Boolean) {
+        if (reset) loading = true else loadingMore = true
+        error = null
         try {
-            val page = withContext(Dispatchers.IO) { scraper.fetchThreadList(uid) }
-            threads = page.threads; hasMore = page.hasMore; nextMaxTime = page.nextMaxTime
-        } catch (_: Exception) {}
-        loading = false
+            val page = withContext(Dispatchers.IO) {
+                scraper.fetchThreadList(uid, if (reset) 0L else maxTime)
+            }
+            val seen = (if (reset) emptyList() else items).map { it.tid }.toMutableSet()
+            val fresh = page.threads.filter { seen.add(it.tid) }
+            items = if (reset) fresh else items + fresh
+            maxTime = page.nextMaxTime
+            hasMore = page.hasMore
+        } catch (e: Exception) {
+            if (items.isEmpty()) error = e.message ?: "加载失败"
+            // 加载更多失败保留 hasMore/cursor，哨兵处可点按重试
+        } finally {
+            loading = false
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(uid, reloadKey) {
+        if (items.isEmpty() || reloadKey > 0) load(reset = true)
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (showHeader) {
-            Text("我的发帖", fontWeight = FontWeight.Bold, fontSize = 18.sp,
-                modifier = Modifier.padding(16.dp))
-            HorizontalDivider()
-        }
-        Box(Modifier.fillMaxSize()) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(threads) { t ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { onPostClick(t.tid.toString()) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = CardBg,
-                            shadowElevation = 4.dp,
-                            tonalElevation = 0.dp
-                        ) {
-                            Column(Modifier.padding(14.dp)) {
-                                if (t.topicName.isNotEmpty()) {
-                                    Text(t.topicName, fontSize = 11.sp, color = HupuRed)
-                                    Spacer(Modifier.height(3.dp))
-                                }
-                                Text(t.title, fontWeight = FontWeight.Medium, fontSize = 15.sp,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = TextPrimary)
-                                Spacer(Modifier.height(4.dp))
-                                Row {
-                                    Text("${t.replies} 回复", fontSize = 12.sp, color = TextSecondary)
-                                    if (t.createTime > 0) {
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(formatTime(t.createTime), fontSize = 12.sp, color = TextSecondary)
-                                    }
-                                }
-                            }
-                        }
+        if (showHeader) TopBar44(title = "我的发帖", onBack = onBack)
+        when {
+            loading && items.isEmpty() -> LoadingStateOfficial()
+            error != null && items.isEmpty() ->
+                ErrorStateOfficial(error ?: "加载失败") { reloadKey++ }
+            items.isEmpty() -> EmptyStateOfficial("暂无发帖")
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items, key = { it.tid }) { item ->
+                    ThreadRowOfficial(item.title, item.topicName, item.replies, item.lights) {
+                        recordBrowseHistory(item.tid.toString(), item.title, item.topicName)
+                        onPostClick(item.tid.toString())
                     }
-                    if (hasMore) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) {
-                                if (loadingMore) CircularProgressIndicator(Modifier.size(24.dp))
-                                else TextButton(onClick = {
-                                    scope.launch {
-                                        loadingMore = true
-                                        try {
-                                            val page = withContext(Dispatchers.IO) {
-                                                scraper.fetchThreadList(uid, nextMaxTime)
-                                            }
-                                            threads = threads + page.threads
-                                            hasMore = page.hasMore
-                                            nextMaxTime = page.nextMaxTime
-                                        } catch (_: Exception) {}
-                                        loadingMore = false
-                                    }
-                                }) { Text("加载更多") }
-                            }
+                }
+                if (hasMore) {
+                    item(key = "load-more-$maxTime") {
+                        LoadMoreFooter(loadingMore, hasMore, key = maxTime) {
+                            if (!loadingMore) scope.launch { load(reset = false) }
                         }
                     }
                 }
@@ -110,7 +122,3 @@ fun UserThreadListScreen(uid: String, scraper: HupuDesktopScraper, onPostClick: 
         }
     }
 }
-
-private fun formatTime(ts: Long): String = try {
-    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(ts * 1000))
-} catch (_: Exception) { "" }
