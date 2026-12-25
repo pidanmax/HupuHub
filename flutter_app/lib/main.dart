@@ -1461,7 +1461,7 @@ class _RootPageState extends State<RootPage> {
             ? false
             : screenW >= 760;
     final rail = wide && screenW < 760;
-    final sidebarW = rail ? 76.0 : 232.0;
+    final sidebarW = rail ? 72.0 : 196.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final body = NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -1631,7 +1631,14 @@ class _RootPageState extends State<RootPage> {
                           ],
                         ),
                       ),
-                      const VerticalDivider(width: 1),
+                      // 优雅分割线：0.5 细线 + 低对比色，不再大黑线
+                      VerticalDivider(
+                        width: 0.5,
+                        thickness: 0.5,
+                        color: dark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.06),
+                      ),
                       Expanded(child: wideCenter(body, maxWidth: 1280)),
                     ],
                   )
