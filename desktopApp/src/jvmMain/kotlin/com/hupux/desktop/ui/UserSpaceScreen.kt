@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -136,7 +138,7 @@ fun UserSpaceScreen(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (tab == 0) {
                         key("reply") {
-                            Box(Modifier.fillMaxSize().alpha(0f)) {
+                            Box(Modifier.fillMaxSize().alpha(0f).drawWithContent { }.clearAndSetSemantics { }) {
                                 UserReplyListScreen(uid, scraper, onPostClick, showHeader = false)
                             }
                         }
@@ -145,7 +147,7 @@ fun UserSpaceScreen(
                         }
                     } else {
                         key("thread") {
-                            Box(Modifier.fillMaxSize().alpha(0f)) {
+                            Box(Modifier.fillMaxSize().alpha(0f).drawWithContent { }.clearAndSetSemantics { }) {
                                 UserThreadListScreen(uid, scraper, onPostClick, showHeader = false)
                             }
                         }
