@@ -2862,25 +2862,42 @@ class MatchCard extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               for (var idx = 0; idx < sides.length; idx++) sideRow(idx),
-              if (match.scoreCountText.isNotEmpty)
+              if (match.scoreCountText.isNotEmpty ||
+                  match.topName.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Text(
-                    match.scoreCountText,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF868D96),
-                    ),
-                  ),
-                ),
-              if (match.topName.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 5),
-                  child: Text(
-                    '★ ${match.topName} ${match.topNum}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Color(kRed)),
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      if (match.scoreCountText.isNotEmpty)
+                        Text(
+                          match.scoreCountText,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            height: 1.2,
+                            color: Color(0xFF868D96),
+                          ),
+                        ),
+                      if (match.scoreCountText.isNotEmpty &&
+                          match.topName.isNotEmpty)
+                        const SizedBox(width: 10),
+                      if (match.topName.isNotEmpty)
+                        Expanded(
+                          child: Text(
+                            '★ ${match.topName} ${match.topNum}',
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              color: Color(kRed),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
             ],
@@ -3577,7 +3594,12 @@ class _ScorePageState extends State<ScorePage> {
                                         gridDelegate:
                                             SliverGridDelegateWithFixedCrossAxisCount(
                                           crossAxisCount: cols,
-                                          mainAxisExtent: 124,
+                                          // 卡片自然高约 138（含边距），
+                                          // 旧值 124 截断底部红字并与下行重叠；
+                                          // 随字体大小设置等比放大。
+                                          mainAxisExtent: 146 *
+                                              MediaQuery.textScalerOf(context)
+                                                  .scale(1),
                                           crossAxisSpacing: 2,
                                           mainAxisSpacing: 2,
                                         ),
