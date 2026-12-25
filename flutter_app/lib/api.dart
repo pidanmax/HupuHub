@@ -103,10 +103,60 @@ class Zone {
   const Zone(this.topicId, this.name, this.logo, this.count);
 }
 
+/// Windows 系统代理：Dart HttpClient 只读环境变量，不读 Windows
+/// Internet Settings 注册表。用户开了系统代理（Clash/V2Ray 等）时
+/// 浏览器能上网、本应用直连却失败（安卓无此问题）。启动时读一次
+/// 注册表 ProxyEnable/ProxyServer，全部请求（含图片）走系统代理，
+/// 代理连不上时回退直连。
+String? _winProxy;
+bool _winProxyLoaded = false;
+String? windowsSystemProxy() {
+  if (!Platform.isWindows) return null;
+  if (_winProxyLoaded) return _winProxy;
+  _winProxyLoaded = true;
+  try {
+    const key =
+        r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+    final en = Process.runSync('reg', ['query', key, '/v', 'ProxyEnable']);
+    if (!en.stdout.toString().contains('0x1')) return null;
+    final sv = Process.runSync('reg', ['query', key, '/v', 'ProxyServer']);
+    var v = '';
+    for (final line in sv.stdout.toString().split('\n')) {
+      final idx = line.indexOf('REG_SZ');
+      if (idx >= 0) v = line.substring(idx + 6).trim();
+    }
+    if (v.contains('=')) {
+      // 形如 http=127.0.0.1:7890;https=127.0.0.1:7890
+      final parts = {
+        for (final seg in v.split(';'))
+          if (seg.contains('='))
+            seg.split('=').first.trim().toLowerCase():
+                seg.split('=').last.trim()
+      };
+      v = parts['https'] ?? parts['http'] ?? '';
+    }
+    v = v.replaceFirst(RegExp(r'^https?://'), '').split('/').first.trim();
+    if (v.contains(':')) _winProxy = 'PROXY $v; DIRECT';
+  } catch (_) {}
+  return _winProxy;
+}
+
+HttpClient newHttpClient() {
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  c.findProxy = (uri) =>
+      windowsSystemProxy() ?? HttpClient.findProxyFromEnvironment(uri);
+  return c;
+}
+
+/// 让 Image.network 等默认 HttpClient 也走系统代理
+class AppHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => newHttpClient();
+}
+
 class HupuApi {
   static String cookie = '';
-  static final _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15);
+  static final _client = newHttpClient();
 
   static Future<String> get(
     String url, {

@@ -9,8 +9,7 @@ const _desktopUA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 class ExtraApi {
-  static final _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15);
+  static final _client = newHttpClient();
 
   static String get uid {
     for (final part in HupuApi.cookie.split(';')) {
