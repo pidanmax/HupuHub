@@ -3,7 +3,7 @@ package com.hupux.desktop.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,10 +26,11 @@ internal fun ThreadRowOfficial(
     topic: String,
     replies: Int,
     lights: Int,
+    alternate: Boolean = false,
     onClick: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxWidth().officialCard()
+        Modifier.fillMaxWidth().officialCard(alternate = alternate)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
@@ -105,8 +106,11 @@ fun UserThreadListScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(items, key = { it.tid }) { item ->
-                    ThreadRowOfficial(item.title, item.topicName, item.replies, item.lights) {
+                itemsIndexed(items, key = { _, item -> item.tid }) { index, item ->
+                    ThreadRowOfficial(
+                        item.title, item.topicName, item.replies, item.lights,
+                        alternate = index % 2 == 1
+                    ) {
                         recordBrowseHistory(item.tid.toString(), item.title, item.topicName)
                         onPostClick(item.tid.toString())
                     }
