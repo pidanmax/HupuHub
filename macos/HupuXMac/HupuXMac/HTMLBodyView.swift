@@ -33,6 +33,17 @@ struct HTMLBodyView: NSViewRepresentable {
         return webView
     }
 
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        // 移除脚本消息 handler：userContentController 强引用 handler，
+        // 不移除会让 Coordinator 与 WebView 互相持有泄漏
+        nsView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "bodySize")
+        nsView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "imageTap")
+        nsView.navigationDelegate = nil
+        nsView.stopLoading()
+    }
+
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
         let key = "\(fontScale)|" + html

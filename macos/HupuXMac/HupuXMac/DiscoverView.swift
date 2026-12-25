@@ -23,8 +23,9 @@ final class DiscoverStore: ObservableObject {
     @Published var loading = false
     @Published var errorMessage: String?
 
-    func load() async {
-        guard categories.isEmpty, !loading else { return }
+    /// force=true 时无视已有缓存强制刷新（刷新按钮/重试）。
+    func load(force: Bool = false) async {
+        guard (force || categories.isEmpty), !loading else { return }
         loading = true
         errorMessage = nil
         defer { loading = false }
@@ -44,9 +45,18 @@ final class DiscoverStore: ObservableObject {
 }
 
 struct DiscoverView: View {
+    /// 是否为当前选中板块：常驻保活切回不触发 onAppear，
+    /// 靠此变化刷新关注列表。
+    var isActive = true
     @StateObject private var store = DiscoverStore()
     @State private var selectedCategoryId: Int32? = nil
     @State private var query = ""
+
+    private var followedMatches: [FollowedZoneEntity] {
+        query.isEmpty
+            ? store.followed
+            : store.followed.filter { $0.topicName.contains(query) }
+    }
 
     private var visibleCategories: [ZoneCategory] {
         store.categories.filter { category in
@@ -82,8 +92,15 @@ struct DiscoverView: View {
                         }
                     }
                     .pickerStyle(.menu).frame(width: 130)
-                    Button { Task { await store.load() } } label: {
+                    Button {
+                        Task {
+                            await store.load(force: true)
+                            await store.loadFollowed()
+                        }
+                    } label: {
                         Image(systemName: "arrow.clockwise")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("刷新")
                 }
@@ -96,13 +113,17 @@ struct DiscoverView: View {
                 } else if let error = store.errorMessage, store.categories.isEmpty {
                     VStack(spacing: 12) {
                         Text(error).foregroundStyle(.secondary)
-                        Button("重试") { Task { await store.load() } }
+                        Button("重试") { Task { await store.load(force: true) } }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if visibleCategories.isEmpty && selectedCategoryId != nil {
+                } else if visibleCategories.isEmpty && followedMatches.isEmpty
+                            && (selectedCategoryId != nil || !query.isEmpty
+                                || store.categories.isEmpty) {
                     VStack(spacing: 12) {
-                        Text(query.isEmpty ? "这个分类暂时没有专区"
-                                           : "没有找到「\(query)」相关专区")
+                        Text(!query.isEmpty
+                             ? "没有找到「\(query)」相关专区"
+                             : (selectedCategoryId != nil
+                                ? "这个分类暂时没有专区" : "暂无专区"))
                             .foregroundStyle(.secondary)
                         if !query.isEmpty {
                             Button("清除搜索") { query = "" }
@@ -136,6 +157,10 @@ struct DiscoverView: View {
             await store.loadFollowed()
         }
         .onAppear { Task { await store.loadFollowed() } }
+        .onChange(of: isActive) { _, active in
+            // 切回发现页刷新关注列表（专区页新关注/取消后立刻可见）
+            if active { Task { await store.loadFollowed() } }
+        }
     }
 
     private var gridColumns: [GridItem] {
@@ -145,9 +170,7 @@ struct DiscoverView: View {
     /// 顶部「我的关注」：一行多个网格，空时给提示。
     @ViewBuilder
     private var followedSection: some View {
-        let zones = query.isEmpty
-            ? store.followed
-            : store.followed.filter { $0.topicName.contains(query) }
+        let zones = followedMatches
         if query.isEmpty || !zones.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeaderView(title: "我的关注",

@@ -191,6 +191,7 @@ struct LoadingErrorView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .windowToolbarHidden()
     }
 }
 
@@ -247,6 +248,7 @@ struct DraggableHBar<Content: View>: View {
     @State private var suppressTap = false
     @State private var contentWidth: CGFloat = 0
     @State private var contentHeight: CGFloat = 44
+    @State private var isHovering = false
 
     var body: some View {
         GeometryReader { geo in
@@ -296,11 +298,20 @@ struct DraggableHBar<Content: View>: View {
                         }
                 )
                 .onHover { hovering in
+                    isHovering = hovering
                     if hovering { NSCursor.openHand.push() }
                     else { NSCursor.pop() }
                 }
         }
         .frame(height: contentHeight)
+        .onDisappear {
+            // 悬停/拖动中被切走时复位光标，避免手型光标残留到其他页面
+            if isHovering {
+                NSCursor.pop()
+                isHovering = false
+            }
+            NSCursor.arrow.set()
+        }
     }
 
     private func clamped(_ value: CGFloat, container: CGFloat) -> CGFloat {
@@ -338,6 +349,15 @@ struct SkeletonRows: View {
 
 // MARK: - 统一顶栏（高度固定，进出页面不跳）
 
+extension View {
+    /// 隐藏系统窗口工具栏（含 NavigationStack 的系统返回钮）：
+    /// 主窗口与 sheet 内的导航栈都只走页内小号返回钮，避免双层返回。
+    /// 顶栏组件统一带上，sheet 根只要用了顶栏即生效。
+    func windowToolbarHidden() -> some View {
+        toolbar(.hidden, for: .windowToolbar)
+    }
+}
+
 /// 全软件顶栏统一高度：列表页频道/标签行与详情页返回行同高。
 enum TopBar {
     static let height: CGFloat = 44
@@ -347,6 +367,7 @@ extension View {
     /// 顶行固定为统一顶栏高度。
     func topBarRow() -> some View {
         frame(height: TopBar.height)
+            .windowToolbarHidden()
     }
 }
 
@@ -369,6 +390,7 @@ struct SmallBackButton: View {
         }
         .buttonStyle(.plain)
         .help("返回")
+        .windowToolbarHidden()
     }
 }
 
@@ -395,6 +417,7 @@ struct DetailTopBar<Trailing: View>: View {
             Divider()
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .windowToolbarHidden()
     }
 }
 
@@ -422,5 +445,6 @@ struct SectionTopBar: View {
             Divider()
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .windowToolbarHidden()
     }
 }
