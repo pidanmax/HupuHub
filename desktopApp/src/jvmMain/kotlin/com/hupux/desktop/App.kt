@@ -52,7 +52,7 @@ import kotlinx.coroutines.delay
 
 /**
  * 桌面外壳，一比一复刻 Mac 版 RootView：
- * - 180dp 侧边栏（红底字标 + 虎扑 X + Windows 版、单色图标文字、
+ * - 180dp 侧边栏（红底字标 + HupuHub + Windows 版、单色图标文字、
  *   选中浅底 + 红竖条、底部登录状态 + 未读数 + 版本号）；
  * - 六板块常驻保活：访问过的板块只换显隐不重建，滚动/数据状态保留；
  * - 每板块独立导航栈：详情页 push 覆盖根页面，侧边栏切换直接换板块，
@@ -364,7 +364,7 @@ private fun Sidebar(
             }
             Spacer(Modifier.width(8.dp))
             Column {
-                Text("虎扑 X", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                Text("HupuHub", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 Text("Windows 版", fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -430,7 +430,7 @@ private fun Sidebar(
                 Text(
                     when {
                         isLoggedIn && unreadCount > 0 -> "$unreadCount 条未读消息"
-                        isLoggedIn -> "虎扑 X"
+                        isLoggedIn -> "HupuHub"
                         else -> "点「我的」登录账号"
                     },
                     fontSize = 11.sp,
