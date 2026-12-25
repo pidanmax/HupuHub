@@ -15,9 +15,11 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter create --platforms=android,windows --project-name hupuhub .
-          cat assets/icon-part-*.b64 | base64 -d > assets/icon.png
-          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
-          cp assets/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cat assets/icon-b64/icon.part*.b64 | base64 -d > assets/icon.png
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p android/app/src/main/res/mipmap-$d
+            cat assets/icon-b64/mipmap-$d.part*.b64 | base64 -d > android/app/src/main/res/mipmap-$d/ic_launcher.png
+          done
           sed -i 's/android:label="hupuhub"/android:label="HupuHub"/' android/app/src/main/AndroidManifest.xml || true
           grep -q INTERNET android/app/src/main/AndroidManifest.xml || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
       - name: Build APK
@@ -40,8 +42,10 @@ jobs:
         shell: pwsh
         run: |
           flutter create --platforms=windows,android --project-name hupuhub .
-          $b64 = (Get-Content assets/icon-part-*.b64 -Raw) -replace '\s',''
+          $b64 = (Get-Content assets/icon-b64/icon.part*.b64 -Raw) -replace '\s',''
           [IO.File]::WriteAllBytes("$PWD/assets/icon.png", [Convert]::FromBase64String($b64))
+          $ico = (Get-Content assets/icon-b64/app_icon.part*.b64 -Raw) -replace '\s',''
+          [IO.File]::WriteAllBytes("$PWD/windows/runner/resources/app_icon.ico", [Convert]::FromBase64String($ico))
       - name: Build Windows
         working-directory: flutter_app
         run: |
