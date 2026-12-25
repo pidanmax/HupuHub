@@ -113,7 +113,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.28';
+const kAppVersion = '1.0.29';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -163,24 +163,39 @@ String? windowsSystemProxy() {
 final _clients = <String, HttpClient>{};
 String? _workingMode;
 
+String _effectiveMode(String mode) => mode == 'auto'
+    ? (windowsSystemProxy() != null ? 'proxy' : 'env')
+    : mode;
+
+HttpClient _configureClient(HttpClient c, String effective) {
+  c.connectionTimeout = const Duration(seconds: 12);
+  c.userAgent = _mobileUA;
+  c.badCertificateCallback = (cert, host, port) =>
+      host.endsWith('hupu.com') ||
+      host.contains('dongqiudi') ||
+      host.endsWith('aliyuncs.com');
+  c.findProxy = (uri) => switch (effective) {
+    'direct' => 'DIRECT',
+    'proxy' => windowsSystemProxy() ?? 'DIRECT',
+    _ => HttpClient.findProxyFromEnvironment(uri),
+  };
+  return c;
+}
+
 HttpClient newHttpClient([String mode = 'auto']) {
-  final effective = mode == 'auto'
-      ? (windowsSystemProxy() != null ? 'proxy' : 'env')
-      : mode;
-  return _clients.putIfAbsent(effective, () {
-    final c = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-    c.userAgent = _mobileUA;
-    c.badCertificateCallback = (cert, host, port) =>
-        host.endsWith('hupu.com') ||
-        host.contains('dongqiudi') ||
-        host.endsWith('aliyuncs.com');
-    c.findProxy = (uri) => switch (effective) {
-      'direct' => 'DIRECT',
-      'proxy' => windowsSystemProxy() ?? 'DIRECT',
-      _ => HttpClient.findProxyFromEnvironment(uri),
-    };
-    return c;
-  });
+  final effective = _effectiveMode(mode);
+  return _clients.putIfAbsent(
+    effective,
+    // 必须绕开 HttpOverrides 造真实客户端：HttpOverrides.global 已设为
+    // AppHttpOverrides，直接 HttpClient() 会回调 createHttpClient，
+    // 而它又走 newHttpClient，缓存还没写入就无限递归 → Stack Overflow
+    // （v1.0.27 Windows 实证）。runZoned 内无 createHttpClient 覆盖，
+    // HttpClient() 落到默认真实实现，不再回调。
+    () => _configureClient(
+      HttpOverrides.runZoned(() => HttpClient()),
+      effective,
+    ),
+  );
 }
 
 /// 图片/上传等默认客户端走已验证可用的通道
@@ -188,7 +203,14 @@ HttpClient transportClient() => newHttpClient(_workingMode ?? 'auto');
 
 class AppHttpOverrides extends HttpOverrides {
   @override
-  HttpClient createHttpClient(SecurityContext? context) => transportClient();
+  HttpClient createHttpClient(SecurityContext? context) =>
+      // super.createHttpClient 是默认真实实现，不回调本类，无递归；
+      // 每次给新客户端（调用方可能 close，不能发共享缓存客户端），
+      // 配置与已验证通道一致。
+      _configureClient(
+        super.createHttpClient(context),
+        _effectiveMode(_workingMode ?? 'auto'),
+      );
 }
 
 /// 统一请求层：GET 多通道回退，成功通道粘性复用；失败抛带各通道
@@ -237,9 +259,7 @@ Future<({int status, String body})> httpFetch(
         errors.add('$mode: HTTP ${resp.statusCode}');
         continue;
       }
-      _workingMode = mode == 'auto'
-          ? (windowsSystemProxy() != null ? 'proxy' : 'env')
-          : mode;
+      _workingMode = _effectiveMode(mode);
       return (status: resp.statusCode, body: body);
     } catch (e) {
       errors.add('$mode: $e');
