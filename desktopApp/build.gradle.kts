@@ -1,8 +1,3 @@
-import RenderingHints
-import BufferedImage
-import ByteArrayOutputStream
-import Base64
-import ImageIO
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -31,36 +26,39 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 
-// HupuHub 定稿图标以 base64 文本存仓库，构建时解码生成 icon.png / icon.ico
+// HupuHub 定稿图标以 base64 文本存仓库，构建时用外部命令解码生成 icon.png / icon.ico
+// 脚本 classpath 受限，不用 java.* API，只做文件拼接 + 外部命令解码
 val decodeHupuHubIcon by tasks.registering {
-    val b64Dir = layout.projectDirectory.dir("src/jvmMain/resources/icon-b64")
+    val pngB64Dir = layout.projectDirectory.dir("src/jvmMain/resources/icon-b64")
+    val icoB64Dir = layout.projectDirectory.dir("src/jvmMain/resources/icon-ico-b64")
     val pngFile = layout.projectDirectory.file("src/jvmMain/resources/icon.png")
     val icoFile = layout.projectDirectory.file("src/jvmMain/resources/icon.ico")
-    inputs.dir(b64Dir)
+    inputs.dir(pngB64Dir)
+    inputs.dir(icoB64Dir)
     outputs.files(pngFile, icoFile)
     doLast {
-        val b64Text = b64Dir.asFile.listFiles()!!.filter { it.name.endsWith(".b64") }.sortedBy { it.name }.joinToString("") { it.readText() }
-        val pngBytes = Base64.getMimeDecoder().decode(b64Text)
-        pngFile.asFile.writeBytes(pngBytes)
-        // ICO: 256x256 PNG 嵌入（Vista+ 支持）
-        val img = ImageIO.read(pngBytes.inputStream())
-        val scaled = BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB)
-        scaled.createGraphics().apply {
-            setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-            drawImage(img, 0, 0, 256, 256, null); dispose()
+        fun decode(b64Dir: org.gradle.api.file.Directory, outFile: org.gradle.api.file.RegularFile) {
+            val merged = layout.buildDirectory.file("icon-decode-${outFile.asFile.name}.b64").get().asFile
+            merged.parentFile.mkdirs()
+            merged.writeText(
+                b64Dir.asFile.listFiles()!!.filter { it.name.endsWith(".b64") }
+                    .sortedBy { it.name }.joinToString("") { it.readText() }
+            )
+            outFile.asFile.parentFile.mkdirs()
+            val osName = System.getProperty("os.name").lowercase()
+            project.exec {
+                if (osName.contains("windows")) {
+                    commandLine("certutil", "-f", "-decode", merged.absolutePath, outFile.asFile.absolutePath)
+                } else if (osName.contains("mac")) {
+                    commandLine("base64", "-D", "-i", merged.absolutePath, "-o", outFile.asFile.absolutePath)
+                } else {
+                    commandLine("base64", "--decode", merged.absolutePath)
+                    standardOutput = outFile.asFile.outputStream()
+                }
+            }
         }
-        val baos = ByteArrayOutputStream()
-        ImageIO.write(scaled, "png", baos)
-        val icoPng = baos.toByteArray()
-        val out = ByteArrayOutputStream()
-        fun le16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
-        fun le32(v: Int) { le16(v and 0xFFFF); le16((v shr 16) and 0xFFFF) }
-        le16(0); le16(1); le16(1)              // ICONDIR
-        out.write(0); out.write(0); out.write(0); out.write(0)  // 256x256, palette, reserved
-        le16(1); le16(32)                      // planes, bpp
-        le32(icoPng.size); le32(22)            // size, offset
-        out.write(icoPng)
-        icoFile.asFile.writeBytes(out.toByteArray())
+        decode(pngB64Dir, pngFile)
+        decode(icoB64Dir, icoFile)
     }
 }
 tasks.matching { it.name.startsWith("package") || it.name.startsWith("createDistributable") }
