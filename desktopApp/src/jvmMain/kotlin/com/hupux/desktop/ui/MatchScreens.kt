@@ -1,5 +1,6 @@
 package com.hupux.desktop.ui
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +23,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +75,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -89,6 +96,9 @@ import kotlin.math.roundToInt
 // ─────────────────────────────────────────────────────────────────────────────
 
 internal val MxOrange = Color(0xFFFF9500)
+
+/** 评分榜「其他」分组的哨兵 id（裁判/教练/无 teamId 条目）。 */
+private const val OTHER_TEAM_ID = "__other__"
 internal val MxBlue = Color(0xFF2196F3)
 internal val MxScoreBlue = Color(0.13f, 0.55f, 0.95f)
 
@@ -512,6 +522,137 @@ internal fun mxStripHtml(raw: String): String =
 
 internal fun mxFmt1(value: Double): String = String.format(Locale.CHINA, "%.1f", value)
 
+
+/**
+ * 下拉刷新（官方风格指示：顶部胶囊 + 旋转箭头/转圈 + 文案）。
+ *
+ * 桌面端列表靠滚轮滚动、鼠标拖动本身不滚列表，所以在容器层用
+ * Initial pass 监听左键下拖：只有列表已在顶部（canPull）且下拖超过
+ * touchSlop 才激活并消费事件（顺带取消卡片点击，防松手误进详情）；
+ * 未激活时完全不消费，单击/滚轮不受影响。下拉距离带阻尼，
+ * 超过阈值松手触发 onRefresh，指示在刷新期间停留、结束后回弹。
+ */
+@Composable
+internal fun MxPullToRefresh(
+    isRefreshing: Boolean,
+    canPull: () -> Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var pullPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { 72.dp.toPx() }
+    val holdPx = with(density) { 48.dp.toPx() }
+    val scope = rememberCoroutineScope()
+
+    fun animatePullTo(target: Float) {
+        scope.launch {
+            animate(pullPx, target) { value, _ -> pullPx = value }
+        }
+    }
+
+    LaunchedEffect(isRefreshing) {
+        if (!isRefreshing && pullPx > 0f) animatePullTo(0f)
+    }
+
+    Box(
+        modifier.pointerInput(isRefreshing) {
+            if (isRefreshing) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val downEvent = awaitPointerEvent(PointerEventPass.Initial)
+                    if (!downEvent.buttons.isPrimaryPressed) continue
+                    val down = downEvent.changes.firstOrNull { it.changedToDown() }
+                        ?: continue
+                    val start = down.position
+                    var lastY = start.y
+                    var totalDy = 0f
+                    var active = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: break
+                        if (change.changedToUpOrCanceled()) {
+                            if (active) {
+                                change.consume()
+                                if (pullPx >= thresholdPx) {
+                                    pullPx = holdPx
+                                    onRefresh()
+                                } else {
+                                    animatePullTo(0f)
+                                }
+                            }
+                            break
+                        }
+                        val dy = change.position.y - lastY
+                        lastY = change.position.y
+                        if (!active) {
+                            totalDy += dy
+                            val totalDx = change.position.x - start.x
+                            if (canPull() && totalDy > viewConfiguration.touchSlop &&
+                                totalDy > abs(totalDx)
+                            ) {
+                                active = true
+                                pullPx = ((totalDy - viewConfiguration.touchSlop) * 0.5f)
+                                    .coerceIn(0f, thresholdPx * 1.6f)
+                                change.consume()
+                            }
+                        } else {
+                            pullPx = (pullPx + dy * 0.5f)
+                                .coerceIn(0f, thresholdPx * 1.6f)
+                            change.consume()
+                        }
+                    }
+                }
+            }
+        }
+    ) {
+        Box(Modifier.fillMaxSize().offset { IntOffset(0, pullPx.roundToInt()) }) {
+            content()
+        }
+        if (pullPx > 1f || isRefreshing) {
+            val ready = pullPx >= thresholdPx
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = CardBg,
+                shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            color = HupuRed, modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(
+                            "↻", fontSize = 15.sp, color = HupuRed,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.graphicsLayer {
+                                rotationZ = (pullPx / thresholdPx).coerceIn(0f, 1f) * 180f
+                            }
+                        )
+                    }
+                    Text(
+                        when {
+                            isRefreshing -> "刷新中…"
+                            ready -> "松开刷新"
+                            else -> "下拉刷新"
+                        },
+                        fontSize = 12.sp, color = TextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ── 评分页：16 分区胶囊拖动 + 全量赛程按日分组，定位最近比赛日 ────────────────
 //
 // 签名兼容说明：新增参数带默认值且放在 onMatchClick 之前，保证现有
@@ -535,6 +676,14 @@ fun ScoreScreen(
     // 已定位过的分区：每分区只首次滚到今天锚点（Mac 版 scrolledTagId）
     val scrolledTags = remember { mutableSetOf<String>() }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    // 强制刷新当前分区：清缓存再重拉（下拉/双击标签/刷新钮共用）
+    fun refresh() {
+        if (loading) return
+        cache.remove(tag.businessId)
+        reloadKey++
+    }
 
     LaunchedEffect(tag, reloadKey) {
         val key = tag.businessId
@@ -549,15 +698,29 @@ fun ScoreScreen(
         error = null
         try {
             val fetched = withContext(Dispatchers.IO) { matchScraper.fetchSchedule(tag) }
-            cache[key] = fetched
+            // 全量显示但做防御性整理：日期升序、非空 matchId 去重
+            // （官方偶发同场重复/日期乱序时，LazyColumn key 冲突会整页崩掉）。
+            val seen = mutableSetOf<String>()
+            val normalized = fetched.copy(
+                days = fetched.days.sortedBy { it.date }.mapNotNull { day ->
+                    val matches = day.matches.filter {
+                        it.matchId.isEmpty() || seen.add(it.matchId)
+                    }
+                    if (matches.isEmpty()) null else day.copy(matches = matches)
+                }
+            )
+            cache[key] = normalized
             // 切换分区期间返回的旧结果不要覆盖新分区
-            if (tag.businessId == key) schedule = fetched
+            if (tag.businessId == key) schedule = normalized
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (schedule == null) error = e.message ?: "加载失败"
+            // 旧分区的失败不要盖到新分区头上
+            if (tag.businessId == key && schedule == null) {
+                error = e.message ?: "加载失败"
+            }
         }
-        loading = false
+        if (tag.businessId == key) loading = false
     }
 
     // 打开定位：今天 → 官方锚点所在日 → 最近一个已过比赛日 → 首日（Mac 版 anchorDate）
@@ -591,7 +754,14 @@ fun ScoreScreen(
             MxDraggableCapsules(
                 labels = MatchTag.entries.map { it.label },
                 selected = MatchTag.entries.indexOf(tag),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                // 双击当前分区标签：刷新并回顶部
+                onDoubleTapSelected = {
+                    refresh()
+                    scope.launch {
+                        runCatching { listState.animateScrollToItem(0) }
+                    }
+                }
             ) { index ->
                 val next = MatchTag.entries[index]
                 if (next != tag) {
@@ -599,9 +769,7 @@ fun ScoreScreen(
                     tag = next
                 }
             }
-            MxRefreshButton {
-                reloadKey++
-            }
+            MxRefreshButton { refresh() }
             Spacer(Modifier.width(12.dp))
         }
         HorizontalDivider(thickness = 0.5.dp, color = DividerColor)
@@ -610,10 +778,19 @@ fun ScoreScreen(
         Box(Modifier.fillMaxSize()) {
             when {
                 loading && current == null -> MxLoadingError()
-                error != null && current == null -> MxLoadingError(error) { reloadKey++ }
+                error != null && current == null -> MxLoadingError(error) { refresh() }
                 current == null -> MxLoadingError()
                 current.days.isEmpty() -> MxEmpty("这个分区暂时没有赛程")
-                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                else -> MxPullToRefresh(
+                    isRefreshing = loading,
+                    canPull = {
+                        listState.firstVisibleItemIndex == 0 &&
+                            listState.firstVisibleItemScrollOffset == 0
+                    },
+                    onRefresh = { refresh() },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.widthIn(max = 980.dp).fillMaxWidth()
@@ -621,8 +798,8 @@ fun ScoreScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(vertical = 16.dp)
                     ) {
-                        current.days.forEach { day ->
-                            item(key = "day-${day.date}") {
+                        current.days.forEachIndexed { dayIndex, day ->
+                            item(key = "day-$dayIndex-${day.date}") {
                                 Row(
                                     Modifier.padding(top = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -645,11 +822,12 @@ fun ScoreScreen(
                             }
                             itemsIndexed(
                                 day.matches,
-                                key = { i, m -> "m-${day.date}-${m.matchId}-$i" }
+                                key = { i, m -> "m-$dayIndex-${day.date}-${m.matchId}-$i" }
                             ) { _, match ->
                                 MatchCard(match) { onMatchClick(match) }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -666,8 +844,12 @@ internal fun MxDraggableCapsules(
     labels: List<String>,
     selected: Int,
     modifier: Modifier = Modifier,
+    onDoubleTapSelected: () -> Unit = {},
     onSelect: (Int) -> Unit
 ) {
+    // 双击当前标签检测：只记录「点在已选中标签上」的时间，
+    // 双击未选中标签是先切换、第二次点击不算双击当前标签。
+    var lastSelectedTapAt by remember { mutableLongStateOf(0L) }
     var dragOffset by remember { mutableStateOf(0f) }
     var contentWidth by remember { mutableStateOf(0) }
     var containerWidth by remember { mutableStateOf(0) }
@@ -726,7 +908,18 @@ internal fun MxDraggableCapsules(
                             RoundedCornerShape(50)
                         )
                         .clickable {
-                            if (!suppressTap) onSelect(index)
+                            if (!suppressTap) {
+                                if (isSelected) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastSelectedTapAt < 400L) {
+                                        lastSelectedTapAt = 0L
+                                        onDoubleTapSelected()
+                                    } else {
+                                        lastSelectedTapAt = now
+                                    }
+                                }
+                                onSelect(index)
+                            }
                         }
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {
@@ -853,6 +1046,7 @@ fun MatchDetailScreen(
     var tab by remember(match.matchId) { mutableStateOf("虎扑评分") }
     var scoreItem by remember(match.matchId) { mutableStateOf<ScoredItem?>(null) }
     var scoreTeamId by remember(match.matchId) { mutableStateOf<String?>(null) }
+    val detailListState = rememberLazyListState()
 
     LaunchedEffect(match.matchId, reloadKey) {
         if (detail != null && reloadKey == 0) return@LaunchedEffect
@@ -889,10 +1083,20 @@ fun MatchDetailScreen(
                 tabs.add("讨论")
                 val effectiveTab = if (tabs.contains(tab)) tab else tabs.first()
 
+                MxPullToRefresh(
+                    isRefreshing = loading,
+                    canPull = {
+                        detailListState.firstVisibleItemIndex == 0 &&
+                            detailListState.firstVisibleItemScrollOffset == 0
+                    },
+                    onRefresh = { if (!loading) reloadKey++ },
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
-                        Modifier.widthIn(max = 920.dp).fillMaxWidth().fillMaxHeight()
-                            .padding(horizontal = 20.dp),
+                        state = detailListState,
+                        modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()
+                            .fillMaxHeight().padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         contentPadding = PaddingValues(vertical = 20.dp)
                     ) {
@@ -929,6 +1133,7 @@ fun MatchDetailScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -1009,7 +1214,7 @@ private fun MxScoreboard(d: MatchDetailData, onTeamClick: (String) -> Unit) {
                 )
                 MxTeamColumn(d.homeName, d.homeLogo) { onTeamClick(d.homeName) }
             }
-            val meta = listOf(d.matchTime, d.venue, d.raterText)
+            val meta = listOf(d.matchTime, d.venue, d.attendance, d.costTime, d.raterText)
                 .filter { it.isNotEmpty() }
             if (meta.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1086,22 +1291,36 @@ private fun MxScoreBoard(
     onItemClick: (ScoredItem) -> Unit
 ) {
     val board = d.scoreBoard ?: return
-    // 按队分组：优先评分榜 groups，否则用主客队 id 对 items.teamId（Mac 版同逻辑）
+    // 按队分组：优先评分榜 groups，否则用主客队 id 对 items.teamId（Mac 版同逻辑）。
+    // 在 Mac 逻辑上补三处防丢数据：
+    // 1) groups 按 teamId 去重（同队多子组会出重复页签）；
+    // 2) 只保留确有条目的分组（空组选中后旧逻辑会把全部条目都显示出来）；
+    // 3) teamId 为空/不属于任何分组的条目（裁判、教练、综合项等）归入
+    //    「其他」组，而不是在按队过滤时被整批滤掉。
     var teams = board.groups
         .map { Triple(it.teamId, it.name, it.logo) }
         .filter { it.first.isNotEmpty() }
+        .distinctBy { it.first }
+        .filter { team -> board.items.any { it.teamId == team.first } }
     if (teams.size < 2) {
         teams = listOf(
             Triple(d.awayTeamId, d.awayName, d.awayLogo),
             Triple(d.homeTeamId, d.homeName, d.homeLogo)
-        ).filter { team -> board.items.any { it.teamId == team.first } }
+        ).filter { team ->
+            team.first.isNotEmpty() && board.items.any { it.teamId == team.first }
+        }
+    }
+    val groupedIds = teams.map { it.first }.toSet()
+    val ungrouped = board.items.filter { it.teamId !in groupedIds }
+    if (teams.size >= 2 && ungrouped.isNotEmpty()) {
+        teams = teams + Triple(OTHER_TEAM_ID, "其他", "")
     }
     val selectedId = selectedTeamId?.takeIf { id -> teams.any { it.first == id } }
         ?: teams.firstOrNull()?.first
     var items = board.items
     if (teams.size >= 2 && selectedId != null) {
-        val filtered = items.filter { it.teamId == selectedId }
-        if (filtered.isNotEmpty()) items = filtered
+        items = if (selectedId == OTHER_TEAM_ID) ungrouped
+        else items.filter { it.teamId == selectedId }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1140,10 +1359,12 @@ private fun MxScoreBoard(
         }
         // 电竞多局：shared 已逐局聚合，stats 前缀为局次（如「第1局 · 9/2/6」），
         // 识别到多局时按局分组展示，组内按评分降序。
+        val gamePattern = Regex("第\\s*\\d+\\s*局|(?i)game\\s*\\d+")
         val gameOf = { item: ScoredItem ->
-            item.stats.substringBefore(" · ").takeIf {
-                it.startsWith("第") && it.endsWith("局") && it.length <= 6
-            } ?: ""
+            // shared 把局名拼在 stats 前缀（bo 节点 name），形态不止「第N局」，
+            // 也可能是「BO5 第1局」「Game 1」；在首段里提取局次即可。
+            gamePattern.find(item.stats.substringBefore(" · "))?.value
+                ?.replace(" ", "") ?: ""
         }
         val games = items.map(gameOf).filter { it.isNotEmpty() }.distinct()
         if (games.size > 1) {
@@ -1261,7 +1482,16 @@ private fun MxStatsTab(
     onPlayerClick: (String, String, String) -> Unit,
     onScoreItem: (ScoredItem) -> Unit
 ) {
-    val league = if (d.competition.uppercase().contains("CBA")) "CBA" else "NBA"
+    // 顺序要紧：WNBA 含 NBA、WCBA 含 CBA，先判长名再判短名，
+    // 否则 WNBA/WCBA/CUBA 球员点进去会按 NBA/CBA 拉赛季数据，整页为空。
+    val competitionUpper = d.competition.uppercase()
+    val league = when {
+        competitionUpper.contains("WNBA") -> "WNBA"
+        competitionUpper.contains("WCBA") -> "WCBA"
+        competitionUpper.contains("CUBAL") || competitionUpper.contains("CUBA") -> "CUBA"
+        competitionUpper.contains("CBA") -> "CBA"
+        else -> "NBA"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
         d.quarterScore?.let { MxQuarterTable(d, it) }
         if (d.teamStats.isNotEmpty()) MxTeamStats(d)
@@ -1477,14 +1707,18 @@ private fun MxBoxScore(
                     "球员", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                     color = TextSecondary, modifier = Modifier.weight(1f)
                 )
-                MxHeaderCell("时间", 56)
-                MxHeaderCell("得分", 48)
-                MxHeaderCell("篮板", 44)
-                MxHeaderCell("助攻", 44)
-                MxHeaderCell("抢断", 44)
-                MxHeaderCell("盖帽", 44)
-                MxHeaderCell("失误", 44)
-                MxHeaderCell("犯规", 44)
+                MxHeaderCell("时间", 52)
+                MxHeaderCell("得分", 44)
+                MxHeaderCell("篮板", 40)
+                MxHeaderCell("助攻", 40)
+                MxHeaderCell("投篮", 62)
+                MxHeaderCell("三分", 62)
+                MxHeaderCell("罚球", 56)
+                MxHeaderCell("抢断", 40)
+                MxHeaderCell("盖帽", 40)
+                MxHeaderCell("失误", 40)
+                MxHeaderCell("犯规", 40)
+                MxHeaderCell("+/-", 44)
             }
             players.forEachIndexed { index, player ->
                 MxBoxScoreRow(player, league, zebra = index % 2 == 1, onPlayerClick)
@@ -1548,14 +1782,19 @@ private fun MxBoxScoreRow(
                 )
             }
         }
-        MxBoxCell(if (player.dnp) "未上场" else player.mins, 56, dimmed = player.dnp)
-        MxBoxCell("${player.pts}", 48, bold = !player.dnp, dimmed = player.dnp)
-        MxBoxCell("${player.reb}", 44, dimmed = player.dnp)
-        MxBoxCell("${player.ast}", 44, dimmed = player.dnp)
-        MxBoxCell("${player.stl}", 44, dimmed = player.dnp)
-        MxBoxCell("${player.blk}", 44, dimmed = player.dnp)
-        MxBoxCell("${player.to}", 44, dimmed = player.dnp)
-        MxBoxCell("${player.pf}", 44, dimmed = player.dnp)
+        MxBoxCell(if (player.dnp) "未上场" else player.mins, 52, dimmed = player.dnp)
+        MxBoxCell("${player.pts}", 44, bold = !player.dnp, dimmed = player.dnp)
+        MxBoxCell("${player.reb}", 40, dimmed = player.dnp)
+        MxBoxCell("${player.ast}", 40, dimmed = player.dnp)
+        // shared 已解析投篮/三分/罚球命中-出手与正负值，旧表没展示，看起来像数据缺失
+        MxBoxCell(player.fg.ifEmpty { "-" }, 62, dimmed = player.dnp)
+        MxBoxCell(player.threePt.ifEmpty { "-" }, 62, dimmed = player.dnp)
+        MxBoxCell(player.ft.ifEmpty { "-" }, 56, dimmed = player.dnp)
+        MxBoxCell("${player.stl}", 40, dimmed = player.dnp)
+        MxBoxCell("${player.blk}", 40, dimmed = player.dnp)
+        MxBoxCell("${player.to}", 40, dimmed = player.dnp)
+        MxBoxCell("${player.pf}", 40, dimmed = player.dnp)
+        MxBoxCell(player.plusMinus.ifEmpty { "-" }, 44, dimmed = player.dnp)
     }
 }
 
@@ -1918,7 +2157,8 @@ fun ScoreItemDialog(matchScraper: HupuMatchScraper, item: ScoredItem, onClose: (
                                 }
                             }
                             itemsIndexed(
-                                comments, key = { _, c -> c.commentId }
+                                comments,
+                                key = { index, c -> "c-$index-${c.commentId}" }
                             ) { index, comment ->
                                 MxCommentCard(
                                     comment = comment,
