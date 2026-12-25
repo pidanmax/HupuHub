@@ -1750,5 +1750,3 @@ internal fun MxTeamSalaryTab(
         }
     }
 }
-
-@Composable
