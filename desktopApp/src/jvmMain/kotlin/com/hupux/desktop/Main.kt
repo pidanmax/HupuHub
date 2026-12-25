@@ -31,7 +31,6 @@ fun main() {
                     .directory(with(okio.Path.Companion) { java.io.File(System.getProperty("user.home"), ".hupux/image_cache").absolutePath.toPath() })
                     .maxSizeBytes(256L * 1024 * 1024).build()
             }
-            .crossfade(false)
             .build()
     }
     val koin = startKoin { modules(desktopModule) }.koin
