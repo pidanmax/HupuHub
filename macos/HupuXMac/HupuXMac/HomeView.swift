@@ -74,6 +74,61 @@ final class HomeStore: ObservableObject {
     }
 }
 
+/// 信息流图片预取：行进入视口时提前把下方约一屏图片拉进 URLCache，
+/// 滚动到时 AsyncImage 直接命中缓存，不再逐行等网络。
+/// 克制约束：最多 4 路并发、低优先级、同一 URL 只请求一次；
+/// 已在缓存里的不重复拉。无动画、无解码预热，纯字节预取。
+@MainActor
+private enum FeedImagePrefetcher {
+    private static var requested: Set<URL> = []
+    private static var pending: [URL] = []
+    private static var activeCount = 0
+    private static let maxConcurrent = 4
+
+    static func prefetch(urlStrings: [String]) {
+        if requested.count > 800 { requested.removeAll() }
+        for string in urlStrings {
+            guard let url = URL(string: string),
+                  url.scheme == "http" || url.scheme == "https",
+                  requested.insert(url).inserted else { continue }
+            let request = URLRequest(url: url)
+            if URLCache.shared.cachedResponse(for: request) != nil {
+                continue
+            }
+            pending.append(url)
+        }
+        pump()
+    }
+
+    private static func pump() {
+        while activeCount < maxConcurrent, !pending.isEmpty {
+            let url = pending.removeFirst()
+            activeCount += 1
+            var mutableRequest = URLRequest(url: url)
+            mutableRequest.cachePolicy = .returnCacheDataElseLoad
+            mutableRequest.timeoutInterval = 20
+            let request = mutableRequest
+            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+                // CDN 常不带可缓存头，手动存入 URLCache，
+                // 否则预取完 AsyncImage 仍会重新下载一遍。
+                if let data, !data.isEmpty, let response,
+                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false {
+                    URLCache.shared.storeCachedResponse(
+                        CachedURLResponse(response: response, data: data,
+                                          storagePolicy: .allowed),
+                        for: request)
+                }
+                Task { @MainActor in
+                    activeCount -= 1
+                    pump()
+                }
+            }
+            task.priority = 0.25
+            task.resume()
+        }
+    }
+}
+
 struct HomeView: View {
     @StateObject private var store = HomeStore.shared
     @StateObject private var channelStore = HomeChannelStore.shared
@@ -178,7 +233,12 @@ struct HomeView: View {
                             PostRowView(post: post, alternate: index % 2 == 1)
                         }
                         .buttonStyle(.plain)
-                                            }
+                        .onAppear {
+                            prefetchAhead(store.posts, from: index) {
+                                $0.images.first
+                            }
+                        }
+                    }
                 } else {
                     ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
                         NavigationLink {
@@ -188,6 +248,11 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .help("查看话题帖子")
+                        .onAppear {
+                            prefetchAhead(store.hotItems, from: index) {
+                                $0.icon.isEmpty ? nil : $0.icon
+                            }
+                        }
                     }
                 }
             
@@ -236,7 +301,18 @@ struct HomeView: View {
                         HomeNewsRowView(item: item, alternate: index % 2 == 1)
                     }
                     .buttonStyle(.plain)
-                                    }
+                    .onAppear {
+                        prefetchAhead(channelStore.newsItems, from: index) {
+                            $0.img.isEmpty ? nil : $0.img
+                        }
+                        // 距底部 8 行就预取下一页（哨兵在列表末尾、
+                        // 仅提前 200pt，快速滚动时会撞上转圈等网络）；
+                        // loadMore 自带 hasMore/防重入 guard，哨兵保留兜底。
+                        if index >= channelStore.newsItems.count - 8 {
+                            Task { await channelStore.loadMore() }
+                        }
+                    }
+                }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
@@ -274,7 +350,16 @@ struct HomeView: View {
                         PostRowView(post: post, alternate: index % 2 == 1)
                     }
                     .buttonStyle(.plain)
-                                    }
+                    .onAppear {
+                        prefetchAhead(channelStore.walkingPosts, from: index) {
+                            $0.images.first
+                        }
+                        // 同资讯列表：距底部 8 行提前预取下一页
+                        if index >= channelStore.walkingPosts.count - 8 {
+                            Task { await channelStore.loadMore() }
+                        }
+                    }
+                }
                 if channelStore.hasMore {
                     LoadMoreSentinel(isLoading: channelStore.loadingMore) {
                         Task { await channelStore.loadMore() }
@@ -337,6 +422,16 @@ struct HomeView: View {
         Task { await refresh() }
     }
 
+    /// 预取当前行下方 12 行的图片（约一屏多），滚动到时已在缓存。
+    private func prefetchAhead<T>(_ items: [T], from index: Int,
+                                  url: (T) -> String?) {
+        let start = index + 1
+        guard start < items.count else { return }
+        let end = min(items.count, start + 12)
+        FeedImagePrefetcher.prefetch(
+            urlStrings: items[start..<end].compactMap(url))
+    }
+
     private func refresh() async {
         switch channelStore.channel {
         case .recommend:
@@ -354,14 +449,20 @@ struct HomeView: View {
 struct PostRowView: View {
     let post: Post
     var alternate = false
+    @Environment(\.fontScale) private var fontScale
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 7) {
+                // 标题恒占两行高、元信息恒一行高：行高与标题长短、
+                // 有无配图无关，LazyVStack 估高准确，快速滚动不跳动。
                 Text(post.title)
                     .scaledFont(15, weight: .semibold)
                     .lineSpacing(2)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity,
+                           minHeight: 40 * fontScale,
+                           alignment: .topLeading)
                 HStack(spacing: 12) {
                     if !post.username.isEmpty {
                         Text(post.username)
@@ -376,6 +477,10 @@ struct PostRowView: View {
                 }
                 .scaledFont(12)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity,
+                       minHeight: 16 * fontScale,
+                       alignment: .leading)
             }
             Spacer()
             if let first = post.images.first, let url = URL(string: first) {
@@ -390,9 +495,10 @@ struct PostRowView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
+        // 无配图时也占配图高（74），所有行等高
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .feedCardStyle(alternate: alternate)
         .contentShape(Rectangle())
     }
@@ -401,6 +507,7 @@ struct PostRowView: View {
 private struct HotRowView: View {
     let item: HotItem
     var alternate = false
+    @Environment(\.fontScale) private var fontScale
 
     var body: some View {
         HStack(spacing: 14) {
@@ -409,15 +516,27 @@ private struct HotRowView: View {
                 .foregroundStyle(item.rank <= 3 ? Color.red : Color.secondary)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
+                // 标题恒两行、热度恒一行占位，行高稳定
                 Text(item.tagName)
                     .scaledFont(15, weight: .semibold)
                     .lineSpacing(2)
                     .lineLimit(2)
-                if item.heat > 0 {
-                    Text("热度 \(item.heat)")
-                        .scaledFont(12)
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity,
+                           minHeight: 40 * fontScale,
+                           alignment: .topLeading)
+                Group {
+                    if item.heat > 0 {
+                        Text("热度 \(item.heat)")
+                            .scaledFont(12)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Color.clear
+                    }
                 }
+                .frame(maxWidth: .infinity,
+                       minHeight: 16 * fontScale,
+                       alignment: .leading)
             }
             Spacer()
             if !item.icon.isEmpty, let url = URL(string: item.icon) {
@@ -476,6 +595,18 @@ struct HotTopicView: View {
                                                 alternate: index % 2 == 1)
                                 }
                                 .buttonStyle(.plain)
+                                .onAppear {
+                                    let start = index + 1
+                                    if start < posts.count {
+                                        FeedImagePrefetcher.prefetch(
+                                            urlStrings: posts[start..<min(posts.count, start + 12)]
+                                                .compactMap { $0.images.first })
+                                    }
+                                    // 距底部 8 行提前预取下一页，哨兵保留兜底
+                                    if index >= posts.count - 8 {
+                                        Task { await loadMore() }
+                                    }
+                                }
                             }
                             if nextPage != nil {
                                 LoadMoreSentinel(isLoading: loadingMore) {
