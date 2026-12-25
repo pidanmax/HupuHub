@@ -322,6 +322,7 @@ private struct ThreadRowView: View {
     let topic: String
     let replies: Int32
     let lights: Int32
+    var alternate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -334,7 +335,11 @@ private struct ThreadRowView: View {
             .scaledFont(11)
             .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
+        .contentShape(Rectangle())
     }
 }
 
@@ -350,10 +355,11 @@ struct UserThreadListView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(items, id: \.tid) { item in
+            ForEach(Array(items.enumerated()), id: \.element.tid) { index, item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
-                                  replies: item.replies, lights: item.lights)
+                                  replies: item.replies, lights: item.lights,
+                                  alternate: index % 2 == 1)
                 }
             }
             if hasMore && !items.isEmpty {
@@ -410,7 +416,7 @@ struct UserReplyListView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(items, id: \.pid) { item in
+            ForEach(Array(items.enumerated()), id: \.element.pid) { index, item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         if !item.threadTitle.isEmpty {
@@ -437,7 +443,11 @@ struct UserReplyListView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .feedCardStyle(alternate: index % 2 == 1)
+                    .contentShape(Rectangle())
                 }
             }
             if hasMore && !items.isEmpty {
@@ -493,10 +503,11 @@ struct UserRecommendListView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(items, id: \.tid) { item in
+            ForEach(Array(items.enumerated()), id: \.element.tid) { index, item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
-                                  replies: item.replies, lights: item.lights)
+                                  replies: item.replies, lights: item.lights,
+                                  alternate: index % 2 == 1)
                 }
             }
             if hasMore && !items.isEmpty {
@@ -558,10 +569,11 @@ struct UserFavoriteListView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(items, id: \.tid) { item in
+            ForEach(Array(items.enumerated()), id: \.element.tid) { index, item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
-                                  replies: item.replies, lights: item.lights)
+                                  replies: item.replies, lights: item.lights,
+                                  alternate: index % 2 == 1)
                 }
             }
             if hasMore && !items.isEmpty {
@@ -642,13 +654,13 @@ struct MessageView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                         if item.tid > 0 {
                             NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
-                                messageRow(item)
+                                messageRow(item, alternate: index % 2 == 1)
                             }
                         } else {
-                            messageRow(item)
+                            messageRow(item, alternate: index % 2 == 1)
                         }
                     }
                     if hasMore {
@@ -674,7 +686,8 @@ struct MessageView: View {
         }
     }
 
-    private func messageRow(_ item: MessageItem) -> some View {
+    private func messageRow(_ item: MessageItem,
+                            alternate: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 10) {
             AsyncImage(url: URL(string: item.headerUrl)) { phase in
                 if let image = phase.image {
@@ -719,7 +732,11 @@ struct MessageView: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .feedCardStyle(alternate: alternate)
+        .contentShape(Rectangle())
     }
 
     private static func messageKey(_ item: MessageItem) -> String {
@@ -800,7 +817,8 @@ struct PostHistoryView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(session.history.entries) { entry in
+                    ForEach(Array(session.history.entries.enumerated()),
+                            id: \.element.id) { index, entry in
                         NavigationLink { PostDetailView(tid: entry.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.title)
@@ -815,7 +833,11 @@ struct PostHistoryView: View {
                                 .scaledFont(11)
                                 .foregroundStyle(.secondary)
                             }
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .feedCardStyle(alternate: index % 2 == 1)
+                            .contentShape(Rectangle())
                         }
                         .contextMenu {
                             Button("删除这条记录", role: .destructive) {
