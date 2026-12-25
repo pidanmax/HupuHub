@@ -290,6 +290,7 @@ struct TeamZoneView: View {
                     }
                 }
                 .listStyle(.inset)
+                .refreshable { await store.load(refresh: true) }
             }
         }
     }
@@ -315,6 +316,7 @@ struct TeamZoneView: View {
                     }
                 }
                 .listStyle(.inset)
+                .refreshable { await store.load(refresh: true) }
             }
         }
     }
@@ -486,6 +488,7 @@ struct TeamZoneView: View {
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .refreshable { await store.load(refresh: true) }
             }
         }
     }
@@ -519,6 +522,7 @@ struct TeamZoneView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .refreshable { await store.load(refresh: true) }
     }
 
     @ViewBuilder
@@ -756,6 +760,7 @@ struct TeamZoneView: View {
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .refreshable { await store.load(refresh: true) }
             }
         }
     }
@@ -843,6 +848,7 @@ struct TeamZoneView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .refreshable { await store.load(refresh: true) }
     }
 
     @ViewBuilder
