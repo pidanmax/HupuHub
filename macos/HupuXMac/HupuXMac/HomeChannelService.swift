@@ -269,6 +269,9 @@ actor HomeFeedService {
             return ([], 0, false)
         }
         var request = URLRequest(url: url)
+        // 切频道/刷新必须真发请求：同 tagCode+preCount 的 URL 若走
+        // URLSession HTTP 缓存会拿到旧响应，看起来像列表没更新
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 18
         request.setValue(Self.mobileAppUA, forHTTPHeaderField: "User-Agent")
         request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
@@ -359,6 +362,9 @@ actor HomeFeedService {
         }
         guard let url = URL(string: urlStr) else { return ([], nil, false) }
         var request = URLRequest(url: url)
+        // 切频道/刷新必须真发请求：同 tagCode+preCount 的 URL 若走
+        // URLSession HTTP 缓存会拿到旧响应，看起来像列表没更新
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 18
         request.setValue(Self.mobileWebUA, forHTTPHeaderField: "User-Agent")
         request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
