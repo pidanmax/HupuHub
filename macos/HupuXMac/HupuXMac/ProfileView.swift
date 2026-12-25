@@ -156,6 +156,7 @@ struct ProfileView: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .refreshable { await store.load() }
     }
 
     @ViewBuilder
@@ -366,6 +367,7 @@ struct UserThreadListView: View {
             .padding(.vertical, 12)
             .buttonStyle(.plain)
         }
+        .refreshable { await load(reset: true) }
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无发帖").foregroundStyle(.secondary) }
@@ -449,6 +451,7 @@ struct UserReplyListView: View {
             .padding(.vertical, 12)
             .buttonStyle(.plain)
         }
+        .refreshable { await load(reset: true) }
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无回帖").foregroundStyle(.secondary) }
@@ -507,6 +510,7 @@ struct UserRecommendListView: View {
             .padding(.vertical, 12)
             .buttonStyle(.plain)
         }
+        .refreshable { await refresh() }
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无推荐").foregroundStyle(.secondary) }
@@ -515,6 +519,20 @@ struct UserRecommendListView: View {
             DetailTopBar(title: "我的推荐")
         }
         .task { if items.isEmpty { await loadMore(first: true) } }
+    }
+
+    /// 下拉刷新：重拉第一页替换旧列表（失败保留旧列表），
+    /// 分页从第二页续拉。
+    private func refresh() async {
+        guard !loadingMore else { return }
+        loadingMore = true
+        defer { loadingMore = false; loading = false }
+        guard let list = try? await Deps.shared.desktopScraper
+            .fetchRecommendList(uid: uid, page: 1) else { return }
+        var seen = Set<Int64>()
+        items = list.filter { seen.insert($0.tid).inserted }
+        hasMore = !list.isEmpty
+        page = 2
     }
 
     private func loadMore(first: Bool = false) async {
@@ -557,6 +575,7 @@ struct UserFavoriteListView: View {
             .padding(.vertical, 12)
             .buttonStyle(.plain)
         }
+        .refreshable { await load(reset: true) }
         .overlay {
             if loading && items.isEmpty { ProgressView() }
             else if items.isEmpty { Text("暂无收藏").foregroundStyle(.secondary) }
@@ -643,6 +662,7 @@ struct MessageView: View {
                     .padding(.vertical, 12)
                     .buttonStyle(.plain)
                 }
+                .refreshable { await reload(preserveItems: true) }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -706,14 +726,16 @@ struct MessageView: View {
         "\(item.msgType)/\(item.tid)/\(item.pid)/\(item.updateTime)"
     }
 
-    private func reload() async {
+    private func reload(preserveItems: Bool = false) async {
         generation += 1
         let gen = generation
         let tab = selected
         loading = true
-        items = []
-        hasMore = false
-        pageStr = nil
+        if !preserveItems {
+            items = []
+            hasMore = false
+            pageStr = nil
+        }
         defer { if gen == generation { loading = false } }
         guard let page = try? await Deps.shared.messageRepository
             .fetchMessages(tabKey: tab, pageStr: nil),
