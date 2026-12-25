@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 const kRed = 0xFFEA0E20;
 const _mobileUA =
@@ -113,7 +114,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.29';
+const kAppVersion = '1.0.30';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -172,12 +173,21 @@ HttpClient _configureClient(HttpClient c, String effective) {
   c.userAgent = _mobileUA;
   c.badCertificateCallback = (cert, host, port) =>
       host.endsWith('hupu.com') ||
+      host.endsWith('hoopchina.com.cn') ||
       host.contains('dongqiudi') ||
       host.endsWith('aliyuncs.com');
-  c.findProxy = (uri) => switch (effective) {
-    'direct' => 'DIRECT',
-    'proxy' => windowsSystemProxy() ?? 'DIRECT',
-    _ => HttpClient.findProxyFromEnvironment(uri),
+  // 'auto' 客户端（图片共享客户端）每次请求动态取已验证通道：
+  // 框架 NetworkImage 只造一个共享 HttpClient，若在 API 验证出可用
+  // 通道前就按死代理/环境变量定死，图片全灭而接口正常（v1.0.29
+  // Windows 实证：资讯文字全出、hoopchina 图片全失败）。
+  c.findProxy = (uri) {
+    final eff =
+        effective == 'auto' ? _effectiveMode(_workingMode ?? 'auto') : effective;
+    return switch (eff) {
+      'direct' => 'DIRECT',
+      'proxy' => windowsSystemProxy() ?? 'DIRECT',
+      _ => HttpClient.findProxyFromEnvironment(uri),
+    };
   };
   return c;
 }
@@ -207,10 +217,7 @@ class AppHttpOverrides extends HttpOverrides {
       // super.createHttpClient 是默认真实实现，不回调本类，无递归；
       // 每次给新客户端（调用方可能 close，不能发共享缓存客户端），
       // 配置与已验证通道一致。
-      _configureClient(
-        super.createHttpClient(context),
-        _effectiveMode(_workingMode ?? 'auto'),
-      );
+      _configureClient(super.createHttpClient(context), 'auto');
 }
 
 /// 统一请求层：GET 多通道回退，成功通道粘性复用；失败抛带各通道
@@ -270,6 +277,48 @@ Future<({int status, String body})> httpFetch(
     '网络请求失败（${errors.join(' | ')}）'
     '${Platform.isWindows ? '。若浏览器能上网，请在 Windows 防火墙/杀毒软件中放行 hupuhub.exe，并检查系统代理是否开启' : ''}',
   );
+}
+
+/// 图片字节走与接口相同的多通道回退（系统代理→直连→环境变量）。
+/// 框架 Image.network 的共享客户端单通道定死，代理规则对图片域名
+/// （i*.hoopchina.com.cn）与接口域名（*.hupu.com）不一致时图片全灭。
+Future<Uint8List> httpFetchBytes(String url) async {
+  var u = normUrl(url);
+  // Windows 端 WebP 解码不可靠，OSS 参数改回 jpg（安卓保持原样）
+  if (Platform.isWindows) u = u.replaceAll('format,webp', 'format,jpg');
+  final modes = <String>[];
+  void addMode(String mm) {
+    if (!modes.contains(mm)) modes.add(mm);
+  }
+
+  if (_workingMode != null) addMode(_workingMode!);
+  if (windowsSystemProxy() != null) addMode('proxy');
+  addMode('direct');
+  addMode('env');
+  final errors = <String>[];
+  for (final mode in modes) {
+    try {
+      final req = await newHttpClient(mode).getUrl(Uri.parse(u));
+      req.headers.set('User-Agent', _mobileUA);
+      req.headers.set('Referer', 'https://m.hupu.com/');
+      req.headers.set('Accept', 'image/avif,image/webp,image/*,*/*;q=0.8');
+      final resp = await req.close().timeout(const Duration(seconds: 20));
+      final chunks = await resp.toList().timeout(const Duration(seconds: 20));
+      if (resp.statusCode != 200) {
+        errors.add('$mode: HTTP ${resp.statusCode}');
+        continue;
+      }
+      _workingMode = _effectiveMode(mode);
+      final bb = BytesBuilder(copy: false);
+      for (final c in chunks) {
+        bb.add(c);
+      }
+      return bb.takeBytes();
+    } catch (e) {
+      errors.add('$mode: $e');
+    }
+  }
+  throw Exception('图片请求失败（${errors.join(' | ')}）');
 }
 
 class HupuApi {

@@ -390,6 +390,37 @@ Widget errorRetry(Object e, VoidCallback retry) => Center(
   ),
 );
 
+/// 图片 Provider：字节经 httpFetchBytes 多通道回退加载，
+/// 不用框架 NetworkImage 的单通道共享客户端（Windows 图片全灭根源）。
+class NetImageProvider extends ImageProvider<NetImageProvider> {
+  final String url;
+  const NetImageProvider(this.url);
+  @override
+  Future<NetImageProvider> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<NetImageProvider>(this);
+  @override
+  ImageStreamCompleter loadImage(
+    NetImageProvider key,
+    ImageDecoderCallback decode,
+  ) {
+    return MultiFrameImageStreamCompleter(
+      codec: () async {
+        final bytes = await httpFetchBytes(key.url);
+        final buffer = await ImmutableBuffer.fromUint8List(bytes);
+        return decode(buffer);
+      }(),
+      scale: 1.0,
+      debugLabel: key.url,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is NetImageProvider && other.url == url;
+  @override
+  int get hashCode => url.hashCode;
+}
+
 Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
   Widget placeholder() => Builder(
     builder: (context) => Container(
@@ -415,8 +446,8 @@ Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
   );
   if (url.isEmpty)
     return (w == null && h == null) ? const SizedBox.shrink() : placeholder();
-  return Image.network(
-    url,
+  return Image(
+    image: NetImageProvider(url),
     width: w,
     height: h,
     fit: fit,
@@ -1773,7 +1804,7 @@ class _HomePageState extends State<HomePage> {
       });
       for (final post in fresh.take(10)) {
         if (post.img.isNotEmpty) {
-          precacheImage(NetworkImage(post.img), context).catchError((_) {});
+          precacheImage(NetImageProvider(post.img), context).catchError((_) {});
         }
       }
     } catch (_) {
@@ -1806,7 +1837,7 @@ class _HomePageState extends State<HomePage> {
       // 图片预加载
       for (final p in posts.take(10)) {
         if (p.img.isNotEmpty) {
-          precacheImage(NetworkImage(p.img), context).catchError((_) {});
+          precacheImage(NetImageProvider(p.img), context).catchError((_) {});
         }
       }
       setState(() {
@@ -6017,7 +6048,7 @@ class _TeamPageState extends State<TeamPage> {
               leading: CircleAvatar(
                 backgroundImage: (x['photo'] ?? '').isEmpty
                     ? null
-                    : NetworkImage(x['photo']!),
+                    : NetImageProvider(x['photo']!),
               ),
               title: Text(x['name'] ?? ''),
               subtitle: Text(
@@ -6336,7 +6367,7 @@ class _TeamPageState extends State<TeamPage> {
               leading: CircleAvatar(
                 backgroundImage: (x['photo'] ?? '').isEmpty
                     ? null
-                    : NetworkImage(x['photo']!),
+                    : NetImageProvider(x['photo']!),
               ),
               title: Text(x['name'] ?? ''),
               subtitle: Text(x['player'] ?? ''),
@@ -6496,7 +6527,7 @@ class ImagePage extends StatelessWidget {
           child: InteractiveViewer(
             minScale: 0.5,
             maxScale: 5,
-            child: Image.network(url, fit: BoxFit.contain),
+            child: Image(image: NetImageProvider(url), fit: BoxFit.contain),
           ),
         ),
       ),
@@ -7048,7 +7079,7 @@ class _PostPageState extends State<PostPage> {
         _hasMoreComments = comments.length >= 10;
       });
       for (final img in (d['images'] as List).take(10)) {
-        precacheImage(NetworkImage(img as String), context).catchError((_) {});
+        precacheImage(NetImageProvider(img as String), context).catchError((_) {});
       }
       // 桌面版 meta（fid/topicId）供回复/点亮
       final (fid, topicId) = await ExtraApi.postMeta(widget.post.tid);
@@ -7240,7 +7271,7 @@ class _PostPageState extends State<PostPage> {
                         radius: 14,
                         backgroundImage: (c['avatar'] ?? '').isEmpty
                             ? null
-                            : NetworkImage(c['avatar']!),
+                            : NetImageProvider(c['avatar']!),
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -7497,7 +7528,7 @@ class _PostPageState extends State<PostPage> {
                                           backgroundImage:
                                               s(d['avatar']).isEmpty
                                               ? null
-                                              : NetworkImage(s(d['avatar'])),
+                                              : NetImageProvider(s(d['avatar'])),
                                         ),
                                         const SizedBox(width: 8),
                                         Text(
@@ -7906,7 +7937,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     backgroundColor: const Color(kRed),
                     backgroundImage: (_profile['avatar'] ?? '').isEmpty
                         ? null
-                        : NetworkImage(_profile['avatar']!),
+                        : NetImageProvider(_profile['avatar']!),
                     child: (_profile['avatar'] ?? '').isEmpty
                         ? const Icon(
                             Icons.person,
@@ -8605,7 +8636,7 @@ class _MessagesPageState extends State<MessagesPage> {
                                               backgroundImage:
                                                   (item['avatar'] ?? '').isEmpty
                                                   ? null
-                                                  : NetworkImage(
+                                                  : NetImageProvider(
                                                       item['avatar']!,
                                                     ),
                                             ),
@@ -9354,7 +9385,7 @@ class _LeaderCardState extends State<_LeaderCard> {
                         radius: 15,
                         backgroundImage: s(player['photo']).isEmpty
                             ? null
-                            : NetworkImage(s(player['photo'])),
+                            : NetImageProvider(s(player['photo'])),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
