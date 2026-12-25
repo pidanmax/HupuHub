@@ -2925,7 +2925,12 @@ class MatchCard extends StatelessWidget {
                                   fontSize: 15,
                                   height: 1.15,
                                   fontWeight: FontWeight.w800,
-                                  color: isWin(idx) ? const Color(kRed) : null,
+                                  color: isWin(idx)
+                                      ? const Color(kRed)
+                                      : (Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? const Color(0xFFC9CDD3)
+                                          : const Color(0xFF4A5058)),
                                 ),
                               ),
                             ),
@@ -2983,9 +2988,12 @@ class MatchCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
+                // 白卡上胜方红、负方深灰，两队都可读（深色卡负方浅灰）
                 color: win
-                                            ? Colors.white
-                                            : const Color(0xFF9AA3B2),
+                    ? const Color(kRed)
+                    : (Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFFC9CDD3)
+                        : const Color(0xFF4A5058)),
               ),
             ),
           ],
@@ -3222,21 +3230,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 260,
-          mainAxisExtent: 124,
+          maxCrossAxisExtent: 320,
+          mainAxisExtent: 88,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
         ),
         itemCount: zones.length,
         itemBuilder: (_, n) {
           final z = zones[n];
-          // 专区封面卡：专区图铺满作封面，底部渐变压暗，
-          // 小头像 + 名称/帖子数叠在封面下沿，官方信息流式排版。
+          // 白卡小图标样式（图二）：白/深卡底，左侧小图标完整显示，
+          // 右侧名称深字 + 帖子数灰字，不再铺满封面。
+          final dark = Theme.of(context).brightness == Brightness.dark;
           return Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: InkWell(
               onTap: () => Navigator.push(
@@ -3245,68 +3254,51 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ).then((_) {
                 if (mounted) setState(() {});
               }),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 封面最初样式：原图铺满 + 底部渐变压暗
-                  netImg(z.logo, w: 520, h: 124),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Color(0x00000000),
-                          Color(0x66000000),
-                          Color(0xCC000000),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: netImg(z.logo, w: 52, h: 52, fit: BoxFit.contain),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            z.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: dark
+                                  ? Colors.white
+                                  : const Color(0xFF191919),
+                            ),
+                          ),
+                          if (z.count.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              z.count,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: dark
+                                    ? const Color(0xFFB9B9BE)
+                                    : const Color(0xFF8A9099),
+                              ),
+                            ),
+                          ],
                         ],
-                        stops: [0.35, 0.72, 1],
                       ),
                     ),
-                  ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(9),
-                          child: netImg(z.logo, w: 36, h: 36),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                z.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-color: Colors.white,
-                                ),
-                              ),
-                              if (z.count.isNotEmpty)
-                                Text(
-                                  z.count,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFFD6D9DE),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -4342,7 +4334,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 30,
                                         height: 1.15,
                                         fontWeight: FontWeight.w800,
-                                        color: win ? Colors.white : const Color(0xFFA8B0BE),
+                                        color: win ? Colors.white : const Color(0xFFC7CEDA),
                                       ),
                                     ),
                                   ],
