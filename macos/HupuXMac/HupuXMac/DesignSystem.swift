@@ -61,31 +61,40 @@ extension View {
 
 // MARK: - 卡片与徽标
 
-extension View {
-    /// 统一卡片外观：浅灰底 + 细描边 + 圆角。
-    func cardStyle(cornerRadius: CGFloat = 12) -> some View {
-        self
-            .background(Color.secondary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: cornerRadius))
+/// 卡片配色：深色模式下 secondary 灰底几乎融进窗口背景，
+/// 卡片边界看不见——深色改用白底低透明 + 更亮描边拉开对比，
+/// 浅色保持原样。AMOLED 纯黑底下同样成立。
+private struct CardStyleModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    var cornerRadius: CGFloat = 12
+    var alternate = false
+
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        let fill: Color = dark
+            ? Color.white.opacity(alternate ? 0.10 : 0.065)
+            : Color.secondary.opacity(alternate ? 0.10 : 0.045)
+        let stroke: Color = dark
+            ? Color.white.opacity(0.16)
+            : Color.secondary.opacity(0.20)
+        content
+            .background(fill, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                    .stroke(stroke, lineWidth: 1)
             )
     }
 }
 
 extension View {
+    /// 统一卡片外观：浅灰底 + 细描边 + 圆角（深色自动提对比）。
+    func cardStyle(cornerRadius: CGFloat = 12) -> some View {
+        modifier(CardStyleModifier(cornerRadius: cornerRadius))
+    }
+
     /// 资讯/帖子行卡片：明显分隔——浅底 + 描边 + 圆角，alternate 时底色略深。
     func feedCardStyle(alternate: Bool = false) -> some View {
-        self
-            .background(alternate
-                        ? Color.secondary.opacity(0.10)
-                        : Color.secondary.opacity(0.045),
-                        in: RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.secondary.opacity(0.20), lineWidth: 1)
-            )
+        modifier(CardStyleModifier(alternate: alternate))
     }
 
     /// 资讯/帖子列表行：隐藏系统细分隔线，靠卡片本身分隔，行间留白。
@@ -852,5 +861,62 @@ struct SectionTopBar: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .systemBackButtonHidden()
+    }
+}
+
+// MARK: - 图片预取
+
+/// 图片预取：提前把图片字节拉进 URLCache，滚动/打开到时
+/// AsyncImage 与正文 WebView 直接命中缓存，不再逐张等网络。
+/// 克制约束：最多 4 路并发、低优先级、同一 URL 只请求一次；
+/// 已在缓存里的不重复拉。无动画、无解码预热，纯字节预取。
+@MainActor
+enum ImagePrefetcher {
+    private static var requested: Set<URL> = []
+    private static var pending: [URL] = []
+    private static var activeCount = 0
+    private static let maxConcurrent = 4
+
+    static func prefetch(urlStrings: [String]) {
+        if requested.count > 800 { requested.removeAll() }
+        for string in urlStrings {
+            guard let url = URL(string: string),
+                  url.scheme == "http" || url.scheme == "https",
+                  requested.insert(url).inserted else { continue }
+            let request = URLRequest(url: url)
+            if URLCache.shared.cachedResponse(for: request) != nil {
+                continue
+            }
+            pending.append(url)
+        }
+        pump()
+    }
+
+    private static func pump() {
+        while activeCount < maxConcurrent, !pending.isEmpty {
+            let url = pending.removeFirst()
+            activeCount += 1
+            var mutableRequest = URLRequest(url: url)
+            mutableRequest.cachePolicy = .returnCacheDataElseLoad
+            mutableRequest.timeoutInterval = 20
+            let request = mutableRequest
+            let task = URLSession.shared.dataTask(with: request) { data, response, _ in
+                // CDN 常不带可缓存头，手动存入 URLCache，
+                // 否则预取完 AsyncImage 仍会重新下载一遍。
+                if let data, !data.isEmpty, let response,
+                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false {
+                    URLCache.shared.storeCachedResponse(
+                        CachedURLResponse(response: response, data: data,
+                                          storagePolicy: .allowed),
+                        for: request)
+                }
+                Task { @MainActor in
+                    activeCount -= 1
+                    pump()
+                }
+            }
+            task.priority = 0.25
+            task.resume()
+        }
     }
 }

@@ -54,6 +54,7 @@ final class PostDetailStore: ObservableObject {
             comments = post.initialReplies.filter { seen.insert($0.pid).inserted }
             hasMoreComments = post.hasMoreComments || Int(post.replies) > comments.count
             commentPage = 1
+            prefetchImages(bodyHTML: post.content, comments: comments)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -75,6 +76,7 @@ final class PostDetailStore: ObservableObject {
             return
         }
         comments += more
+        prefetchImages(bodyHTML: nil, comments: more)
         hasMoreComments = pair.second?.boolValue ?? false
         commentPage = next
     }
@@ -173,6 +175,17 @@ final class PostDetailStore: ObservableObject {
         }
     }
 
+    /// 正文图 + 评论图提前进缓存：正文 WebView 与评论 AsyncImage
+    /// 渲染时直接命中，不逐张等网络（上限 40 张防刷爆队列）。
+    private func prefetchImages(bodyHTML: String?, comments: [Comment]) {
+        var urls: [String] = []
+        if let bodyHTML { urls += HTMLText.parse(bodyHTML).images }
+        for comment in comments {
+            urls += HTMLText.parse(comment.content).images
+        }
+        ImagePrefetcher.prefetch(urlStrings: Array(urls.prefix(40)))
+    }
+
     private func requireLogin() -> Bool {
         if isLoggedIn { return true }
         notice = "请先在「我的」页登录"
@@ -189,6 +202,7 @@ final class PostDetailStore: ObservableObject {
         if let fetched = try? await Deps.shared.hupuScraper
             .fetchSubReplies(tid: tid, parentPid: comment.pid) {
             subReplies[comment.pid] = fetched
+            prefetchImages(bodyHTML: nil, comments: fetched)
         }
     }
 }
