@@ -61,7 +61,7 @@ class Store {
     } catch (_) {}
   }
 
-  static String get version => '1.0.${i(data['build'])}';
+  static String get version => kAppVersion;
 }
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
@@ -380,11 +380,9 @@ Widget errorRetry(Object e, VoidCallback retry) => Center(
       const SizedBox(height: 4),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Text('$e',
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
+        child: SelectableText('$e',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 11, color: Color(0xFFB8BCC4))),
+            style: const TextStyle(fontSize: 12, color: Color(0xFF8A8F98))),
       ),
       const SizedBox(height: 8),
       FilledButton(onPressed: retry, child: const Text('重试')),

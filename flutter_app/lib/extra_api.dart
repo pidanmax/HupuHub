@@ -9,7 +9,6 @@ const _desktopUA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 class ExtraApi {
-  static final _client = newHttpClient();
 
   static String get uid {
     for (final part in HupuApi.cookie.split(';')) {
@@ -33,21 +32,22 @@ class ExtraApi {
     String referer = 'https://bbs.hupu.com/',
     String? origin,
   }) async {
-    final req = await _client.openUrl(method, Uri.parse(url));
-    req.headers.set('User-Agent', _desktopUA);
-    req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
-    req.headers.set('Referer', referer);
-    if (origin != null) req.headers.set('Origin', origin);
-    if (HupuApi.cookie.isNotEmpty) req.headers.set('Cookie', HupuApi.cookie);
-    headers.forEach(req.headers.set);
-    if (jsonBody != null) {
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode(jsonBody));
-    } else if (bytes != null) {
-      req.add(bytes);
-    }
-    final resp = await req.close().timeout(const Duration(seconds: 30));
-    return resp.transform(utf8.decoder).join();
+    final r = await httpFetch(
+      method,
+      url,
+      headers: {
+        'User-Agent': _desktopUA,
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'Referer': referer,
+        if (origin != null) 'Origin': origin,
+        if (HupuApi.cookie.isNotEmpty) 'Cookie': HupuApi.cookie,
+        ...headers,
+      },
+      jsonBody: jsonBody,
+      bytes: bytes,
+      timeout: const Duration(seconds: 30),
+    );
+    return r.body;
   }
 
   static Future<Map<String, dynamic>> _getJson(
@@ -290,7 +290,7 @@ class ExtraApi {
     final stringToSign =
         'PUT\n\n$contentType\n$date\nx-oss-security-token:$token\n/$bucket/$objectKey';
     final auth = 'OSS $accessKey:${hmacSha1Base64(secretKey, stringToSign)}';
-    final req = await _client.putUrl(
+    final req = await transportClient().putUrl(
       Uri.parse('https://$bucket.$region.aliyuncs.com/$objectKey'),
     );
     req.headers.set('Date', date);
@@ -570,17 +570,15 @@ class ExtraApi {
   ];
 
   static Future<String> _publicGet(String url) async {
-    final req = await _client.getUrl(Uri.parse(url));
-    req.headers.set(
-      'User-Agent',
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-    );
-    req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
-    final resp = await req.close().timeout(const Duration(seconds: 20));
-    if (resp.statusCode < 200 || resp.statusCode > 299) {
-      throw Exception('数据加载失败（${resp.statusCode}）');
+    final r = await httpFetch('GET', url, headers: {
+      'User-Agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+    });
+    if (r.status < 200 || r.status > 299) {
+      throw Exception('数据加载失败（${r.status}）');
     }
-    return resp.transform(utf8.decoder).join();
+    return r.body;
   }
 
   static Map<String, dynamic> _group(

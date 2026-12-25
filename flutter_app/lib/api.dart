@@ -103,11 +103,18 @@ class Zone {
   const Zone(this.topicId, this.name, this.logo, this.count);
 }
 
-/// Windows 系统代理：Dart HttpClient 只读环境变量，不读 Windows
-/// Internet Settings 注册表。用户开了系统代理（Clash/V2Ray 等）时
-/// 浏览器能上网、本应用直连却失败（安卓无此问题）。启动时读一次
-/// 注册表 ProxyEnable/ProxyServer，全部请求（含图片）走系统代理，
-/// 代理连不上时回退直连。
+/// Windows 全页面加载失败深查（v1.0.27）：
+/// 旧逻辑只有一条路：读到系统代理就只走代理（"PROXY x; DIRECT" 的
+/// 回退 Dart 并不保证执行，代理死了全站死），没读到就只走环境变量
+/// 直连（开了 Clash 系统代理/PAC 时直连被墙也全站死）。现在做
+/// 多通道自动回退：系统代理 → 直连 → 环境变量，任一成功就记住
+/// 该通道后续全走它（含图片/POST）；403/407/502/503/504 也换通道
+/// 重试（代理出口 IP 被 WAF 拦时直连可能通）。
+/// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
+/// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
+/// 统一设移动 UA（各接口再按需覆盖）。
+const kAppVersion = '1.0.27';
+
 String? _winProxy;
 bool _winProxyLoaded = false;
 String? windowsSystemProxy() {
@@ -117,66 +124,157 @@ String? windowsSystemProxy() {
   try {
     const key =
         r'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+    String regVal(String name) {
+      final r = Process.runSync('reg', ['query', key, '/v', name]);
+      for (final line in r.stdout.toString().split('\n')) {
+        final idx = line.indexOf('REG_SZ');
+        if (idx >= 0) return line.substring(idx + 6).trim();
+      }
+      return '';
+    }
+
     final en = Process.runSync('reg', ['query', key, '/v', 'ProxyEnable']);
-    if (!en.stdout.toString().contains('0x1')) return null;
-    final sv = Process.runSync('reg', ['query', key, '/v', 'ProxyServer']);
-    var v = '';
-    for (final line in sv.stdout.toString().split('\n')) {
-      final idx = line.indexOf('REG_SZ');
-      if (idx >= 0) v = line.substring(idx + 6).trim();
+    if (en.stdout.toString().contains('0x1')) {
+      var v = regVal('ProxyServer');
+      if (v.contains('=')) {
+        final parts = {
+          for (final seg in v.split(';'))
+            if (seg.contains('='))
+              seg.split('=').first.trim().toLowerCase():
+                  seg.split('=').last.trim()
+        };
+        v = parts['https'] ?? parts['http'] ?? '';
+      }
+      v = v.replaceFirst(RegExp(r'^https?://'), '').split('/').first.trim();
+      if (v.contains(':')) _winProxy = 'PROXY $v';
     }
-    if (v.contains('=')) {
-      // 形如 http=127.0.0.1:7890;https=127.0.0.1:7890
-      final parts = {
-        for (final seg in v.split(';'))
-          if (seg.contains('='))
-            seg.split('=').first.trim().toLowerCase():
-                seg.split('=').last.trim()
-      };
-      v = parts['https'] ?? parts['http'] ?? '';
+    if (_winProxy == null) {
+      // PAC 模式（AutoConfigURL）：Clash 等常把 PAC 挂在代理端口上，
+      // 取其 host:port 当代理试一次，失败会自动回退直连。
+      final pac = regVal('AutoConfigURL');
+      final m = RegExp(r'https?://([^/]+)').firstMatch(pac);
+      final hp = m?.group(1) ?? '';
+      if (hp.contains(':')) _winProxy = 'PROXY $hp';
     }
-    v = v.replaceFirst(RegExp(r'^https?://'), '').split('/').first.trim();
-    if (v.contains(':')) _winProxy = 'PROXY $v; DIRECT';
   } catch (_) {}
   return _winProxy;
 }
 
-HttpClient newHttpClient() {
-  final c = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-  c.findProxy = (uri) =>
-      windowsSystemProxy() ?? HttpClient.findProxyFromEnvironment(uri);
-  return c;
+final _clients = <String, HttpClient>{};
+String? _workingMode;
+
+HttpClient newHttpClient([String mode = 'auto']) {
+  final effective = mode == 'auto'
+      ? (windowsSystemProxy() != null ? 'proxy' : 'env')
+      : mode;
+  return _clients.putIfAbsent(effective, () {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+    c.userAgent = _mobileUA;
+    c.badCertificateCallback = (cert, host, port) =>
+        host.endsWith('hupu.com') ||
+        host.contains('dongqiudi') ||
+        host.endsWith('aliyuncs.com');
+    c.findProxy = (uri) => switch (effective) {
+      'direct' => 'DIRECT',
+      'proxy' => windowsSystemProxy() ?? 'DIRECT',
+      _ => HttpClient.findProxyFromEnvironment(uri),
+    };
+    return c;
+  });
 }
 
-/// 让 Image.network 等默认 HttpClient 也走系统代理
+/// 图片/上传等默认客户端走已验证可用的通道
+HttpClient transportClient() => newHttpClient(_workingMode ?? 'auto');
+
 class AppHttpOverrides extends HttpOverrides {
   @override
-  HttpClient createHttpClient(SecurityContext? context) => newHttpClient();
+  HttpClient createHttpClient(SecurityContext? context) => transportClient();
+}
+
+/// 统一请求层：GET 多通道回退，成功通道粘性复用；失败抛带各通道
+/// 原因的异常，错误页直接显示，便于定位代理/证书/防火墙问题。
+Future<({int status, String body})> httpFetch(
+  String method,
+  String url, {
+  Map<String, String> headers = const {},
+  Object? jsonBody,
+  List<int>? bytes,
+  Duration timeout = const Duration(seconds: 20),
+}) async {
+  final isGet = method.toUpperCase() == 'GET';
+  final modes = <String>[];
+  void addMode(String m) {
+    if (!modes.contains(m)) modes.add(m);
+  }
+
+  if (_workingMode != null) addMode(_workingMode!);
+  if (isGet) {
+    if (windowsSystemProxy() != null) addMode('proxy');
+    addMode('direct');
+    addMode('env');
+  } else if (modes.isEmpty) {
+    addMode('auto');
+  }
+  final errors = <String>[];
+  for (final mode in modes) {
+    try {
+      final req = await newHttpClient(mode).openUrl(method, Uri.parse(url));
+      headers.forEach(req.headers.set);
+      if (jsonBody != null) {
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(jsonBody));
+      } else if (bytes != null) {
+        req.add(bytes);
+      }
+      final resp = await req.close().timeout(timeout);
+      final body = await resp
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join()
+          .timeout(timeout);
+      if (isGet &&
+          const {403, 407, 502, 503, 504}.contains(resp.statusCode) &&
+          mode != modes.last) {
+        errors.add('$mode: HTTP ${resp.statusCode}');
+        continue;
+      }
+      _workingMode = mode == 'auto'
+          ? (windowsSystemProxy() != null ? 'proxy' : 'env')
+          : mode;
+      return (status: resp.statusCode, body: body);
+    } catch (e) {
+      errors.add('$mode: $e');
+      if (!isGet) break;
+    }
+  }
+  throw Exception(
+    '网络请求失败（${errors.join(' | ')}）'
+    '${Platform.isWindows ? '。若浏览器能上网，请在 Windows 防火墙/杀毒软件中放行 hupuhub.exe，并检查系统代理是否开启' : ''}',
+  );
 }
 
 class HupuApi {
   static String cookie = '';
-  static final _client = newHttpClient();
 
   static Future<String> get(
     String url, {
     bool app = false,
     bool desktop = false,
   }) async {
-    final req = await _client.getUrl(Uri.parse(url));
-    req.headers.set(
-      'User-Agent',
-      desktop
+    final r = await httpFetch('GET', url, headers: {
+      'User-Agent': desktop
           ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
           : app
           ? _appUA
           : _mobileUA,
-    );
-    req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
-    req.headers.set('Referer', 'https://bbs.hupu.com/');
-    if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
-    final resp = await req.close().timeout(const Duration(seconds: 20));
-    return resp.transform(utf8.decoder).join();
+      'Accept': 'application/json, text/html, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      'Referer': 'https://bbs.hupu.com/',
+      if (cookie.isNotEmpty) 'Cookie': cookie,
+    });
+    if (r.status >= 400) {
+      throw Exception('接口返回 HTTP ${r.status}：${r.body.length > 120 ? r.body.substring(0, 120) : r.body}');
+    }
+    return r.body;
   }
 
   static Map<String, dynamic> nextData(String html) {
@@ -595,16 +693,14 @@ class HupuApi {
       'https://games.mobileapi.hupu.com/1/8.0.99/bplcommentapi/bpl/comment';
 
   static Future<String> _scoreGet(String url) async {
-    final req = await _client.getUrl(Uri.parse(url));
-    req.headers.set(
-      'User-Agent',
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    );
-    req.headers.set('Accept', 'application/json, text/plain, */*');
-    req.headers.set('Referer', 'https://m.hupu.com/score/detail.html');
-    if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
-    final resp = await req.close().timeout(const Duration(seconds: 20));
-    return resp.transform(utf8.decoder).join();
+    final r = await httpFetch('GET', url, headers: {
+      'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*',
+      'Referer': 'https://m.hupu.com/score/detail.html',
+      if (cookie.isNotEmpty) 'Cookie': cookie,
+    });
+    return r.body;
   }
 
   static String _firstOf(Map<String, dynamic> info, String key) {
@@ -918,20 +1014,19 @@ class HupuApi {
     if (cookie.isEmpty) return '请先登录';
     var v = version;
     for (var attempt = 0; attempt < 7; attempt++) {
-      final req = await _client.postUrl(
-        Uri.parse('https://games.mobileapi.hupu.com/1/$v/bplcommentapi$path'),
+      final r = await httpFetch(
+        'POST',
+        'https://games.mobileapi.hupu.com/1/$v/bplcommentapi$path',
+        headers: {
+          'User-Agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Referer': 'https://m.hupu.com/score/detail.html',
+          'Origin': 'https://m.hupu.com',
+          'Cookie': cookie,
+        },
+        jsonBody: body,
       );
-      req.headers.set(
-        'User-Agent',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      );
-      req.headers.set('Referer', 'https://m.hupu.com/score/detail.html');
-      req.headers.set('Origin', 'https://m.hupu.com');
-      req.headers.contentType = ContentType.json;
-      req.headers.set('Cookie', cookie);
-      req.write(jsonEncode(body));
-      final resp = await req.close().timeout(const Duration(seconds: 20));
-      final text = await resp.transform(utf8.decoder).join();
+      final text = r.body;
       Map<String, dynamic> root;
       try {
         root = m(jsonDecode(text));
@@ -1549,15 +1644,13 @@ class HupuApi {
     String maxTime = '0',
   }) async {
     Future<Map<String, dynamic>> fetchJson(String url) async {
-      final req = await _client.getUrl(Uri.parse(url));
-      req.headers.set(
-        'User-Agent',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      );
-      req.headers.set('Referer', 'https://my.hupu.com/');
-      if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
-      final resp = await req.close().timeout(const Duration(seconds: 20));
-      return m(jsonDecode(await resp.transform(utf8.decoder).join()));
+      final r = await httpFetch('GET', url, headers: {
+        'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Referer': 'https://my.hupu.com/',
+        if (cookie.isNotEmpty) 'Cookie': cookie,
+      });
+      return m(jsonDecode(r.body));
     }
 
     final profileRoot = await fetchJson(
