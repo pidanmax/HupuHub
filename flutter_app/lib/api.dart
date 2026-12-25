@@ -33,14 +33,17 @@ class Post {
   final String tid, title, img, author, time, label;
   final int replies, lights;
   final bool pinned;
-  const Post(this.tid, this.title,
-      {this.img = '',
-      this.author = '',
-      this.time = '',
-      this.label = '',
-      this.replies = 0,
-      this.lights = 0,
-      this.pinned = false});
+  const Post(
+    this.tid,
+    this.title, {
+    this.img = '',
+    this.author = '',
+    this.time = '',
+    this.label = '',
+    this.replies = 0,
+    this.lights = 0,
+    this.pinned = false,
+  });
 }
 
 class MatchItem {
@@ -48,12 +51,21 @@ class MatchItem {
   final List<Map<String, String>> sides;
   final String scoreBizType, scoreBizNo, topName, topNum;
   final String businessType, subBusinessType, liveRoomLink, scoreCountText;
-  const MatchItem(this.id, this.statusDesc, this.competition, this.date,
-      this.sides, this.scoreBizType, this.scoreBizNo, this.topName, this.topNum,
-      {this.businessType = '',
-      this.subBusinessType = '',
-      this.liveRoomLink = '',
-      this.scoreCountText = ''});
+  const MatchItem(
+    this.id,
+    this.statusDesc,
+    this.competition,
+    this.date,
+    this.sides,
+    this.scoreBizType,
+    this.scoreBizNo,
+    this.topName,
+    this.topNum, {
+    this.businessType = '',
+    this.subBusinessType = '',
+    this.liveRoomLink = '',
+    this.scoreCountText = '',
+  });
   bool get isBasketball =>
       businessType == 'basketball' ||
       subBusinessType == 'basketball' ||
@@ -72,6 +84,7 @@ class MatchItem {
     if (c.contains('CUBA')) return 'CUBA';
     return 'NBA';
   }
+
   bool get live =>
       statusDesc.contains('进行') ||
       statusDesc.contains('节') ||
@@ -101,9 +114,9 @@ class HupuApi {
 
   static Map<String, dynamic> nextData(String html) {
     final match = RegExp(
-            r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
-            dotAll: true)
-        .firstMatch(html);
+      r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(html);
     if (match == null) return {};
     final root = m(jsonDecode(match.group(1)!));
     return m(m(root['props'])['pageProps']);
@@ -112,8 +125,9 @@ class HupuApi {
   /// 频道资讯（无广告：过滤广告/推广角标与活动卡）
   static Future<List<Post>> news(String tagCode, {int preCount = 0}) async {
     final body = await get(
-        'https://games.mobileapi.hupu.com/1/8.2.99/basketballapi/news/v2/newsList?tagCode=$tagCode&preCount=$preCount&pageSize=20',
-        app: true);
+      'https://games.mobileapi.hupu.com/1/8.2.99/basketballapi/news/v2/newsList?tagCode=$tagCode&preCount=$preCount&pageSize=20',
+      app: true,
+    );
     final arr = l(m(m(jsonDecode(body))['result'])['data']);
     final out = <Post>[];
     final seen = <String>{};
@@ -139,41 +153,59 @@ class HupuApi {
       }
       final title = s(o['title']).trim();
       if (tid.isEmpty || title.isEmpty || !seen.add(tid)) continue;
-      out.add(Post(tid, title,
+      out.add(
+        Post(
+          tid,
+          title,
           img: normUrl(s(o['img'])),
           replies: i(o['replies']),
           lights: i(o['lights']),
-          time: s(o['publishTime'])));
+          time: s(o['publishTime']),
+        ),
+      );
     }
     return out;
   }
 
   static Future<List<Post>> homeFeed() async {
     final pp = nextData(await get('https://m.hupu.com'));
-    return l(pp['res']).map((e) {
-      final o = m(e);
-      final imgs = l(o['source']).map((x) => normUrl(s(x))).toList();
-      return Post(s(o['tid']), s(o['title']),
-          img: imgs.isEmpty ? '' : imgs.first,
-          label: s(o['label']),
-          replies: i(o['replies']),
-          lights: i(o['lights']));
-    }).where((p) => p.tid.isNotEmpty && p.title.isNotEmpty).toList();
+    return l(pp['res'])
+        .map((e) {
+          final o = m(e);
+          final imgs = l(o['source']).map((x) => normUrl(s(x))).toList();
+          return Post(
+            s(o['tid']),
+            s(o['title']),
+            img: imgs.isEmpty ? '' : imgs.first,
+            label: s(o['label']),
+            replies: i(o['replies']),
+            lights: i(o['lights']),
+          );
+        })
+        .where((p) => p.tid.isNotEmpty && p.title.isNotEmpty)
+        .toList();
   }
 
   static Future<List<Post>> hot() async {
     final pp = nextData(await get('https://m.hupu.com/hot'));
-    return l(pp['res']).map((e) {
-      final o = m(e);
-      return Post(s(o['tid']), s(o['title']),
-          label: s(o['tagName']),
-          replies: i(o['replies']),
-          lights: i(o['lights']));
-    }).where((p) => p.title.isNotEmpty).toList();
+    return l(pp['res'])
+        .map((e) {
+          final o = m(e);
+          return Post(
+            s(o['tid']),
+            s(o['title']),
+            label: s(o['tagName']),
+            replies: i(o['replies']),
+            lights: i(o['lights']),
+          );
+        })
+        .where((p) => p.title.isNotEmpty)
+        .toList();
   }
 
-  static Future<(List<Post>, String)> walkingStreet(
-      {String cursor = ''}) async {
+  static Future<(List<Post>, String)> walkingStreet({
+    String cursor = '',
+  }) async {
     final url = cursor.isEmpty
         ? 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads'
         : 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads?cursor=${Uri.encodeQueryComponent(cursor)}';
@@ -186,8 +218,10 @@ class HupuApi {
       final last = m(threads.last);
       next = s(last['lastPostTime'] ?? last['createTime']);
     }
-    final posts =
-        threads.map((e) => parseThread(m(e))).whereType<Post>().toList();
+    final posts = threads
+        .map((e) => parseThread(m(e)))
+        .whereType<Post>()
+        .toList();
     return (posts, next);
   }
 
@@ -198,22 +232,28 @@ class HupuApi {
     var img = '';
     final pics = l(o['picList'] ?? o['pics'] ?? o['images']);
     if (pics.isNotEmpty) {
-      img = normUrl(pics.first is Map ? s(m(pics.first)['url']) : s(pics.first));
+      img = normUrl(
+        pics.first is Map ? s(m(pics.first)['url']) : s(pics.first),
+      );
     }
     if (img.isEmpty) img = normUrl(s(o['img'] ?? o['pic']));
-    return Post(tid, title,
-        img: img,
-        author: s(o['username'] ?? o['userName'] ?? m(o['author'])['puname']),
-        time: s(o['time'] ?? o['createdAtFormat']),
-        replies: i(o['replies'] ?? o['replyNum']),
-        lights: i(o['lights'] ?? o['lightNum']),
-        pinned: o['isTop'] == true || s(o['top']) == '1');
+    return Post(
+      tid,
+      title,
+      img: img,
+      author: s(o['username'] ?? o['userName'] ?? m(o['author'])['puname']),
+      time: s(o['time'] ?? o['createdAtFormat']),
+      replies: i(o['replies'] ?? o['replyNum']),
+      lights: i(o['lights'] ?? o['lightNum']),
+      pinned: o['isTop'] == true || s(o['top']) == '1',
+    );
   }
 
   /// 全量赛程（电竞含全部官方场次，只滤讨论室/休赛期）
   static Future<List<(String, List<MatchItem>)>> schedule(String tag) async {
     final body = await get(
-        'https://match-api.hupu.com/1/8.2.10/matchallapi/bff/standard/getScheduleListByTagForH5?businessType=common&datasource=navigation&businessId=$tag');
+      'https://match-api.hupu.com/1/8.2.10/matchallapi/bff/standard/getScheduleListByTagForH5?businessType=common&datasource=navigation&businessId=$tag',
+    );
     final result = m(m(jsonDecode(body))['result']);
     final out = <(String, List<MatchItem>)>[];
     for (final d in l(result['dayGameData'])) {
@@ -237,7 +277,8 @@ class HupuApi {
         }).toList();
         final si = m(o['scoreItemInfo']);
         final key = m(o['scoreItemKey']);
-        matches.add(MatchItem(
+        matches.add(
+          MatchItem(
             s(o['matchId']),
             s(o['matchStatusDesc']),
             comp,
@@ -254,11 +295,15 @@ class HupuApi {
             businessType: s(o['businessType']),
             subBusinessType: s(o['subMatchBusinessType']),
             liveRoomLink: s(o['liveRoomLink']),
-            scoreCountText: s(o['scoreCountText'])));
+            scoreCountText: s(o['scoreCountText']),
+          ),
+        );
       }
       if (matches.isNotEmpty) {
-        out.add((s(day['dateBlock']).isEmpty ? dayTime : s(day['dateBlock']),
-            matches));
+        out.add((
+          s(day['dateBlock']).isEmpty ? dayTime : s(day['dateBlock']),
+          matches,
+        ));
       }
     }
     return out;
@@ -269,32 +314,41 @@ class HupuApi {
     final out = <(String, List<Zone>)>[];
     for (final e in l(pp['data'])) {
       final o = m(e);
-      final topics = l(o['topicList']).map((t) {
-        final to = m(t);
-        return Zone(i(to['topicId']), s(to['topicName']),
-            normUrl(s(to['topicLogo'])), s(to['count']));
-      }).where((z) => z.topicId > 0).toList();
+      final topics = l(o['topicList'])
+          .map((t) {
+            final to = m(t);
+            return Zone(
+              i(to['topicId']),
+              s(to['topicName']),
+              normUrl(s(to['topicLogo'])),
+              s(to['count']),
+            );
+          })
+          .where((z) => z.topicId > 0)
+          .toList();
       if (topics.isNotEmpty) out.add((s(o['name']), topics));
     }
     return out;
   }
 
   static Future<(Map<String, String>, List<Post>, String)> zonePosts(
-      int topicId,
-      {String cursor = ''}) async {
+    int topicId, {
+    String cursor = '',
+  }) async {
     if (cursor.isNotEmpty) {
       final parts = cursor.split('|');
       final page = parts.first;
       final raw = parts.length > 1 ? parts.sublist(1).join('|') : '';
       final body = await get(
-          'https://m.hupu.com/api/v2/bbs/topicThreads?topicId=$topicId&page=$page&cursor=${Uri.encodeQueryComponent(raw)}');
+        'https://m.hupu.com/api/v2/bbs/topicThreads?topicId=$topicId&page=$page&cursor=${Uri.encodeQueryComponent(raw)}',
+      );
       final data = m(m(jsonDecode(body))['data']);
       final threads = l(data['topicThreads']);
       final next = s(data['nextCursor']);
       return (
         <String, String>{},
         threads.map((e) => parseThread(m(e))).whereType<Post>().toList(),
-        next.isEmpty ? '' : '${i(page) + 1}|$next'
+        next.isEmpty ? '' : '${i(page) + 1}|$next',
       );
     }
     final pp = nextData(await get('https://m.hupu.com/zone/$topicId'));
@@ -312,13 +366,14 @@ class HupuApi {
     return (
       info,
       threads.map((e) => parseThread(m(e))).whereType<Post>().toList(),
-      next.isEmpty ? '' : '2|$next'
+      next.isEmpty ? '' : '2|$next',
     );
   }
 
   static Future<List<Post>> search(String q, {int page = 1}) async {
     final body = await get(
-        'https://m.hupu.com/api/v2/search2?keyword=${Uri.encodeQueryComponent(q)}&puid=0&type=posts&topicId=0&page=$page');
+      'https://m.hupu.com/api/v2/search2?keyword=${Uri.encodeQueryComponent(q)}&puid=0&type=posts&topicId=0&page=$page',
+    );
     final root = m(jsonDecode(body));
     final data = m(root['data']);
     final list = l(data['list'] ?? data['threads'] ?? root['result']);
@@ -344,24 +399,31 @@ class HupuApi {
     final td = m(m(pp['threadData'])['data']);
     final modules = m(td['modules']);
     final title = s(m(m(modules['title'])['moduleContent'])['title']);
-    final content =
-        s(m(m(modules['content'])['moduleContent'])['content']);
+    final content = s(m(m(modules['content'])['moduleContent'])['content']);
     final user = m(m(modules['user'])['moduleContent']);
     final repliesData = m(pp['initialRepliesData']);
-    List<Map<String, String>> parseComments(dynamic arr) =>
-        l(arr).map((e) {
+    List<Map<String, String>> parseComments(dynamic arr) => l(arr)
+        .map((e) {
           final o = m(e);
           final u = m(o['user']);
+          final quote = m(o['quote']);
           return {
             'pid': s(o['pid']),
             'user': s(u['username']),
             'uid': s(u['puid'] ?? u['uid']),
             'avatar': normUrl(s(u['header'])),
             'content': stripHtml(s(o['content'])),
-            'lights': s(o['lights'] ?? o['allLightCount']),
+            'lights': s(o['allLightCount'] ?? o['lights']),
+            'replies': s(o['replies'] ?? o['replyNum']),
             'time': s(u['createDt'] ?? o['createDt']),
+            'quoteUser': s(quote['username'] ?? m(quote['user'])['username']),
+            'quoteContent': stripHtml(s(quote['content'])),
+            'quotePid': s(quote['pid']),
+            'isAuthor': (o['lz'] == true || i(o['is_lz']) == 1) ? '1' : '',
           };
-        }).where((c) => c['content']!.isNotEmpty).toList();
+        })
+        .where((c) => c['content']!.isNotEmpty)
+        .toList();
     final imgs = RegExp(r'<img[^>]+src="([^"]+)"')
         .allMatches(content)
         .map((x) => normUrl(x.group(1)!))
@@ -388,7 +450,8 @@ class HupuApi {
   }
 
   // ---------- 评分 / 比赛详情 / 球员（对齐 Mac 版 score_tree + basketballapi） ----------
-  static const _bball = 'https://games.mobileapi.hupu.com/1/8.2.10/basketballapi';
+  static const _bball =
+      'https://games.mobileapi.hupu.com/1/8.2.10/basketballapi';
   static const _football = 'https://football-api.hupu.com/3/8.0.73';
   static const _scoreApi =
       'https://games.mobileapi.hupu.com/1/8.0.99/bplcommentapi/bpl/score_tree';
@@ -397,8 +460,10 @@ class HupuApi {
 
   static Future<String> _scoreGet(String url) async {
     final req = await _client.getUrl(Uri.parse(url));
-    req.headers.set('User-Agent',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+    req.headers.set(
+      'User-Agent',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    );
     req.headers.set('Accept', 'application/json, text/plain, */*');
     req.headers.set('Referer', 'https://m.hupu.com/score/detail.html');
     if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
@@ -432,7 +497,8 @@ class HupuApi {
       final pm = _firstOf(info, 'plusMinus');
       if (pm.isNotEmpty) {
         tail.add(
-            '正负 ${pm.startsWith('-') || pm.startsWith('+') || pm == '0' ? pm : '+$pm'}');
+          '正负 ${pm.startsWith('-') || pm.startsWith('+') || pm == '0' ? pm : '+$pm'}',
+        );
       }
       final mins = _firstOf(info, 'minutes');
       if (mins.isNotEmpty) tail.add(mins);
@@ -458,14 +524,17 @@ class HupuApi {
   }
 
   static Future<(String, String)> _resolveMatchNode(
-      String bizType, String bizNo) async {
+    String bizType,
+    String bizNo,
+  ) async {
     var type = bizType;
     var no = bizNo;
     for (var n = 0; n < 3; n++) {
       if (type.endsWith('_match') || type.endsWith('_first')) return (type, no);
       try {
         final body = await _scoreGet(
-            '$_scoreApi/getSelfByBizKey?outBizType=$type&outBizNo=$no');
+          '$_scoreApi/getSelfByBizKey?outBizType=$type&outBizNo=$no',
+        );
         final links = l(m(m(jsonDecode(body))['data'])['linkNodes']);
         Map<String, dynamic>? parent;
         for (final e in links) {
@@ -487,7 +556,9 @@ class HupuApi {
 
   /// 整场评分榜：上溯比赛级节点，电竞多局聚合
   static Future<Map<String, dynamic>> scoreBoard(
-      String bizType, String bizNo) async {
+    String bizType,
+    String bizNo,
+  ) async {
     if (bizType.isEmpty || bizNo.isEmpty) {
       return {'title': '', 'raterText': '', 'items': [], 'groups': []};
     }
@@ -496,9 +567,12 @@ class HupuApi {
   }
 
   static Future<Map<String, dynamic>> _scoreBoardByNode(
-      String mt, String mn) async {
+    String mt,
+    String mn,
+  ) async {
     final body = await _scoreGet(
-        '$_scoreApi/getCurAndSubNodeByBizKey?outBizType=$mt&outBizNo=$mn&relation=CHILD&page=1&pageSize=100');
+      '$_scoreApi/getCurAndSubNodeByBizKey?outBizType=$mt&outBizNo=$mn&relation=CHILD&page=1&pageSize=100',
+    );
     final data = m(m(jsonDecode(body))['data']);
     final self = m(m(data['self'])['node']);
     final raters = i(self['summedScorePersonCount']);
@@ -519,11 +593,14 @@ class HupuApi {
         try {
           final sub = await _scoreBoardByNode(bt, bn);
           for (final it in l(sub['items'])) {
-            final item = Map<String, String>.from(m(it).map(
-                (k, v) => MapEntry(k, s(v))));
+            final item = Map<String, String>.from(
+              m(it).map((k, v) => MapEntry(k, s(v))),
+            );
             if (boName.isNotEmpty) {
-              item['stats'] =
-                  [boName, item['stats'] ?? ''].where((x) => x.isNotEmpty).join(' · ');
+              item['stats'] = [
+                boName,
+                item['stats'] ?? '',
+              ].where((x) => x.isNotEmpty).join(' · ');
             }
             merged.add(item);
           }
@@ -553,9 +630,9 @@ class HupuApi {
         'bizType': s(node['bizType']),
         'bizNo': s(node['bizId']),
         'name': s(node['name']),
-        'logo': normUrl(l(node['image']).isEmpty
-            ? ''
-            : s(l(node['image']).first)),
+        'logo': normUrl(
+          l(node['image']).isEmpty ? '' : s(l(node['image']).first),
+        ),
         'teamLogo': normUrl(_firstOf(info, 'teamLogo')),
         'score': score == 0 ? '' : score.toStringAsFixed(1),
         'scoreCount': '$count',
@@ -577,10 +654,13 @@ class HupuApi {
   }
 
   static Future<List<Map<String, String>>> _scoreGroups(
-      String mt, String mn) async {
+    String mt,
+    String mn,
+  ) async {
     try {
-      final body =
-          await _scoreGet('$_scoreApi/getSubGroups?outBizType=$mt&outBizNo=$mn');
+      final body = await _scoreGet(
+        '$_scoreApi/getSubGroups?outBizType=$mt&outBizNo=$mn',
+      );
       final out = <Map<String, String>>[];
       for (final e in l(m(jsonDecode(body))['data'])) {
         final o = m(e);
@@ -606,9 +686,12 @@ class HupuApi {
   }
 
   static Future<Map<String, String>> scoreItemDetail(
-      String bizType, String bizNo) async {
+    String bizType,
+    String bizNo,
+  ) async {
     final body = await _scoreGet(
-        '$_scoreApi/getSelfByBizKey?outBizType=$bizType&outBizNo=$bizNo');
+      '$_scoreApi/getSelfByBizKey?outBizType=$bizType&outBizNo=$bizNo',
+    );
     final node = m(m(m(jsonDecode(body))['data'])['detail']);
     final info = m(node['infoJson']);
     var label = '';
@@ -617,7 +700,8 @@ class HupuApi {
     return {
       'name': s(node['name']),
       'logo': normUrl(
-          l(node['image']).isEmpty ? '' : s(l(node['image']).first)),
+        l(node['image']).isEmpty ? '' : s(l(node['image']).first),
+      ),
       'teamLogo': normUrl(_firstOf(info, 'teamLogo')),
       'stats': _buildStats(info),
       'label': label,
@@ -659,14 +743,17 @@ class HupuApi {
   }
 
   static Future<List<Map<String, String>>> scoreComments(
-      String bizType, String bizNo,
-      {bool hottest = true}) async {
+    String bizType,
+    String bizNo, {
+    bool hottest = true,
+  }) async {
     final out = <Map<String, String>>[];
     final seen = <String>{};
     if (hottest) {
       try {
         final body = await _scoreGet(
-            '$_commentApi/list/primarySingleRow/hottest?outBizType=$bizType&outBizNo=$bizNo&clientCode=&cid=');
+          '$_commentApi/list/primarySingleRow/hottest?outBizType=$bizType&outBizNo=$bizNo&clientCode=&cid=',
+        );
         for (final e in l(m(jsonDecode(body))['data'])) {
           final c = _parseScoreComment(m(e));
           if (c['content']!.isNotEmpty && seen.add(c['commentId']!)) {
@@ -678,7 +765,8 @@ class HupuApi {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final body = await _scoreGet(
-        '$_commentApi/list/primarySingleRow?outBizType=$bizType&outBizNo=$bizNo&order=desc&queryType=latest&publishTime=$now&page=1&pageSize=50&clientCode=&cid=');
+      '$_commentApi/list/primarySingleRow?outBizType=$bizType&outBizNo=$bizNo&order=desc&queryType=latest&publishTime=$now&page=1&pageSize=50&clientCode=&cid=',
+    );
     for (final e in l(m(m(jsonDecode(body))['data'])['comments'])) {
       final c = _parseScoreComment(m(e));
       if (c['content']!.isNotEmpty && seen.add(c['commentId']!)) out.add(c);
@@ -686,15 +774,21 @@ class HupuApi {
     return out;
   }
 
-  static Future<String?> _writeScore(String path, Map<String, dynamic> body,
-      {String version = '8.0.99'}) async {
+  static Future<String?> _writeScore(
+    String path,
+    Map<String, dynamic> body, {
+    String version = '8.0.99',
+  }) async {
     if (cookie.isEmpty) return '请先登录';
     var v = version;
     for (var attempt = 0; attempt < 7; attempt++) {
-      final req = await _client.postUrl(Uri.parse(
-          'https://games.mobileapi.hupu.com/1/$v/bplcommentapi$path'));
-      req.headers.set('User-Agent',
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+      final req = await _client.postUrl(
+        Uri.parse('https://games.mobileapi.hupu.com/1/$v/bplcommentapi$path'),
+      );
+      req.headers.set(
+        'User-Agent',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      );
       req.headers.set('Referer', 'https://m.hupu.com/score/detail.html');
       req.headers.set('Origin', 'https://m.hupu.com');
       req.headers.contentType = ContentType.json;
@@ -730,23 +824,30 @@ class HupuApi {
       }, version: '8.2.99');
 
   static Future<String?> deleteScore(String bizType, String bizNo) =>
-      _writeScore('/bpl/user/record/comment/delete',
-          {'outBizType': bizType, 'outBizNo': bizNo, 'type': 'score'});
+      _writeScore('/bpl/user/record/comment/delete', {
+        'outBizType': bizType,
+        'outBizNo': bizNo,
+        'type': 'score',
+      });
 
   static Future<String?> publishScoreComment(
-          String bizType, String bizNo, String content) =>
-      _writeScore('/bpl/comment/m/publish', {
-        'content': content,
-        'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
-        'subjectId': '',
-        'source': 'm',
-      });
+    String bizType,
+    String bizNo,
+    String content,
+  ) => _writeScore('/bpl/comment/m/publish', {
+    'content': content,
+    'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
+    'subjectId': '',
+    'source': 'm',
+  });
 
   static Future<String?> lightScoreComment(
-          String subjectId, String commentId, bool on) =>
-      _writeScore(on ? '/bpl/comment/light' : '/bpl/comment/cancelLight', {
-        'commentKey': {'subjectId': subjectId, 'commentId': commentId}
-      });
+    String subjectId,
+    String commentId,
+    bool on,
+  ) => _writeScore(on ? '/bpl/comment/light' : '/bpl/comment/cancelLight', {
+    'commentKey': {'subjectId': subjectId, 'commentId': commentId},
+  });
 
   static Future<Map<String, dynamic>> _result(String url) async {
     final body = await get(url, app: true);
@@ -813,12 +914,16 @@ class HupuApi {
       out['awayName'] = s(info['awayTeamName']).isEmpty
           ? out['awayName']
           : s(info['awayTeamName']);
-      out['homeLogo'] = normUrl(s(info['homeTeamLogo']).isEmpty
-          ? s(out['homeLogo'])
-          : s(info['homeTeamLogo']));
-      out['awayLogo'] = normUrl(s(info['awayTeamLogo']).isEmpty
-          ? s(out['awayLogo'])
-          : s(info['awayTeamLogo']));
+      out['homeLogo'] = normUrl(
+        s(info['homeTeamLogo']).isEmpty
+            ? s(out['homeLogo'])
+            : s(info['homeTeamLogo']),
+      );
+      out['awayLogo'] = normUrl(
+        s(info['awayTeamLogo']).isEmpty
+            ? s(out['awayLogo'])
+            : s(info['awayTeamLogo']),
+      );
       if (info['homeScore'] != null) out['homeScore'] = s(info['homeScore']);
       if (info['awayScore'] != null) out['awayScore'] = s(info['awayScore']);
       out['competition'] = s(info['competitionTypeCn']).isEmpty
@@ -826,8 +931,8 @@ class HupuApi {
           : '${s(info['competitionTypeCn'])}${s(info['competitionStageDesc'])}';
       out['statusDesc'] = s(m(info['frontEndMatchStatus'])['desc']).isEmpty
           ? (s(info['matchStatusChinese']).isEmpty
-              ? match.statusDesc
-              : s(info['matchStatusChinese']))
+                ? match.statusDesc
+                : s(info['matchStatusChinese']))
           : s(m(info['frontEndMatchStatus'])['desc']);
       final meta = <String>[
         if (s(info['matchTime']).isNotEmpty) s(info['matchTime']),
@@ -846,9 +951,9 @@ class HupuApi {
               'playerId': s(o['playerId']),
               'name': s(o['name']),
               'alias': s(o['alias']),
-              'logo': normUrl(s(o['logoUrl']).isEmpty
-                  ? s(o['photo'])
-                  : s(o['logoUrl'])),
+              'logo': normUrl(
+                s(o['logoUrl']).isEmpty ? s(o['photo']) : s(o['logoUrl']),
+              ),
               'number': s(o['number']),
               'position': s(o['position']),
               'starter': i(o['starter']) == 1 ? '首发' : '',
@@ -872,11 +977,13 @@ class HupuApi {
               'scoreCount': s(o['userScoreCount']),
             };
           })
-          .where((x) =>
-              x['name']!.isNotEmpty &&
-              !x['playerId']!.contains('-team-') &&
-              x['name'] != '命中率' &&
-              !x['name']!.endsWith('总计'))
+          .where(
+            (x) =>
+                x['name']!.isNotEmpty &&
+                !x['playerId']!.contains('-team-') &&
+                x['name'] != '命中率' &&
+                !x['name']!.endsWith('总计'),
+          )
           .toList();
       out['homeBox'] = box(players['homePlayers']);
       out['awayBox'] = box(players['awayPlayers']);
@@ -909,9 +1016,9 @@ class HupuApi {
             if (i(m(e)['time']) <= i(qo['end'])) endEv = m(e);
           }
           if (endEv == null) continue;
-          labels.add(s(qo['quarter'])
-              .replaceFirst('第', '')
-              .replaceFirst('节', ''));
+          labels.add(
+            s(qo['quarter']).replaceFirst('第', '').replaceFirst('节', ''),
+          );
           home.add('${(i(endEv['homeScore']) - prevH).clamp(0, 999)}');
           away.add('${(i(endEv['awayScore']) - prevA).clamp(0, 999)}');
           prevH = i(endEv['homeScore']);
@@ -919,8 +1026,12 @@ class HupuApi {
         }
         if (labels.isNotEmpty) {
           labels.add('总分');
-          home.add(s(out['homeScore']).isEmpty ? '$prevH' : s(out['homeScore']));
-          away.add(s(out['awayScore']).isEmpty ? '$prevA' : s(out['awayScore']));
+          home.add(
+            s(out['homeScore']).isEmpty ? '$prevH' : s(out['homeScore']),
+          );
+          away.add(
+            s(out['awayScore']).isEmpty ? '$prevA' : s(out['awayScore']),
+          );
           out['quarter'] = {'labels': labels, 'home': home, 'away': away};
         }
       }
@@ -979,50 +1090,56 @@ class HupuApi {
           .where((x) => x['name']!.isNotEmpty)
           .toList();
       List<Map<String, String>> lineupPlayers(
-          Map<String, dynamic> dto, String key, String tag) {
-        return l(dto[key]).map((e) {
-          final item = m(e);
-          final p = m(item['playerDTO']);
-          final evs = <String>[];
-          for (final ev in l(item['eventList'])) {
-            final eo = m(ev);
-            final min = "${s(eo['timeMin'])}'";
-            switch (s(eo['eventCode'])) {
-              case 'GOAL':
-              case 'PENALTY_GOAL':
-                evs.add('⚽ $min');
-              case 'OWN_GOAL':
-                evs.add('⚽(乌龙) $min');
-              case 'ASSIST':
-                evs.add('👟 $min');
-              case 'YELLOW_CARD':
-                evs.add('🟨 $min');
-              case 'RED_CARD':
-              case 'YELLOW_RED_CARD':
-                evs.add('🟥 $min');
-              case 'SUBSTITUTION_IN':
-                evs.add('⬆️ $min');
-              case 'SUBSTITUTION_OUT':
-                evs.add('⬇️ $min');
-            }
-          }
-          return {
-            'playerId': s(p['playerId']).isEmpty
-                ? s(p['newId'])
-                : s(p['playerId']),
-            'name': s(p['name']),
-            'logo': normUrl(s(p['avatar'])),
-            'number': s(item['shirtNumber']).isEmpty
-                ? s(p['shirtNumber'])
-                : s(item['shirtNumber']),
-            'position': s(item['position']).isEmpty
-                ? s(p['position'])
-                : s(item['position']),
-            'starter': tag,
-            'score': s(item['rating']),
-            'stats': evs.join(' '),
-          };
-        }).where((x) => x['name']!.isNotEmpty).toList();
+        Map<String, dynamic> dto,
+        String key,
+        String tag,
+      ) {
+        return l(dto[key])
+            .map((e) {
+              final item = m(e);
+              final p = m(item['playerDTO']);
+              final evs = <String>[];
+              for (final ev in l(item['eventList'])) {
+                final eo = m(ev);
+                final min = "${s(eo['timeMin'])}'";
+                switch (s(eo['eventCode'])) {
+                  case 'GOAL':
+                  case 'PENALTY_GOAL':
+                    evs.add('⚽ $min');
+                  case 'OWN_GOAL':
+                    evs.add('⚽(乌龙) $min');
+                  case 'ASSIST':
+                    evs.add('👟 $min');
+                  case 'YELLOW_CARD':
+                    evs.add('🟨 $min');
+                  case 'RED_CARD':
+                  case 'YELLOW_RED_CARD':
+                    evs.add('🟥 $min');
+                  case 'SUBSTITUTION_IN':
+                    evs.add('⬆️ $min');
+                  case 'SUBSTITUTION_OUT':
+                    evs.add('⬇️ $min');
+                }
+              }
+              return {
+                'playerId': s(p['playerId']).isEmpty
+                    ? s(p['newId'])
+                    : s(p['playerId']),
+                'name': s(p['name']),
+                'logo': normUrl(s(p['avatar'])),
+                'number': s(item['shirtNumber']).isEmpty
+                    ? s(p['shirtNumber'])
+                    : s(item['shirtNumber']),
+                'position': s(item['position']).isEmpty
+                    ? s(p['position'])
+                    : s(item['position']),
+                'starter': tag,
+                'score': s(item['rating']),
+                'stats': evs.join(' '),
+              };
+            })
+            .where((x) => x['name']!.isNotEmpty)
+            .toList();
       }
 
       final lineups = <Map<String, dynamic>>[];
@@ -1046,7 +1163,8 @@ class HupuApi {
       for (final rel in ['BATTLE_REPORT', 'HALF_BATTLE_REPORT']) {
         try {
           final r = await _result(
-              '$_bball/news/battleReport?relationId=${match.id}&relationType=$rel');
+            '$_bball/news/battleReport?relationId=${match.id}&relationType=$rel',
+          );
           if (s(r['beginContent']).isNotEmpty) {
             out['report'] = stripHtml(s(r['beginContent']));
             break;
@@ -1075,8 +1193,10 @@ class HupuApi {
 
   /// 球员详情：资料/赛季数据/逐场/生涯/投篮热区/荣誉
   static Future<Map<String, dynamic>> playerDetail(
-      String playerId, String league,
-      {String season = ''}) async {
+    String playerId,
+    String league, {
+    String season = '',
+  }) async {
     final lg = league.toUpperCase();
     final seasonQ = season.isEmpty ? '' : '&season=$season';
     final results = await Future.wait([
@@ -1085,33 +1205,37 @@ class HupuApi {
       _result('$_bball/player/leagueSeason?playerId=$playerId&leagueType=$lg')
           .catchError((_) => <String, dynamic>{}),
       _result(
-              '$_bball/playerSeasonStats?competitionLeagueType=$lg&competitionType=$lg&playerId=$playerId$seasonQ')
-          .catchError((_) => <String, dynamic>{}),
+        '$_bball/playerSeasonStats?competitionLeagueType=$lg&competitionType=$lg&playerId=$playerId$seasonQ',
+      ).catchError((_) => <String, dynamic>{}),
       _result(
-              '$_bball/playerAllMatchStats?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg$seasonQ')
-          .catchError((_) => <String, dynamic>{}),
+        '$_bball/playerAllMatchStats?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg$seasonQ',
+      ).catchError((_) => <String, dynamic>{}),
       _result(
-              '$_bball/playerAllSeasonStats?competitionLeagueType=$lg&competitionType=$lg&playerId=$playerId')
-          .catchError((_) => <String, dynamic>{}),
+        '$_bball/playerAllSeasonStats?competitionLeagueType=$lg&competitionType=$lg&playerId=$playerId',
+      ).catchError((_) => <String, dynamic>{}),
       _result(
-              '$_bball/shootHotMap?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg$seasonQ')
-          .catchError((_) => <String, dynamic>{}),
+        '$_bball/shootHotMap?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg$seasonQ',
+      ).catchError((_) => <String, dynamic>{}),
       _result('$_bball/playerInfo?playerId=$playerId&leagueType=$lg')
           .catchError((_) => <String, dynamic>{}),
       _result(
-              '$_bball/playerAwardList?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg')
-          .catchError((_) => <String, dynamic>{}),
+        '$_bball/playerAwardList?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg',
+      ).catchError((_) => <String, dynamic>{}),
     ]);
     final head = m((results[0] as Map<String, dynamic>)['player']);
     final info = results[6] as Map<String, dynamic>;
     final profile = {...head, ...info};
     var seasons = <String>[];
     var currentSeason = season;
-    for (final e
-        in l((results[1] as Map<String, dynamic>)['leagueSeasonList'])) {
+    for (final e in l(
+      (results[1] as Map<String, dynamic>)['leagueSeasonList'],
+    )) {
       final o = m(e);
       if (s(o['league']).toUpperCase() == lg || seasons.isEmpty) {
-        seasons = l(o['switchSeasonList']).map(s).where((x) => x.isNotEmpty).toList();
+        seasons = l(o['switchSeasonList'])
+            .map(s)
+            .where((x) => x.isNotEmpty)
+            .toList();
         if (currentSeason.isEmpty) currentSeason = s(o['currentSeason']);
         if (s(o['league']).toUpperCase() == lg) break;
       }
@@ -1137,8 +1261,9 @@ class HupuApi {
     }
     // 逐场
     var gameLog = <String, dynamic>{'headers': [], 'rows': []};
-    for (final e
-        in l((results[3] as Map<String, dynamic>)['statsClassifyList'])) {
+    for (final e in l(
+      (results[3] as Map<String, dynamic>)['statsClassifyList'],
+    )) {
       final t = _parseTable(m(e));
       if ((t['rows'] as List).isNotEmpty) {
         gameLog = t;
@@ -1147,8 +1272,9 @@ class HupuApi {
     }
     // 生涯历年
     var career = <String, dynamic>{'headers': [], 'rows': []};
-    final stageMap =
-        m((results[4] as Map<String, dynamic>)['competitionStageMap']);
+    final stageMap = m(
+      (results[4] as Map<String, dynamic>)['competitionStageMap'],
+    );
     final reg = m(stageMap['REGULAR'] ?? stageMap.values.firstOrNull);
     final classify = m(reg['statsClassifyMap']);
     final avg = m(classify['AVG'] ?? classify.values.firstOrNull);
@@ -1162,6 +1288,7 @@ class HupuApi {
             'fgm': s(o['fgm']),
             'fgp': s(o['fgp']),
             'color': s(o['color']),
+            'level': s(o['level']),
           };
         })
         .toList();
@@ -1169,9 +1296,11 @@ class HupuApi {
         .map((e) {
           final o = m(e);
           final years = l(o['awardDetailList'])
-              .map((d) => s(m(d)['season']).isEmpty
-                  ? s(m(d)['awardDate'])
-                  : s(m(d)['season']))
+              .map(
+                (d) => s(m(d)['season']).isEmpty
+                    ? s(m(d)['awardDate'])
+                    : s(m(d)['season']),
+              )
               .where((x) => x.isNotEmpty)
               .join('、');
           return {
@@ -1221,12 +1350,17 @@ class HupuApi {
     };
   }
 
-  static Future<Map<String, dynamic>> userSpace(String uid,
-      {int tab = 0, String maxTime = '0'}) async {
+  static Future<Map<String, dynamic>> userSpace(
+    String uid, {
+    int tab = 0,
+    String maxTime = '0',
+  }) async {
     Future<Map<String, dynamic>> fetchJson(String url) async {
       final req = await _client.getUrl(Uri.parse(url));
-      req.headers.set('User-Agent',
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+      req.headers.set(
+        'User-Agent',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      );
       req.headers.set('Referer', 'https://my.hupu.com/');
       if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
       final resp = await req.close().timeout(const Duration(seconds: 20));
@@ -1234,7 +1368,8 @@ class HupuApi {
     }
 
     final profileRoot = await fetchJson(
-        'https://my.hupu.com/pcmapi/pc/space/v1/getUserInfo?euid=$uid');
+      'https://my.hupu.com/pcmapi/pc/space/v1/getUserInfo?euid=$uid',
+    );
     final d = m(profileRoot['data']);
     final profile = {
       'name': s(d['nickname']),
@@ -1251,15 +1386,19 @@ class HupuApi {
     };
     if (tab == 0) {
       final root = await fetchJson(
-          'https://my.hupu.com/pcmapi/pc/space/v1/getThreadList?euid=$uid&maxTime=$maxTime&page=1&pageSize=20');
+        'https://my.hupu.com/pcmapi/pc/space/v1/getThreadList?euid=$uid&maxTime=$maxTime&page=1&pageSize=20',
+      );
       final list = l(root['data']);
       final posts = list
           .map((e) {
             final o = m(e);
-            return Post(s(o['tid']), s(o['title']),
-                label: s(o['topic_name']),
-                replies: i(o['replies']),
-                lights: i(o['lights']));
+            return Post(
+              s(o['tid']),
+              s(o['title']),
+              label: s(o['topic_name']),
+              replies: i(o['replies']),
+              lights: i(o['lights']),
+            );
           })
           .where((x) => x.tid.isNotEmpty && x.title.isNotEmpty)
           .toList();
@@ -1272,18 +1411,22 @@ class HupuApi {
       };
     }
     final root = await fetchJson(
-        'https://my.hupu.com/pcmapi/pc/space/v1/getReplyList?euid=$uid&maxTime=$maxTime&page=1&pageSize=20');
+      'https://my.hupu.com/pcmapi/pc/space/v1/getReplyList?euid=$uid&maxTime=$maxTime&page=1&pageSize=20',
+    );
     final data = m(root['data']);
-    final replies = l(data['replyWithQuoteDtoList']).map((e) {
-      final o = m(e);
-      final post = m(o['post'] ?? o);
-      return {
-        'tid': s(o['tid'] ?? post['tid']),
-        'title': s(o['title']),
-        'content': stripHtml(s(post['content'] ?? o['content'])),
-        'lights': s(o['lightNum']),
-      };
-    }).where((x) => x['content']!.isNotEmpty).toList();
+    final replies = l(data['replyWithQuoteDtoList'])
+        .map((e) {
+          final o = m(e);
+          final post = m(o['post'] ?? o);
+          return {
+            'tid': s(o['tid'] ?? post['tid']),
+            'title': s(o['title']),
+            'content': stripHtml(s(post['content'] ?? o['content'])),
+            'lights': s(o['lightNum']),
+          };
+        })
+        .where((x) => x['content']!.isNotEmpty)
+        .toList();
     return {
       'profile': profile,
       'posts': [],

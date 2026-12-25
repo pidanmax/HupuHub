@@ -2,7 +2,9 @@
 build/
 .packages
 pubspec.lock
-android/
+android/.gradle/
+android/local.properties
+android/app/build/
 windows/
 ios/
 macos/
@@ -10,3 +12,5 @@ linux/
 web/
 *.iml
 .idea/
+
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java

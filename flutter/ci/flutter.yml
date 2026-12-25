@@ -17,9 +17,14 @@ jobs:
           flutter create --platforms=android,windows --project-name hupuhub .
           cat assets/icon-b64/icon.part*.b64 | base64 -d > assets/icon.png
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            mkdir -p android/app/src/main/res/mipmap-$d
+            mkdir -p android/app/src/main/res/mipmap-$d android/app/src/main/res/drawable-$d
             cat assets/icon-b64/mipmap-$d.part*.b64 | base64 -d > android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cat assets/icon-b64/foreground-$d.part*.b64 | base64 -d > android/app/src/main/res/drawable-$d/ic_launcher_foreground.png
           done
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/values
+          printf '%s' '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#EA0E20</color></resources>' > android/app/src/main/res/values/ic_launcher_colors.xml
+          for n in ic_launcher ic_launcher_round; do printf '%s' '<?xml version="1.0" encoding="utf-8"?><adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@drawable/ic_launcher_foreground"/></adaptive-icon>' > android/app/src/main/res/mipmap-anydpi-v26/$n.xml; done
+          grep -q roundIcon android/app/src/main/AndroidManifest.xml || sed -i 's|android:icon="@mipmap/ic_launcher"|android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"|' android/app/src/main/AndroidManifest.xml || true
           sed -i 's/android:label="hupuhub"/android:label="HupuHub"/' android/app/src/main/AndroidManifest.xml || true
           grep -q INTERNET android/app/src/main/AndroidManifest.xml || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
       - name: Build APK
