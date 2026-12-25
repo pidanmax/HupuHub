@@ -2,11 +2,13 @@ package com.hupux.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +31,7 @@ import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -52,6 +56,15 @@ fun ZoneListScreen(
     var query by remember { mutableStateOf("") }
     var selectedCategoryId by remember { mutableStateOf<Int?>(null) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+
+    // 刷新并回顶部（↻ 按钮与双击顶栏空白区共用）
+    val refreshAndTop: () -> Unit = {
+        reloadKey++
+        scope.launch { runCatching { gridState.animateScrollToItem(0) } }
+    }
+    val latestRefreshAndTop by rememberUpdatedState(refreshAndTop)
 
     val followed: List<FollowedZoneEntity> = if (followedRepo != null) {
         val state by followedRepo.getAll().collectAsState(initial = emptyList())
@@ -119,7 +132,16 @@ fun ZoneListScreen(
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
+                // 顶栏空白区双击刷新回顶部（发现页无频道标签，分类钮单击要开菜单，
+                // 故双击入口放在顶栏空白处，与首页双击当前标签行为一致）
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = { latestRefreshAndTop() }
+                            )
+                        }
+                )
                 if (onLeagueClick != null) {
                     TextButton(onClick = onLeagueClick) {
                         Text("☰ 联赛榜单", fontSize = 13.sp, color = TextPrimary)
@@ -148,13 +170,22 @@ fun ZoneListScreen(
                         }
                     }
                 }
-                TextButton(onClick = { reloadKey++ }) {
+                TextButton(onClick = { refreshAndTop() }) {
                     Text("↻", fontSize = 16.sp, color = TextPrimary)
                 }
             }
             HorizontalDivider(thickness = 0.5.dp)
         }
 
+        PullRefreshContainer(
+            refreshing = loading && categories.isNotEmpty(),
+            atTop = {
+                gridState.firstVisibleItemIndex == 0 &&
+                    gridState.firstVisibleItemScrollOffset == 0
+            },
+            onRefresh = { if (!loading) reloadKey++ },
+            modifier = Modifier.weight(1f)
+        ) {
         when {
             loading && categories.isEmpty() -> LoadingStateOfficial()
             error != null && categories.isEmpty() ->
@@ -183,6 +214,7 @@ fun ZoneListScreen(
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 190.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -247,6 +279,7 @@ fun ZoneListScreen(
                     }
                 }
             }
+        }
         }
     }
 }
