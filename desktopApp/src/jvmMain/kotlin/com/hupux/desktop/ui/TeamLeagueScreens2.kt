@@ -42,6 +42,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
+@Composable
 internal fun MxTeamHistoryTab(
     data: MxTeamData,
     onPlayer: (String, String, List<Pair<String, String>>) -> Unit,
