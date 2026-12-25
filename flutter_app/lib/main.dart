@@ -942,9 +942,6 @@ class RootPage extends StatefulWidget {
 class _RootPageState extends State<RootPage> {
   int _index = 0;
   Timer? _unreadTimer;
-  double _lensPos = -10; // 液态玻璃长按放大镜位置（板块坐标，连续跟随手指）
-  bool _lensActive = false;
-  int _lensIndex = 0; // 长按拖动预览的板块，松手才切页
   final _pageCtrl = PageController();
 
   void _go(int n) {
@@ -1123,316 +1120,245 @@ class _RootPageState extends State<RootPage> {
           extendBody: !wide,
           bottomNavigationBar: wide
               ? null
-              : ValueListenableBuilder<String>(
-                  valueListenable: bottomStyle,
-                  builder: (_, style, __) => SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(28),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(
-                            sigmaX: style == 'liquid' ? 28 : 18,
-                            sigmaY: style == 'liquid' ? 28 : 18,
-                          ),
-                          child: Container(
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: style == 'liquid'
-                                  ? null
-                                  : (Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? Colors.black
-                                            : Colors.white)
-                                        .withValues(alpha: 0.82),
-                              borderRadius: BorderRadius.circular(28),
-                              border: Border.all(
-                                color: Colors.white.withValues(
-                                  alpha: style == 'liquid' ? 0.65 : 0.35,
-                                ),
-                                width: style == 'liquid' ? 1.2 : 1,
-                              ),
-                              gradient: style == 'liquid'
-                                  ? LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        Colors.white.withValues(alpha: 0.35),
-                                        Colors.white.withValues(alpha: 0.05),
-                                        const Color(kRed)
-                                            .withValues(alpha: 0.08),
-                                      ],
-                                    )
-                                  : null,
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 16,
-                                  offset: Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            child: LayoutBuilder(
-                              builder: (context, constraints) {
-                                void pick(double dx) {
-                                  final itemW = constraints.maxWidth / 6;
-                                  final pos = dx / itemW - 0.5;
-                                  final n = (dx / itemW).floor().clamp(0, 5);
-                                  setState(() {
-                                    _lensPos = pos.clamp(-0.5, 5.5);
-                                    _lensActive = true;
-                                    if (n != _lensIndex) {
-                                      HapticFeedback.selectionClick();
-                                      _lensIndex = n;
-                                    }
-                                  });
-                                }
+              : _GlassBottomBar(index: _index, onSelect: _go),
+        ),
+      ),
+    );
+  }
+}
 
-                                // 滑到哪里松手，就切到哪个界面：
-                                // 以松手时手指最终位置定目标，不用预览缓存
-                                void lensEnd([double? dx]) {
-                                  if (!_lensActive) return;
-                                  final itemW = constraints.maxWidth / 6;
-                                  final target = dx == null
-                                      ? _lensIndex
-                                      : (dx / itemW).floor().clamp(0, 5);
-                                  setState(() {
-                                    _lensActive = false;
-                                    _lensIndex = target;
-                                    _lensPos = target.toDouble();
-                                  });
-                                  _go(target);
-                                }
+/// 悬浮玻璃底栏：独立 StatefulWidget，滑动时只重建底栏本身，
+/// 不重建 RootPage/PageView（旧实现每帧 setState 重建全部页面致卡顿）；
+/// 单一 pan 手势接管（旧实现长按+横拖+子 InkWell 点击三方竞技致触控失效），
+/// 按下即跟随，滑到哪里松手就切到哪个界面，轻点同样生效。
+class _GlassBottomBar extends StatefulWidget {
+  final int index;
+  final ValueChanged<int> onSelect;
+  const _GlassBottomBar({required this.index, required this.onSelect});
+  @override
+  State<_GlassBottomBar> createState() => _GlassBottomBarState();
+}
 
-                                void lensCancel() {
-                                  if (!_lensActive) return;
-                                  setState(() => _lensActive = false);
-                                }
+class _GlassBottomBarState extends State<_GlassBottomBar> {
+  static const _labels = ['首页', '发现', '评分', '搜索', '我的', '设置'];
+  static const _icons = [
+    Icons.home_outlined,
+    Icons.explore_outlined,
+    Icons.star_outline,
+    Icons.search,
+    Icons.person_outline,
+    Icons.settings_outlined,
+  ];
+  static const _iconsOn = [
+    Icons.home,
+    Icons.explore,
+    Icons.star,
+    Icons.search,
+    Icons.person,
+    Icons.settings,
+  ];
+  double _lensPos = -10;
+  int _lensIndex = 0;
+  bool _active = false;
+  double _dx = 0;
+  double _width = 1;
 
-                                return GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onLongPressStart: (d) =>
-                                      pick(d.localPosition.dx),
-                                  onLongPressMoveUpdate: (d) =>
-                                      pick(d.localPosition.dx),
-                                  onLongPressEnd: (d) => lensEnd(d.localPosition.dx),
-                                  onLongPressCancel: lensCancel,
-                                  onHorizontalDragStart: (d) =>
-                                      pick(d.localPosition.dx),
-                                  onHorizontalDragUpdate: (d) =>
-                                      pick(d.localPosition.dx),
-                                  onHorizontalDragEnd: (_) => lensEnd(),
-                                  onHorizontalDragCancel: lensCancel,
-                                  child: Stack(
-                                    children: [
-                                      // 凸透镜胶囊：连续跟随手指，带液态滞后
-                                      AnimatedPositioned(
-                                        duration: const Duration(
-                                          milliseconds: 90,
-                                        ),
-                                        curve: Curves.easeOutCubic,
-                                        left:
-                                            (_lensPos + 0.5) *
-                                                (constraints.maxWidth / 6) -
-                                            (constraints.maxWidth / 6 - 6) / 2,
-                                        top: 5,
-                                        bottom: 5,
-                                        width: constraints.maxWidth / 6 - 6,
-                                        child: AnimatedOpacity(
-                                          duration: const Duration(
-                                            milliseconds: 180,
+  void _pick(double dx) {
+    _dx = dx;
+    final itemW = _width / 6;
+    final n = (dx / itemW).floor().clamp(0, 5);
+    if (n != _lensIndex && _active) HapticFeedback.selectionClick();
+    setState(() {
+      _active = true;
+      _lensIndex = n;
+      _lensPos = (dx / itemW - 0.5).clamp(-0.5, 5.5);
+    });
+  }
+
+  void _end() {
+    if (!_active) return;
+    final target = (_dx / (_width / 6)).floor().clamp(0, 5);
+    setState(() {
+      _active = false;
+      _lensIndex = target;
+      _lensPos = target.toDouble();
+    });
+    widget.onSelect(target); // 滑到哪里松手，就切到哪个界面
+  }
+
+  void _cancel() {
+    if (_active) setState(() => _active = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ValueListenableBuilder<String>(
+      valueListenable: bottomStyle,
+      builder: (_, style, __) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: style == 'liquid' ? 28 : 18,
+                sigmaY: style == 'liquid' ? 28 : 18,
+              ),
+              child: Container(
+                height: 64,
+                decoration: BoxDecoration(
+                  color: style == 'liquid'
+                      ? null
+                      : (dark ? Colors.black : Colors.white)
+                            .withValues(alpha: 0.82),
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: Colors.white.withValues(
+                      alpha: style == 'liquid' ? 0.65 : 0.35,
+                    ),
+                    width: style == 'liquid' ? 1.2 : 1,
+                  ),
+                  gradient: style == 'liquid'
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Colors.white.withValues(alpha: 0.35),
+                            Colors.white.withValues(alpha: 0.05),
+                            const Color(kRed).withValues(alpha: 0.08),
+                          ],
+                        )
+                      : null,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    _width = constraints.maxWidth;
+                    final itemW = _width / 6;
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanDown: (d) => _pick(d.localPosition.dx),
+                      onPanUpdate: (d) => _pick(d.localPosition.dx),
+                      onPanEnd: (_) => _end(),
+                      onPanCancel: _cancel,
+                      child: IgnorePointer(
+                        child: Stack(
+                          children: [
+                            AnimatedPositioned(
+                              duration: const Duration(milliseconds: 90),
+                              curve: Curves.easeOutCubic,
+                              left: (_lensPos + 0.5) * itemW - (itemW - 6) / 2,
+                              top: 5,
+                              bottom: 5,
+                              width: itemW - 6,
+                              child: AnimatedOpacity(
+                                duration: const Duration(milliseconds: 180),
+                                opacity: _active ? 1 : 0,
+                                child: AnimatedScale(
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutBack,
+                                  scale: _active ? 1.12 : 0.8,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(24),
+                                      gradient: RadialGradient(
+                                        center: const Alignment(-0.45, -0.65),
+                                        radius: 1.15,
+                                        colors: [
+                                          Colors.white.withValues(
+                                            alpha: style == 'liquid'
+                                                ? 0.85
+                                                : 0.55,
                                           ),
-                                          opacity: _lensActive ? 1 : 0,
-                                          child: AnimatedScale(
-                                            duration: const Duration(
-                                              milliseconds: 220,
-                                            ),
-                                            curve: Curves.easeOutBack,
-                                            scale: _lensActive ? 1.12 : 0.8,
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                borderRadius:
-                                                    BorderRadius.circular(24),
-                                                gradient: RadialGradient(
-                                                  center: const Alignment(
-                                                    -0.45,
-                                                    -0.65,
-                                                  ),
-                                                  radius: 1.15,
-                                                  colors: [
-                                                    Colors.white.withValues(
-                                                      alpha: style == 'liquid'
-                                                          ? 0.85
-                                                          : 0.55,
-                                                    ),
-                                                    Colors.white.withValues(
-                                                      alpha: 0.22,
-                                                    ),
-                                                    const Color(kRed)
-                                                        .withValues(
-                                                          alpha: 0.12,
-                                                        ),
-                                                  ],
-                                                ),
-                                                border: Border.all(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.9),
-                                                  width: 1.2,
-                                                ),
-                                                boxShadow: const [
-                                                  BoxShadow(
-                                                    color: Colors.black26,
-                                                    blurRadius: 12,
-                                                    offset: Offset(0, 4),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceAround,
-                                    children: [
-                                      for (var n = 0; n < 6; n++)
-                                        Expanded(
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(
-                                              24,
-                                            ),
-                                            onTap: () =>
-                                                _go(n),
-                                            child: Builder(
-                                              builder: (_) {
-                                                // 液态玻璃放大镜：长按滑动时图标按距离放大 + 凸透镜高光
-                                                final dist = (_lensPos - n)
-                                                    .abs();
-                                                final lens =
-                                                    style == 'liquid' &&
-                                                    _lensActive;
-                                                final sel = _lensActive
-                                                    ? n == _lensIndex
-                                                    : n == _index;
-                                                final scale = lens
-                                                    ? 1 +
-                                                          0.55 *
-                                                              math.exp(
-                                                                -dist *
-                                                                    dist *
-                                                                    1.7,
-                                                              )
-                                                    : 1.0;
-                                                return TweenAnimationBuilder<
-                                                  double
-                                                >(
-                                                  tween: Tween(end: scale),
-                                                  duration: const Duration(
-                                                    milliseconds: 160,
-                                                  ),
-                                                  curve: Curves.easeOutCubic,
-                                                  builder: (_, sc, child) =>
-                                                      Transform.translate(
-                                                        offset: Offset(
-                                                          0,
-                                                          -(sc - 1) * 14,
-                                                        ),
-                                                        child: Transform.scale(
-                                                          scale: sc,
-                                                          child: child,
-                                                        ),
-                                                      ),
-                                                  child: Container(
-                                                    margin:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 4,
-                                                          vertical: 5,
-                                                        ),
-                                                    decoration: null,
-                                                    child: Column(
-                                                      mainAxisAlignment:
-                                                          MainAxisAlignment
-                                                              .center,
-                                                      children: [
-                                                        ValueListenableBuilder<
-                                                          int
-                                                        >(
-                                                          valueListenable:
-                                                              unread,
-                                                          builder: (_, v, __) =>
-                                                              Badge(
-                                                                isLabelVisible:
-                                                                    n == 4 &&
-                                                                    v > 0,
-                                                                label: Text(
-                                                                  v > 99
-                                                                      ? '99+'
-                                                                      : '$v',
-                                                                ),
-                                                                child: Icon(
-                                                            sel
-                                                                ? _iconsOn[n]
-                                                                : _icons[n],
-                                                            size: 23,
-                                                            color: sel
-                                                                ? const Color(
-                                                                    kRed,
-                                                                  )
-                                                                : Theme.of(
-                                                                        context,
-                                                                      )
-                                                                      .colorScheme
-                                                                      .onSurfaceVariant,
-                                                                ),
-                                                              ),
-                                                        ),
-                                                        const SizedBox(
-                                                          height: 2,
-                                                        ),
-                                                        Text(
-                                                          _labels[n],
-                                                          style: TextStyle(
-                                                            fontSize: 11,
-                                                            fontWeight:
-                                                                sel
-                                                                ? FontWeight
-                                                                      .w700
-                                                                : FontWeight
-                                                                      .w400,
-                                                            color: sel
-                                                                ? const Color(
-                                                                    kRed,
-                                                                  )
-                                                                : Theme.of(
-                                                                        context,
-                                                                      )
-                                                                      .colorScheme
-                                                                      .onSurfaceVariant,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ),
+                                          Colors.white.withValues(alpha: 0.22),
+                                          const Color(
+                                            kRed,
+                                          ).withValues(alpha: 0.12),
                                         ],
                                       ),
-                                    ],
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.9,
+                                        ),
+                                        width: 1.2,
+                                      ),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black26,
+                                          blurRadius: 12,
+                                          offset: Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                );
-                              },
+                                ),
+                              ),
                             ),
-                          ),
+                            Row(
+                              children: [
+                                for (var n = 0; n < 6; n++)
+                                  Expanded(child: _item(context, n, style)),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
+              ),
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _item(BuildContext context, int n, String style) {
+    final dist = (_lensPos - n).abs();
+    final lens = style == 'liquid' && _active;
+    final sel = _active ? n == _lensIndex : n == widget.index;
+    final scale = lens ? 1 + 0.55 * math.exp(-dist * dist * 1.7) : 1.0;
+    final color = sel
+        ? const Color(kRed)
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: scale),
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+      builder: (_, sc, child) => Transform.translate(
+        offset: Offset(0, -(sc - 1) * 14),
+        child: Transform.scale(scale: sc, child: child),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          ValueListenableBuilder<int>(
+            valueListenable: unread,
+            builder: (_, v, __) => Badge(
+              isLabelVisible: n == 4 && v > 0,
+              label: Text(v > 99 ? '99+' : '$v'),
+              child: Icon(sel ? _iconsOn[n] : _icons[n], size: 23, color: color),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _labels[n],
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
