@@ -16,6 +16,8 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hupuhub/native")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // 应用私有持久目录（升级保留登录/设置），勿用 cacheDir
+                    "appDir" -> result.success(filesDir.absolutePath)
                     "pickImages" -> {
                         if (pendingResult != null) {
                             result.error("busy", "已有操作进行中", null)
