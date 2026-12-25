@@ -1078,16 +1078,16 @@ class _RootPageState extends State<RootPage> {
                           for (var n = 0; n < 6; n++)
                             ListTile(
                               dense: true,
-                              leading: Badge(
-                                isLabelVisible: n == 4,
-                                label: ValueListenableBuilder<int>(
-                                  valueListenable: unread,
-                                  builder: (_, v, __) =>
-                                      Text(v > 99 ? '99+' : '$v'),
-                                ),
-                                child: Icon(
-                                  _icons[n],
-                                  color: _index == n ? const Color(kRed) : null,
+                              leading: ValueListenableBuilder<int>(
+                                valueListenable: unread,
+                                builder: (_, v, __) => Badge(
+                                  isLabelVisible: n == 4 && v > 0,
+                                  label: Text(v > 99 ? '99+' : '$v'),
+                                  child: Icon(
+                                    _icons[n],
+                                    color:
+                                        _index == n ? const Color(kRed) : null,
+                                  ),
                                 ),
                               ),
                               title: Text(_labels[n]),
@@ -1337,27 +1337,22 @@ class _RootPageState extends State<RootPage> {
                                                           MainAxisAlignment
                                                               .center,
                                                       children: [
-                                                        Badge(
-                                                          isLabelVisible:
-                                                              n == 4,
-                                                          label:
-                                                              ValueListenableBuilder<
-                                                                int
-                                                              >(
-                                                                valueListenable:
-                                                                    unread,
-                                                                builder:
-                                                                    (
-                                                                      _,
-                                                                      v,
-                                                                      __,
-                                                                    ) => Text(
-                                                                      v > 99
-                                                                          ? '99+'
-                                                                          : '$v',
-                                                                    ),
-                                                              ),
-                                                          child: Icon(
+                                                        ValueListenableBuilder<
+                                                          int
+                                                        >(
+                                                          valueListenable:
+                                                              unread,
+                                                          builder: (_, v, __) =>
+                                                              Badge(
+                                                                isLabelVisible:
+                                                                    n == 4 &&
+                                                                    v > 0,
+                                                                label: Text(
+                                                                  v > 99
+                                                                      ? '99+'
+                                                                      : '$v',
+                                                                ),
+                                                                child: Icon(
                                                             sel
                                                                 ? _iconsOn[n]
                                                                 : _icons[n],
@@ -1371,7 +1366,8 @@ class _RootPageState extends State<RootPage> {
                                                                       )
                                                                       .colorScheme
                                                                       .onSurfaceVariant,
-                                                          ),
+                                                                ),
+                                                              ),
                                                         ),
                                                         const SizedBox(
                                                           height: 2,
@@ -3959,7 +3955,7 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
         ],
       ),
-    ),
+    );
   }
 
   // 官方指标格：小灰名 + 大数值 + 联盟排名
@@ -6701,15 +6697,15 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Column(
               children: [
                 ListTile(
-                  leading: Badge(
-                    isLabelVisible: true,
-                    label: ValueListenableBuilder<int>(
-                      valueListenable: unread,
-                      builder: (_, v, __) => Text(v > 99 ? '99+' : '$v'),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_outlined,
-                      color: Color(kRed),
+                  leading: ValueListenableBuilder<int>(
+                    valueListenable: unread,
+                    builder: (_, v, __) => Badge(
+                      isLabelVisible: v > 0,
+                      label: Text(v > 99 ? '99+' : '$v'),
+                      child: const Icon(
+                        Icons.notifications_outlined,
+                        color: Color(kRed),
+                      ),
                     ),
                   ),
                   title: const Text('消息中心'),
