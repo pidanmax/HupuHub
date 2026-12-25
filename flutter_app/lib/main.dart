@@ -6074,20 +6074,57 @@ class _SearchPageState extends State<SearchPage> {
       appBar: topBar(context, '搜索'),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
+          Container(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF1C1C1E)
+                : Colors.white,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
             child: TextField(
               controller: _ctrl,
+              textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 hintText: '搜索帖子、专区、球队',
-                prefixIcon: const Icon(Icons.search),
+                hintStyle: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF9AA0A8),
+                ),
+                prefixIcon: const Icon(
+                  Icons.search,
+                  size: 20,
+                  color: Color(0xFF9AA0A8),
+                ),
+                suffixIcon: _ctrl.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(
+                          Icons.cancel,
+                          size: 18,
+                          color: Color(0xFFC3C7CE),
+                        ),
+                        onPressed: () {
+                          _ctrl.clear();
+                          _debounce?.cancel();
+                          setState(() {
+                            _results = [];
+                            _last = '';
+                          });
+                        },
+                      ),
                 filled: true,
+                fillColor: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF2C2C30)
+                    : const Color(0xFFF4F5F7),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(20),
                   borderSide: BorderSide.none,
                 ),
               ),
-              onChanged: _onChanged,
+              onChanged: (q) {
+                setState(() {});
+                _onChanged(q);
+              },
               onSubmitted: _search,
             ),
           ),
@@ -6122,11 +6159,33 @@ class _SearchPageState extends State<SearchPage> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       if (history.isNotEmpty) ...[
-                        const Text(
-                          '搜索历史',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                '搜索历史',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 19,
+                                color: Color(0xFF9AA0A8),
+                              ),
+                              tooltip: '清空历史',
+                              onPressed: () {
+                                Store.data['searchHistory'] = [];
+                                Store.save();
+                                setState(() {});
+                              },
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 8,
                           children: [
@@ -6190,11 +6249,13 @@ class _SearchPageState extends State<SearchPage> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: const Icon(
-                                  Icons.chevron_right,
-                                  size: 16,
-                                  color: Color(0xFFC3C7CE),
-                                ),
+                                trailing: n < 3
+                                    ? officialBadge('热')
+                                    : const Icon(
+                                        Icons.chevron_right,
+                                        size: 16,
+                                        color: Color(0xFFC3C7CE),
+                                      ),
                                 onTap: () {
                                   _ctrl.text = _hot[n];
                                   _last = '';
