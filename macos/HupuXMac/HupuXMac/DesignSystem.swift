@@ -235,6 +235,56 @@ struct LoadMoreSentinel: View {
     }
 }
 
+/// 双击「当前已选中」标签检测：两次点击都落在已选中标签上、
+/// 且间隔不超过系统双击间隔才算双击。点未选中标签（切换）
+/// 不计为第一击，快速连点切换不会误触发刷新；拖动防误点
+/// 仍由 DraggableHBar 的 suppressTap 在按钮 action 里拦截，
+/// 被抑制的点击根本进不到这里。
+struct CurrentTabDoubleTap {
+    private var lastId: String?
+    private var lastTime = Date.distantPast
+
+    mutating func register(id: String, isCurrent: Bool) -> Bool {
+        guard isCurrent else {
+            lastId = nil
+            return false
+        }
+        let now = Date()
+        if lastId == id,
+           now.timeIntervalSince(lastTime) <= NSEvent.doubleClickInterval {
+            lastId = nil
+            return true
+        }
+        lastId = id
+        lastTime = now
+        return false
+    }
+}
+
+/// 双击当前标签后回顶部：token 变化时滚到列表内 id=anchorID
+/// 的顶部锚点。动画克制，0.2s easeOut。
+private struct ScrollToTopModifier: ViewModifier {
+    let token: Int
+    let anchorID: String
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content.onChange(of: token) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo(anchorID, anchor: .top)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func scrollToTopOnTokenChange(_ token: Int,
+                                  anchorID: String) -> some View {
+        modifier(ScrollToTopModifier(token: token, anchorID: anchorID))
+    }
+}
+
 /// 横向拖动条（复制首页赛程条模式）：无滚动条、按住左键拖动、
 /// 拖动防误点。content 闭包参数为当前是否应抑制点击，
 /// 内部按钮 action 里 guard !suppress 即可。
