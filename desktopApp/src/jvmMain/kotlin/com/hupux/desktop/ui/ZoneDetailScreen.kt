@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -71,6 +72,10 @@ fun ZoneDetailScreen(
     val followedIds by followedRepo.getAllIds().collectAsState(initial = emptySet())
     val isFollowed = topicId in followedIds
     val scope = rememberCoroutineScope()
+    // 按专区+排序重置滚动位置：切排序时帖子先清空走 loading，
+    // 若沿用旧 state，新列表会停在旧下标处而不是顶部
+    val listState = remember(topicId, sort) { LazyListState() }
+    var lastSortClickAt by remember(topicId) { mutableLongStateOf(0L) }
     val displayName = detail?.name?.takeIf { it.isNotEmpty() } ?: zone.topicName
 
     fun loadFirst() {
@@ -120,6 +125,14 @@ fun ZoneDetailScreen(
             } finally {
                 if (gen == generation) loadingMore = false
             }
+        }
+    }
+
+    // 刷新并回顶部（↻ 按钮、双击当前排序标签、下拉刷新共用）
+    fun refreshAndTop() {
+        loadFirst()
+        if (posts.isNotEmpty()) {
+            scope.launch { runCatching { listState.animateScrollToItem(0) } }
         }
     }
 
@@ -274,7 +287,7 @@ fun ZoneDetailScreen(
                     fontWeight = if (isFollowed) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
-            TextButton(onClick = { loadFirst() }) {
+            TextButton(onClick = { refreshAndTop() }) {
                 Text("↻", color = TextPrimary, fontSize = 16.sp)
             }
         }
@@ -295,7 +308,22 @@ fun ZoneDetailScreen(
                         Box(
                             Modifier.weight(1f).clip(RoundedCornerShape(50))
                                 .background(if (selected) HupuRed else Color.Transparent)
-                                .clickable { if (sort != value) sort = value }
+                                .clickable {
+                                    if (sort != value) {
+                                        lastSortClickAt = 0L
+                                        sort = value
+                                    } else {
+                                        // 双击当前排序标签：刷新回顶部（手动计时，
+                                        // 避免 combinedClickable 延迟单击切排序）
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastSortClickAt <= 450) {
+                                            lastSortClickAt = 0L
+                                            refreshAndTop()
+                                        } else {
+                                            lastSortClickAt = now
+                                        }
+                                    }
+                                }
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -317,13 +345,23 @@ fun ZoneDetailScreen(
             )
         }
 
+        PullRefreshContainer(
+            refreshing = loading && posts.isNotEmpty(),
+            atTop = {
+                listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+            },
+            onRefresh = { if (!loading) refreshAndTop() },
+            modifier = Modifier.weight(1f)
+        ) {
         when {
             loading && posts.isEmpty() -> LoadingStateOfficial()
             error != null && posts.isEmpty() ->
                 ErrorStateOfficial(error ?: "加载失败") { loadFirst() }
             posts.isEmpty() -> EmptyStateOfficial("这个专区暂时没有帖子")
             else -> LazyColumn(
-                Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -339,6 +377,7 @@ fun ZoneDetailScreen(
                     }
                 }
             }
+        }
         }
     }
 }
