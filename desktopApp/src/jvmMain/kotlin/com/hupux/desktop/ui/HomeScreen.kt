@@ -149,10 +149,7 @@ fun HomeScreen(
                     businessId = businessId,
                     matchScraper = matchScraper,
                     onMatchClick = onMatchClick,
-                    onTitleClick = {
-                        onLeagueClick(businessId)
-                        scheduleChannel = channel
-                    }
+                    onTitleClick = { scheduleChannel = channel }
                 )
             }
         }
@@ -288,7 +285,7 @@ private fun RecommendContent(
             HomeContentCache.recommendPosts = posts
             HomeContentCache.recommendHasMore = hasMore
             if (posts.isEmpty()) error = "暂时没有推荐内容"
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             if (posts.isEmpty()) error = e.message ?: "加载失败"
             hasMore = false
         }
@@ -347,7 +344,7 @@ private fun HotContent(
             hotItems = homeRepo.getHotItems().filter { seen.add(it.tagId) }
             HomeContentCache.hotItems = hotItems
             if (hotItems.isEmpty()) error = "暂时没有热榜内容"
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             if (hotItems.isEmpty()) error = e.message ?: "加载失败"
         }
         loading = false
@@ -444,7 +441,7 @@ private fun NewsContent(
                 }
             }
             if (items.isEmpty()) error = "暂无资讯"
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             if (reset && items.isEmpty()) {
                 // 资讯接口失败：改走 shared 专区帖子兜底，兜底也失败才报错
                 runCatching { loadFromZone(reset = true) }
@@ -550,7 +547,7 @@ private fun WalkingContent(
                 }
             }
             if (posts.isEmpty()) error = "暂无帖子"
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             if (reset && posts.isEmpty()) {
                 runCatching { loadFromZone(reset = true) }
                     .onFailure { error = e.message ?: "加载失败" }
@@ -712,7 +709,7 @@ private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> 
                             color = Color.White,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.Red)
+                                .background(HupuRed)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
@@ -779,7 +776,7 @@ private fun HotItemCard(item: HotItem, alternate: Boolean, onClick: () -> Unit) 
             item.rank.toString(),
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = if (item.rank <= 3) Color.Red else TextSecondary,
+            color = if (item.rank <= 3) HupuRed else TextSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.width(32.dp)
         )
