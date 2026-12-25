@@ -381,7 +381,7 @@ Widget postFeed(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
                     mainAxisExtent:
-                        152 * MediaQuery.textScalerOf(_).scale(1),
+                        132 * MediaQuery.textScalerOf(_).scale(1),
                     crossAxisSpacing: 2,
                     mainAxisSpacing: 2,
                   ),
@@ -3413,7 +3413,7 @@ class _ZonePageState extends State<ZonePage> {
                                 gridDelegate:
                                     SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: cols,
-                                  mainAxisExtent: 152 *
+                                  mainAxisExtent: 132 *
                                       MediaQuery.textScalerOf(context).scale(1),
                                   crossAxisSpacing: 2,
                                   mainAxisSpacing: 2,
