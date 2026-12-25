@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 
 import 'api.dart';
@@ -43,7 +44,8 @@ final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 final fontScale = ValueNotifier<double>(1.0);
 final unread = ValueNotifier<int>(0);
 final bottomStyle = ValueNotifier<String>('frosted');
-final tabSwipeProgress = ValueNotifier<double>(0); // 左右滑切频道进度（下划线同步） // frosted 磨砂 / liquid 液态
+final tabSwipeProgress = ValueNotifier<double>(0);
+final bottomBarVisible = ValueNotifier<bool>(true); // 上滑隐藏底栏，下滑/停下恢复 // 左右滑切频道进度（下划线同步） // frosted 磨砂 / liquid 液态
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -942,6 +944,7 @@ class RootPage extends StatefulWidget {
 class _RootPageState extends State<RootPage> {
   int _index = 0;
   Timer? _unreadTimer;
+  Timer? _barTimer;
   final _pageCtrl = PageController();
 
   void _go(int n) {
@@ -975,6 +978,7 @@ class _RootPageState extends State<RootPage> {
   @override
   void dispose() {
     _unreadTimer?.cancel();
+    _barTimer?.cancel();
     _pageCtrl.dispose();
     super.dispose();
   }
@@ -1008,11 +1012,30 @@ class _RootPageState extends State<RootPage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 760;
-    final body = PageView.builder(
-      controller: _pageCtrl,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _pages.length,
-      itemBuilder: (_, n) => _KeepAlive(child: _pages[n]),
+    final body = NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n.metrics.axis != Axis.vertical) return false;
+        if (n is UserScrollNotification) {
+          // 上滑（内容向末尾滚）隐藏，下滑恢复
+          if (n.direction == ScrollDirection.reverse) {
+            bottomBarVisible.value = false;
+          } else if (n.direction == ScrollDirection.forward) {
+            bottomBarVisible.value = true;
+          }
+        }
+        // 滑动停下后底栏再次出现
+        _barTimer?.cancel();
+        _barTimer = Timer(const Duration(milliseconds: 800), () {
+          bottomBarVisible.value = true;
+        });
+        return false;
+      },
+      child: PageView.builder(
+        controller: _pageCtrl,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: _pages.length,
+        itemBuilder: (_, n) => _KeepAlive(child: _pages[n]),
+      ),
     );
     return CallbackShortcuts(
       bindings: {
@@ -1193,7 +1216,19 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return ValueListenableBuilder<String>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: bottomBarVisible,
+      builder: (_, visible, child) => AnimatedSlide(
+        offset: visible ? Offset.zero : const Offset(0, 1.7),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: const Duration(milliseconds: 240),
+          child: IgnorePointer(ignoring: !visible, child: child),
+        ),
+      ),
+      child: ValueListenableBuilder<String>(
       valueListenable: bottomStyle,
       builder: (_, style, __) => SafeArea(
         top: false,
@@ -1318,6 +1353,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
