@@ -223,10 +223,13 @@ struct HomeChannelBar: View {
 struct HomeNewsRowView: View {
     let item: HomeNewsItem
     var alternate = false
+    @Environment(\.fontScale) private var fontScale
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 7) {
+                // 徽标行恒占位（无徽标也留高）、标题恒两行、
+                // 元信息恒一行：行高与内容无关，滚动估高准确不跳动。
                 HStack(spacing: 6) {
                     if item.isPinned {
                         Text("置顶")
@@ -239,12 +242,19 @@ struct HomeNewsRowView: View {
                         Text(badge.name)
                             .scaledFont(11)
                             .foregroundStyle(Color(hexString: badge.colorHex))
+                            .lineLimit(1)
                     }
                 }
+                .frame(maxWidth: .infinity,
+                       minHeight: 17 * fontScale,
+                       alignment: .leading)
                 Text(item.title)
                     .scaledFont(15, weight: .semibold)
                     .lineSpacing(2)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity,
+                           minHeight: 40 * fontScale,
+                           alignment: .topLeading)
                 HStack(spacing: 12) {
                     if !item.publishTime.isEmpty { Text(item.publishTime) }
                     Text("回复 \(item.replies)")
@@ -255,6 +265,10 @@ struct HomeNewsRowView: View {
                 }
                 .scaledFont(12)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity,
+                       minHeight: 16 * fontScale,
+                       alignment: .leading)
             }
             Spacer()
             if !item.img.isEmpty, let url = URL(string: item.img) {
@@ -269,9 +283,10 @@ struct HomeNewsRowView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
+        // 无配图时也占配图高（82），所有行等高
+        .frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .feedCardStyle(alternate: alternate)
         .contentShape(Rectangle())
     }
