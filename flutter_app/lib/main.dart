@@ -355,14 +355,18 @@ Widget errorRetry(Object e, VoidCallback retry) => Center(
 );
 
 Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
-  Widget placeholder() => Container(
+  Widget placeholder() => Builder(
+    builder: (context) => Container(
     width: w,
     height: h,
-    color: const Color(0xFFF0F1F3),
+    color: Theme.of(context).brightness == Brightness.dark
+        ? const Color(0xFF2A2A2E)
+        : const Color(0xFFF0F1F3),
     alignment: Alignment.center,
     child: (w != null && w >= 36)
         ? const Icon(Icons.image_outlined, size: 20, color: Color(0xFFC3C7CE))
         : null,
+    ),
   );
   if (url.isEmpty)
     return (w == null && h == null) ? const SizedBox.shrink() : placeholder();
@@ -374,6 +378,13 @@ Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
     cacheWidth: w == null ? null : (w * 2).toInt(),
     loadingBuilder: (_, child, progress) =>
         progress == null ? child : placeholder(),
+    frameBuilder: (_, child, frame, sync) => sync || frame != null
+        ? AnimatedOpacity(
+            opacity: 1,
+            duration: const Duration(milliseconds: 180),
+            child: child,
+          )
+        : placeholder(),
     errorBuilder: (_, __, ___) => placeholder(),
   );
 }
@@ -414,6 +425,7 @@ class _OfficialTabs extends StatefulWidget {
 
 class _OfficialTabsState extends State<_OfficialTabs> {
   final _scroll = ScrollController();
+  bool _showTop = false;
 
   @override
   void dispose() {
@@ -1571,6 +1583,10 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     final idx = _chs.indexWhere((c) => c.$1 == 'nba');
     if (idx >= 0) _ch = idx;
+    _scroll.addListener(() {
+      final show = _scroll.hasClients && _scroll.offset > 1200;
+      if (show != _showTop && mounted) setState(() => _showTop = show);
+    });
     _load();
   }
 
@@ -1710,6 +1726,19 @@ class _HomePageState extends State<HomePage> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
+      floatingActionButton: _showTop
+          ? FloatingActionButton.small(
+              backgroundColor: const Color(kRed),
+              foregroundColor: Colors.white,
+              tooltip: '返回顶部',
+              onPressed: () => _scroll.animateTo(
+                0,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+              ),
+              child: const Icon(Icons.arrow_upward),
+            )
+          : null,
       body: Column(
         children: [
           officialTabs(
@@ -1817,7 +1846,7 @@ class _HomePageState extends State<HomePage> {
                       child: NotificationListener<ScrollNotification>(
                         onNotification: (n) {
                           if (n.metrics.pixels >
-                              n.metrics.maxScrollExtent - 600) {
+                              n.metrics.maxScrollExtent - 1400) {
                             _loadMore();
                           }
                           return false;
