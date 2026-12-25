@@ -37,18 +37,17 @@ HupuHub 是虎扑的第三方桌面客户端。界面按官方 App 的排版语�
 
 <table>
   <tr>
-    <td><img src="doc/screenshots/home.jpg" width="280" alt="首页"></td>
-    <td><img src="doc/screenshots/discover.jpg" width="280" alt="发现"></td>
-    <td><img src="doc/screenshots/score.jpg" width="280" alt="评分"></td>
+    <td align="center"><img src="docs/screenshots/home.png" width="480" alt="首页"><br><b>首页</b><br>频道资讯与赛程条</td>
+    <td align="center"><img src="docs/screenshots/discover.png" width="480" alt="发现"><br><b>发现</b><br>我的关注与全部专区</td>
   </tr>
   <tr>
-    <td align="center">首页</td>
-    <td align="center">发现</td>
-    <td align="center">评分</td>
+    <td align="center"><img src="docs/screenshots/score.png" width="480" alt="评分"><br><b>评分</b><br>全量赛程与虎扑评分</td>
+    <td align="center"><img src="docs/screenshots/match.png" width="480" alt="比赛详情"><br><b>比赛详情</b><br>战报 / 评分 / 统计 / 讨论</td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/screenshots/settings.png" width="640" alt="设置"><br><b>设置</b><br>外观、竖屏模式、窗口记忆与隐私</td>
   </tr>
 </table>
-
-> Mac / Windows 桌面版截图待补充，结构已预留 `docs/screenshots/` 目录。
 
 ## 下载安装
 
