@@ -2,7 +2,7 @@
 //  HupuXMacApp.swift
 //  HupuXMac
 //
-//  虎扑 X 的 macOS (Apple Silicon) 原生版：SwiftUI 界面 + KMP Shared 数据层
+//  HupuHub 的 macOS (Apple Silicon) 原生版：SwiftUI 界面 + KMP Shared 数据层
 //  (macosArm64)，与 iOS 版共用同一套抓取 / 评分 / 登录逻辑。
 //
 
@@ -14,7 +14,7 @@ struct HupuXMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("HupuHub") {
             RootView()
                 // 窗口大小/位置记忆：见 WindowFrameMemory。
                 // defaultSize 只决定首次启动大小，之后以用户上次的 frame 为准。

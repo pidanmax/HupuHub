@@ -62,7 +62,7 @@ final class WindowFrameMemory: NSObject, NSWindowDelegate {
         // 关掉它让工具栏始终按当前（无 item）状态生成。
         window.toolbar?.autosavesConfiguration = false
         window.titleVisibility = .hidden
-        window.title = ""
+        window.title = "HupuHub"
         for button in [NSWindow.ButtonType.closeButton,
                        .miniaturizeButton, .zoomButton] {
             window.standardWindowButton(button)?.isHidden = false

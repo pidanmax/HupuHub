@@ -145,7 +145,7 @@ struct SettingsView: View {
                 Text("Shams：迪温琴佐将在圣诞大战复出")
                     .scaledFont(15, weight: .semibold)
                     .lineLimit(1)
-                Text("虎扑 X 资讯标题与正文示例，调整字号后全页立即生效。123")
+                Text("HupuHub 资讯标题与正文示例，调整字号后全页立即生效。123")
                     .scaledFont(13)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -324,7 +324,7 @@ struct SettingsView: View {
     private var aboutSection: some View {
         section("关于") {
             settingRow(icon: "sportscourt.fill", color: .hupuRed,
-                       title: "虎扑 X · macOS 原生版",
+                       title: "HupuHub · macOS 原生版",
                        subtitle: "个人学习用途，数据来源于虎扑公开页面，请勿用于商业目的") {
                 StatusBadge(text: "版本 \(appVersion)", color: .secondary)
             }
