@@ -495,9 +495,9 @@ extension EnvironmentValues {
 ///
 /// 保守原则：监听永不吞事件（原样返回），列表滚动、赛程条
 /// 等横向拖动、文本选择照常；只有起始点落在详情列左边缘
-/// 约 24pt 窄条内、方向以向右为主、位移过阈值才触发。
+/// 约 48pt 窄条内、方向以向右为主、位移过阈值才触发。
 /// 赛程条等 DraggableHBar 都在板块根页（无注册者），不受影响；
-/// 详情页内的横向 ScrollView 仅最左 24pt 起手会被右滑接管，
+/// 详情页内的横向 ScrollView 仅最左 48pt 起手会被右滑接管，
 /// 与 iOS 边缘返回一致，其余区域照常横滚。
 @MainActor
 final class EdgeSwipeBackCoordinator {
@@ -527,6 +527,12 @@ final class EdgeSwipeBackCoordinator {
     private var dragStart: NSPoint?
     private weak var dragWindow: NSWindow?
     private var dragTriggered = false
+
+    // 滑动提示：左边缘返回箭头胶囊，随进度淡入/右移，
+    // 松手未达阈值淡出，达阈值触发后立即消失。纯提示层，
+    // hitTest 恒 nil，不拦截任何事件。
+    private var hintView: EdgeSwipeHintView?
+    private weak var hintWindow: NSWindow?
 
     private init() {}
 
@@ -584,15 +590,22 @@ final class EdgeSwipeBackCoordinator {
             let dy = event.locationInWindow.y - start.y
             if dx >= 80, abs(dy) <= max(48, dx * 0.6) {
                 dragTriggered = true
+                hideHint()
                 trigger(for: dragWindow)
             } else if dx < -24 || (abs(dy) > 72 && abs(dy) > abs(dx) * 2) {
                 // 明显左拖/纵向拖（滚动、选文本）：放弃本次
                 dragStart = nil
+                hideHint()
+            } else if dx > 8, let window = dragWindow,
+                      let entry = topEntry(for: window) {
+                updateHint(window: window, entry: entry,
+                           progress: min(1, dx / 80))
             }
         case .leftMouseUp:
             dragStart = nil
             dragWindow = nil
             dragTriggered = false
+            hideHint()
         default:
             break
         }
@@ -605,6 +618,7 @@ final class EdgeSwipeBackCoordinator {
     private func handleScroll(_ event: NSEvent) {
         guard event.momentumPhase.isEmpty else {
             scrollTracking = false
+            hideHint()
             return
         }
         guard event.hasPreciseScrollingDeltas else { return }
@@ -617,6 +631,7 @@ final class EdgeSwipeBackCoordinator {
         } else if event.phase.contains(.ended)
                     || event.phase.contains(.cancelled) {
             scrollTracking = false
+            hideHint()
             return
         } else {
             // 无 phase 的精确滚动：以 0.6s 时间窗切分手势
@@ -633,11 +648,17 @@ final class EdgeSwipeBackCoordinator {
         if scrollAccumX >= 56,
            scrollAccumX > abs(scrollAccumY) * 1.5 {
             scrollTracking = false
+            hideHint()
             trigger(for: event.window)
         } else if abs(scrollAccumY) > 40,
                   abs(scrollAccumY) > abs(scrollAccumX) * 2 {
             // 纵向滚动起手：放弃本次，免得中途横移误触发
             scrollTracking = false
+            hideHint()
+        } else if scrollAccumX > 8, let window = event.window,
+                  let entry = topEntry(for: window) {
+            updateHint(window: window, entry: entry,
+                       progress: min(1, scrollAccumX / 56))
         }
     }
 
@@ -686,14 +707,55 @@ final class EdgeSwipeBackCoordinator {
 
     /// 起始点是否在详情列左边缘窄条内。返回钮距详情列左缘
     /// 约 12pt（各页顶栏水平内边距），故以其窗口坐标 minX
-    /// 为锚：[minX-16, minX+12] 即左缘起约 24pt，且不含
-    /// 侧边栏区域；竖屏无侧边栏时即窗口左缘 0~24pt。
+    /// 为锚：[minX-16, minX+32] 即左缘起约 48pt，且不含
+    /// 侧边栏区域；竖屏无侧边栏时即窗口左缘 0~48pt。
     /// 锚点每次现算，窗口缩放/横竖屏切换后自动跟随。
     private func isInEdgeStrip(_ location: NSPoint, entry: Entry) -> Bool {
         guard let probe = entry.probe else { return false }
         let buttonMinX = probe.convert(probe.bounds, to: nil).minX
         return location.x >= buttonMinX - 16
-            && location.x <= buttonMinX + 12
+            && location.x <= buttonMinX + 32
+    }
+
+    /// 提示胶囊定位：贴详情列左缘、垂直居中，随进度右移
+    /// 最多 18pt 并淡入。坐标经 contentView 转换，兼容
+    /// flipped 与否；每次现算，窗口缩放自动跟随。
+    private func updateHint(window: NSWindow, entry: Entry,
+                            progress: CGFloat) {
+        guard let content = window.contentView,
+              let probe = entry.probe else { return }
+        if hintView == nil || hintWindow !== window {
+            hideHint(animated: false)
+            let hint = EdgeSwipeHintView()
+            content.addSubview(hint)
+            hintView = hint
+            hintWindow = window
+        }
+        guard let hint = hintView else { return }
+        let buttonMinX = probe.convert(probe.bounds, to: nil).minX
+        let edgeX = max(0, buttonMinX - 12)
+        let center = content.convert(
+            NSPoint(x: edgeX + 10 + progress * 18,
+                    y: window.frame.height / 2), from: nil)
+        hint.frame = NSRect(x: center.x - 18, y: center.y - 28,
+                            width: 36, height: 56)
+        hint.alphaValue = 0.25 + progress * 0.75
+    }
+
+    private func hideHint(animated: Bool = true) {
+        guard let hint = hintView else { return }
+        hintView = nil
+        hintWindow = nil
+        guard animated else {
+            hint.removeFromSuperview()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            hint.animator().alphaValue = 0
+        } completionHandler: {
+            hint.removeFromSuperview()
+        }
     }
 
     /// 只认内容区内的手势：标题栏（红绿灯/拖窗区）不参与，
@@ -703,6 +765,30 @@ final class EdgeSwipeBackCoordinator {
               let content = window.contentView else { return false }
         return event.locationInWindow.y <= content.frame.maxY
     }
+}
+
+/// 右滑提示胶囊：虎扑红圆角底 + 白色返回箭头。
+private final class EdgeSwipeHintView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor =
+            NSColor(red: 0.92, green: 0.05, blue: 0.13,
+                    alpha: 1).cgColor
+        layer?.cornerRadius = 18
+        let arrow = NSImageView()
+        arrow.image = NSImage(systemSymbolName: "chevron.left",
+                              accessibilityDescription: "返回")
+        arrow.contentTintColor = .white
+        arrow.symbolConfiguration =
+            NSImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        arrow.frame = NSRect(x: 10, y: 20, width: 16, height: 16)
+        addSubview(arrow)
+    }
+
+    required init?(coder: NSCoder) { nil }
 }
 
 /// 返回钮背后的探针视图：提供窗口坐标与注册生命周期，
