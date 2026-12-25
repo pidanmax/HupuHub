@@ -684,8 +684,30 @@ class _RootPageState extends State<RootPage> {
                                   offset: Offset(0, 6))
                             ],
                           ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              void pick(double dx) {
+                                final n = (dx /
+                                        (constraints.maxWidth / 6))
+                                    .floor()
+                                    .clamp(0, 5);
+                                if (n != _index) {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _index = n);
+                                }
+                              }
+
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onLongPressStart: (d) =>
+                                    pick(d.localPosition.dx),
+                                onLongPressMoveUpdate: (d) =>
+                                    pick(d.localPosition.dx),
+                                onHorizontalDragUpdate: (d) =>
+                                    pick(d.localPosition.dx),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
                             children: [
                               for (var n = 0; n < 6; n++)
                                 Expanded(
@@ -728,7 +750,10 @@ class _RootPageState extends State<RootPage> {
                                     ),
                                   ),
                                 ),
-                            ],
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ),
