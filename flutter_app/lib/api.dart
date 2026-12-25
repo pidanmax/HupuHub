@@ -154,9 +154,11 @@ class HupuApi {
         continue;
       }
       var ad = false;
+      var pinned = false;
       for (final b in l(o['badge'])) {
         final n = s(m(b)['name']);
         if (n == '广告' || n == '推广') ad = true;
+        if (n == '置顶') pinned = true;
       }
       if (ad) continue;
       var tid = s(o['tid']);
@@ -172,6 +174,7 @@ class HupuApi {
           img: normUrl(s(o['img'])),
           replies: i(o['replies']),
           lights: i(o['lights']),
+          pinned: pinned,
           time: s(o['publishTime']).length > 16 ? s(o['publishTime']).substring(0, 16) : s(o['publishTime']),
         ),
       );
@@ -270,7 +273,11 @@ class HupuApi {
       replies: i(o['replies'] ?? o['replyNum']),
       lights: i(o['lights'] ?? o['lightNum']),
       recommend: i(o['recommendNum'] ?? o['recNum']),
-      pinned: o['isTop'] == true || s(o['top']) == '1',
+      pinned:
+          o['isTop'] == true ||
+          s(o['top']) == '1' ||
+          s(o['is_top']) == '1' ||
+          s(o['isTop']) == '1',
     );
   }
 
