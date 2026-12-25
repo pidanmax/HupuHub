@@ -334,7 +334,7 @@ Widget officialTabs({
   return Builder(builder: (context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      height: 46,
+      height: 42,
       decoration: BoxDecoration(
         color: dark ? const Color(0xFF1C1C1E) : Colors.white,
         border: Border(
@@ -509,7 +509,7 @@ class _SwipeBackState extends State<SwipeBack> {
 PreferredSizeWidget topBar(BuildContext context, String title,
         {List<Widget>? actions}) =>
     AppBar(
-      toolbarHeight: 50,
+      toolbarHeight: 46,
       title: Text(title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -885,9 +885,9 @@ class _HomePageState extends State<HomePage> {
             color: Theme.of(context).brightness == Brightness.dark
                 ? const Color(0xFF1C1C1E)
                 : Colors.white,
-            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
             child: SizedBox(
-              height: 92,
+              height: 84,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -969,11 +969,25 @@ class MatchCard extends StatelessWidget {
                   style: TextStyle(
                       fontSize: compact ? 13.5 : 15,
                       fontWeight: win ? FontWeight.w700 : FontWeight.w500))),
-          Text(side['score']!,
-              style: TextStyle(
-                  fontSize: compact ? 15 : 17,
+          if (!compact &&
+              (side['seriesScore'] ?? '').isNotEmpty &&
+              side['seriesScore'] != '0')
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text('系列赛 ${side['seriesScore']}',
+                  style: const TextStyle(
+                      fontSize: 11, color: Color(0xFF9AA0A8))),
+            ),
+          SizedBox(
+            width: compact ? 34 : null,
+            child: Text(side['score']!,
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                style: TextStyle(
+                    fontSize: compact ? 15 : 17,
                   fontWeight: FontWeight.w800,
-                  color: win ? const Color(kRed) : null)),
+                    color: win ? const Color(kRed) : null)),
+          ),
         ]),
       );
     }
@@ -987,7 +1001,7 @@ class MatchCard extends StatelessWidget {
         onTap: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => MatchPage(match))),
         child: Container(
-          width: compact ? 204 : null,
+          width: compact ? 196 : null,
           padding: EdgeInsets.fromLTRB(12, compact ? 9 : 12, 12, compact ? 7 : 10),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1003,7 +1017,8 @@ class MatchCard extends StatelessWidget {
                     const SizedBox(width: 5),
                   ],
                   Expanded(
-                    child: Text('${match.competition} · ${match.statusDesc}',
+                    child: Text(
+                        '${match.competition} · ${match.statusDesc}${match.date.isNotEmpty ? ' · ${match.date}' : ''}',
                         style: TextStyle(
                             fontSize: 11.5,
                             fontWeight:
@@ -1021,6 +1036,13 @@ class MatchCard extends StatelessWidget {
                 const SizedBox(height: 5),
                 for (var idx = 0; idx < sides.length && idx < 2; idx++)
                   sideRow(idx),
+                if (match.scoreCountText.isNotEmpty && !compact)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text(match.scoreCountText,
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF9AA0A8))),
+                  ),
                 if (match.topName.isNotEmpty && !compact)
                   Padding(
                     padding: const EdgeInsets.only(top: 5),
@@ -1416,30 +1438,26 @@ class _ScorePageState extends State<ScorePage> {
                   : RefreshIndicator(
                       onRefresh: _load,
                       color: const Color(kRed),
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(
-                            parent: BouncingScrollPhysics()),
-                        padding: const EdgeInsets.only(bottom: 96),
-                        children: [
-                          for (final (label, matches) in _days) ...[
-                            Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                              child: Row(children: [
-                                Container(
-                                    width: 3,
-                                    height: 15,
-                                    color: const Color(kRed)),
-                                const SizedBox(width: 8),
-                                Text(label,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700)),
-                              ]),
-                            ),
-                            ...matches.map((m) => MatchCard(m)),
-                          ],
-                        ],
-                      ),
+                      child: Builder(builder: (_) {
+                        final rows = <Widget>[];
+                        for (final (label, matches) in _days) {
+                          rows.add(sectionTitle(label));
+                          rows.addAll(matches.map((m) => MatchCard(m)));
+                        }
+                        if (rows.isEmpty) {
+                          rows.add(const Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Center(child: Text('暂无赛程'))));
+                        }
+                        return ListView.builder(
+                          cacheExtent: 800,
+                          physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics()),
+                          padding: const EdgeInsets.only(bottom: 96),
+                          itemCount: rows.length,
+                          itemBuilder: (_, n) => rows[n],
+                        );
+                      }),
                     ),
         ),
       ]),
@@ -1609,47 +1627,80 @@ class _MatchPageState extends State<MatchPage> {
           padding: EdgeInsets.all(24),
           child: Center(child: Text('暂无评分数据')));
     }
-    Widget tile(Map<String, String> it) => Card(
-          child: ListTile(
-            leading: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: netImg(it['logo'] ?? '', w: 40, h: 40)),
-            title: Row(children: [
-              Flexible(
-                  child: Text(it['name'] ?? '',
-                      maxLines: 1, overflow: TextOverflow.ellipsis)),
-              if ((it['label'] ?? '').isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                      color: const Color(kRed).withValues(alpha: .1),
-                      borderRadius: BorderRadius.circular(4)),
-                  child: Text(it['label']!,
-                      style: const TextStyle(
-                          fontSize: 11, color: Color(kRed))),
-                ),
-              ],
+    Widget tile(Map<String, String> it) {
+      final avg = double.tryParse(it['score'] ?? '') ?? 0;
+      return Card(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => _openScoreItem(it),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+            child: Row(children: [
+              ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: netImg(it['logo'] ?? '', w: 48, h: 48)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Flexible(
+                            child: Text(it['name'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700))),
+                        if ((it['label'] ?? '').isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          officialBadge(it['label']!),
+                        ],
+                      ]),
+                      if ((it['stats'] ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(it['stats']!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12.5, color: Color(0xFF6B7078))),
+                      ],
+                      const SizedBox(height: 3),
+                      Text(
+                          [
+                            if ((it['scoreCount'] ?? '').isNotEmpty)
+                              '${it['scoreCount']}人评分',
+                            if ((it['commentCount'] ?? '').isNotEmpty)
+                              '${it['commentCount']}评论',
+                          ].join(' · '),
+                          style: const TextStyle(
+                              fontSize: 11.5, color: Color(0xFF9AA0A8))),
+                    ]),
+              ),
+              const SizedBox(width: 10),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(it['score'] ?? '',
+                    style: const TextStyle(
+                        fontSize: 22,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        color: Color(kRed))),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var star = 1; star <= 5; star++)
+                    Icon(
+                        avg >= star * 2 - 1
+                            ? Icons.star
+                            : Icons.star_border,
+                        size: 11,
+                        color: const Color(kRed)),
+                ]),
+              ]),
             ]),
-            subtitle: Text(
-                [
-                  if ((it['stats'] ?? '').isNotEmpty) it['stats']!,
-                  if ((it['scoreCount'] ?? '').isNotEmpty)
-                    '${it['scoreCount']}人评分',
-                  if ((it['commentCount'] ?? '').isNotEmpty)
-                    '${it['commentCount']}评论',
-                ].join(' · '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis),
-            trailing: Text(it['score'] ?? '',
-                style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Color(kRed))),
-            onTap: () => _openScoreItem(it),
           ),
-        );
+        ),
+      );
+    }
+
     final grouped = groups
         .where((g) => items.any((it) => it['teamId'] == g['teamId']))
         .toList();
@@ -1678,10 +1729,10 @@ class _MatchPageState extends State<MatchPage> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       sectionTitle(title),
       dataTable(
-        const ['球员', '时间', '得分', '篮板', '助攻', '抢断', '盖帽', '投篮', '三分', '罚球', '失误', '犯规', '正负', '评分'],
+        const ['球员', '时间', '得分', '篮板', '助攻', '抢断', '盖帽', '投篮', '命中率', '三分', '三分率', '罚球', '罚球率', '失误', '犯规', '正负', '评分'],
         box
             .map((x) => [
-                  '${x['starter'] == '首发' ? '首发 ' : ''}${x['name'] ?? ''}',
+                  '${x['starter'] == '首发' ? '首发 ' : ''}${x['name'] ?? ''}${x['dnp'] == '1' ? '（未出场）' : ''}',
                   x['mins'] ?? '',
                   x['pts'] ?? '',
                   x['reb'] ?? '',
@@ -1689,8 +1740,11 @@ class _MatchPageState extends State<MatchPage> {
                   x['stl'] ?? '',
                   x['blk'] ?? '',
                   x['fg'] ?? '',
+                  x['fgp'] ?? '',
                   x['tp'] ?? '',
+                  x['tpp'] ?? '',
                   x['ft'] ?? '',
+                  x['ftp'] ?? '',
                   x['to'] ?? '',
                   x['pf'] ?? '',
                   x['pm'] ?? '',
@@ -2411,6 +2465,10 @@ class _PlayerPageState extends State<PlayerPage> {
                                         Text(s(_d['engName']),
                                             style: const TextStyle(
                                                 color: Colors.grey)),
+                                      if (s(_d['alias']).isNotEmpty)
+                                        Text('别名 ${s(_d['alias'])}',
+                                            style: const TextStyle(
+                                                color: Colors.grey)),
                                       Text([
                                         s(_d['team']),
                                         if (s(_d['number']).isNotEmpty)
@@ -2451,6 +2509,58 @@ class _PlayerPageState extends State<PlayerPage> {
                             ]),
                           ),
                         ),
+                        Builder(builder: (_) {
+                          final infos = <(String, String)>[
+                            ('球队', s(_d['team'])),
+                            ('位置', s(_d['position'])),
+                            ('号码', s(_d['number'])),
+                            ('年龄', s(_d['age'])),
+                            ('身高', s(_d['height'])),
+                            ('体重', s(_d['weight'])),
+                            ('国籍', s(_d['country'])),
+                            ('学校', s(_d['college'])),
+                            ('选秀', s(_d['draft'])),
+                            ('薪资', s(_d['salary'])),
+                          ].where((e) => e.$2.isNotEmpty).toList();
+                          if (infos.isEmpty) return const SizedBox.shrink();
+                          return Column(children: [
+                            sectionTitle('球员资料'),
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Wrap(
+                                  spacing: 10,
+                                  runSpacing: 12,
+                                  children: [
+                                    for (final e in infos)
+                                      SizedBox(
+                                        width: 104,
+                                        child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(e.$2,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 14.5,
+                                                      fontWeight:
+                                                          FontWeight.w700)),
+                                              const SizedBox(height: 2),
+                                              Text(e.$1,
+                                                  style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      color:
+                                                          Color(0xFF9AA0A8))),
+                                            ]),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ]);
+                        }),
                         if (seasons.isNotEmpty)
                           Card(
                             child: Padding(
@@ -2485,44 +2595,73 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         if (metrics.isNotEmpty) ...[
                           sectionTitle('赛季数据'),
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                children: [
-                                  for (final x in metrics)
-                                    Container(
-                                      width: 104,
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: .5),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Column(children: [
-                                        Text(x['value'] ?? '',
-                                            style: const TextStyle(
-                                                fontSize: 17,
-                                                fontWeight: FontWeight.w800)),
-                                        Text(x['name'] ?? '',
-                                            style: const TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.grey)),
-                                        if ((x['rank'] ?? '').isNotEmpty)
-                                          Text(x['rank']!,
-                                              style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: Color(kRed))),
-                                      ]),
+                          Builder(builder: (_) {
+                            final groups = <String, List<Map<String, String>>>{};
+                            for (final x in metrics) {
+                              groups.putIfAbsent(
+                                  (x['group'] ?? '').isEmpty
+                                      ? '基础数据'
+                                      : x['group']!,
+                                  () => []).add(x);
+                            }
+                            return Column(children: [
+                              for (final entry in groups.entries) ...[
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(entry.key,
+                                        style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(kRed))),
+                                  ),
+                                ),
+                                Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Wrap(
+                                      spacing: 10,
+                                      runSpacing: 10,
+                                      children: [
+                                        for (final x in entry.value)
+                                          Container(
+                                            width: 104,
+                                            padding: const EdgeInsets.all(10),
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .surfaceContainerHighest
+                                                  .withValues(alpha: .5),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Column(children: [
+                                              Text(x['value'] ?? '',
+                                                  style: const TextStyle(
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w800)),
+                                              Text(x['name'] ?? '',
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      color: Colors.grey)),
+                                              if ((x['rank'] ?? '')
+                                                  .isNotEmpty)
+                                                Text(x['rank']!,
+                                                    style: const TextStyle(
+                                                        fontSize: 11,
+                                                        color: Color(kRed))),
+                                            ]),
+                                          ),
+                                      ],
                                     ),
-                                ],
-                              ),
-                            ),
-                          ),
+                                  ),
+                                ),
+                              ],
+                            ]);
+                          }),
                         ],
                         if (zones.isNotEmpty) ...[
                           sectionTitle('投篮热区'),
