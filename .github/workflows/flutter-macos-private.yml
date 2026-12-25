@@ -1,0 +1,80 @@
+name: Flutter Mac Private (temporary)
+on:
+  workflow_dispatch:
+  push:
+    branches: [flutter-mac-private]
+    paths: ['.github/workflows/flutter-macos-private.yml']
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Scaffold macOS shell (private comparison build)
+        working-directory: flutter_app
+        run: |
+          set -euo pipefail
+          cp -R lib /tmp/hupuhub-lib-backup
+          cp pubspec.yaml /tmp/hupuhub-pubspec.yaml
+          flutter create --platforms=macos --project-name hupuhub --org com.hupuhub .
+          rm -rf lib && cp -R /tmp/hupuhub-lib-backup lib
+          cp /tmp/hupuhub-pubspec.yaml pubspec.yaml
+          cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png
+          for s in 16 32 64 128 256 512 1024; do
+            sips -z $s $s assets/icon.png --out macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_$s.png >/dev/null
+          done
+          sed -i '' 's/^PRODUCT_NAME = .*/PRODUCT_NAME = HupuHub-Flutter/' macos/Runner/Configs/AppInfo.xcconfig
+          sed -i '' 's/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = com.hupuhub.flutterMacPrivate/' macos/Runner/Configs/AppInfo.xcconfig
+          python3 - <<'PY'
+          import plistlib, pathlib
+          for name in ("DebugProfile.entitlements", "Release.entitlements"):
+              p = pathlib.Path("macos/Runner") / name
+              d = plistlib.loads(p.read_bytes()) if p.exists() else {}
+              d["com.apple.security.app-sandbox"] = True
+              d["com.apple.security.network.client"] = True
+              p.write_bytes(plistlib.dumps(d))
+          print("entitlements patched")
+          PY
+          cat > macos/Runner/MainFlutterWindow.swift <<'SWIFT'
+          import Cocoa
+          import FlutterMacOS
+          class MainFlutterWindow: NSWindow {
+            override func awakeFromNib() {
+              let flutterViewController = FlutterViewController()
+              self.contentViewController = flutterViewController
+              self.title = "HupuHub (Flutter 对比版)"
+              self.minSize = NSSize(width: 420, height: 600)
+              if !self.setFrameUsingName("HupuHubFlutterMainWindow") {
+                self.setContentSize(NSSize(width: 1180, height: 780))
+                self.center()
+              }
+              self.setFrameAutosaveName("HupuHubFlutterMainWindow")
+              RegisterGeneratedPlugins(registry: flutterViewController)
+              super.awakeFromNib()
+            }
+          }
+          SWIFT
+          grep -E "PRODUCT_NAME|PRODUCT_BUNDLE_IDENTIFIER" macos/Runner/Configs/AppInfo.xcconfig
+          grep "^version:" pubspec.yaml
+      - name: Build macOS release
+        working-directory: flutter_app
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+          flutter build macos --release
+      - name: Verify and package
+        run: |
+          set -euo pipefail
+          APP="flutter_app/build/macos/Build/Products/Release/HupuHub-Flutter.app"
+          ls -la "flutter_app/build/macos/Build/Products/Release/"
+          file "$APP/Contents/MacOS/HupuHub-Flutter"
+          lipo -archs "$APP/Contents/MacOS/HupuHub-Flutter"
+          codesign --force --deep --sign - "$APP" || true
+          ditto -c -k --keepParent "$APP" HupuHub-Flutter-Mac-Private.zip
+          ls -lh HupuHub-Flutter-Mac-Private.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HupuHub-Flutter-Mac-Private
+          path: HupuHub-Flutter-Mac-Private.zip
+          compression-level: 0
