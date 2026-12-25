@@ -20,11 +20,35 @@ final class MatchDetailStore: ObservableObject {
     let match: MatchItem
     init(match: MatchItem) { self.match = match }
 
+    /// 是否进行中：状态码或状态描述任一命中即视为直播。
+    var isLive: Bool {
+        guard let detail else {
+            return match.isLive
+        }
+        if ["INPROGRESS", "LIVING", "IN_PROGRESS"].contains(detail.status) {
+            return true
+        }
+        let desc = detail.statusDesc
+        return desc.contains("进行") || desc.contains("半场")
+            || desc.contains("节") && !desc.contains("结束")
+    }
+
     func load() async {
         guard detail == nil, !loading else { return }
-        loading = true
+        await fetch(silent: false)
+    }
+
+    /// 直播自动刷新：静默重拉，不闪 loading、不清已有数据；
+    /// 失败保留旧比分，下个周期再试。
+    func refreshLive() async {
+        guard detail != nil, !loading, isLive else { return }
+        await fetch(silent: true)
+    }
+
+    private func fetch(silent: Bool) async {
+        if !silent { loading = true }
         errorMessage = nil
-        defer { loading = false }
+        defer { if !silent { loading = false } }
         do {
             detail = try await withThrowingTaskGroup(of: MatchDetailData.self) { group in
                 group.addTask {
@@ -40,7 +64,7 @@ final class MatchDetailStore: ObservableObject {
                 return result
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !silent { errorMessage = error.localizedDescription }
         }
     }
 }
@@ -119,6 +143,16 @@ struct MatchDetailView: View {
             .frame(minWidth: 680, minHeight: 560)
         }
         .task { await store.load() }
+        // 进行中比赛每 30 秒静默刷新比分/统计；结束自动停。
+        .task(id: store.isLive) {
+            guard store.isLive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                await store.refreshLive()
+                if !store.isLive { break }
+            }
+        }
     }
 
 

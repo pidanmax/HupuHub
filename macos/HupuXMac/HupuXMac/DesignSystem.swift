@@ -454,7 +454,7 @@ struct SmallBackButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("返回（或从左边缘右滑）")
+        .help("返回（Esc 或从左边缘右滑）")
         // 探针只占返回钮的 frame 提供窗口内坐标与生命周期，
         // hitTest 恒 nil，不拦截任何点击。
         .background(EdgeSwipeBackProbe(isActive: sectionIsActive) {
@@ -564,15 +564,20 @@ final class EdgeSwipeBackCoordinator: ObservableObject {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.scrollWheel, .leftMouseDown,
-                       .leftMouseDragged, .leftMouseUp]
+                       .leftMouseDragged, .leftMouseUp, .keyDown]
         ) { [weak self] event in
-            // 本地监听恒在主线程派发
-            MainActor.assumeIsolated { self?.handle(event) }
-            return event
+            // 本地监听恒在主线程派发；Esc 返回被消费时吞掉事件，
+            // 免得系统再响一声或关掉 sheet。
+            let consumed = MainActor.assumeIsolated {
+                self?.handle(event) ?? false
+            }
+            return consumed ? nil : event
         }
     }
 
-    private func handle(_ event: NSEvent) {
+    /// 返回 true 表示事件已消费（仅 Esc 返回）。
+    @discardableResult
+    private func handle(_ event: NSEvent) -> Bool {
         switch event.type {
         case .scrollWheel:
             handleScroll(event)
@@ -583,7 +588,7 @@ final class EdgeSwipeBackCoordinator: ObservableObject {
             guard isInContentArea(event), let window = event.window,
                   let entry = topEntry(for: window),
                   isInEdgeStrip(event.locationInWindow, entry: entry)
-            else { return }
+            else { return false }
             dragStart = event.locationInWindow
             dragWindow = window
             // 起手即显示提示：快速滑动时进度可能一帧跳过阈值，
@@ -591,7 +596,7 @@ final class EdgeSwipeBackCoordinator: ObservableObject {
             updateHint(window: window, entry: entry, progress: 0)
         case .leftMouseDragged:
             guard let start = dragStart, !dragTriggered,
-                  event.window === dragWindow else { return }
+                  event.window === dragWindow else { return false }
             let dx = event.locationInWindow.x - start.x
             let dy = event.locationInWindow.y - start.y
             if dx >= 80, abs(dy) <= max(48, dx * 0.6) {
@@ -612,9 +617,21 @@ final class EdgeSwipeBackCoordinator: ObservableObject {
             dragWindow = nil
             dragTriggered = false
             hideHint()
+        case .keyDown:
+            // Esc 返回上一页（与返回钮/右滑同一 dismiss）。
+            // 正在输入文本时 Esc 先让给输入框（取消编辑/关候选），
+            // 不退页；根页无注册者，Esc 无动作不误退。
+            guard event.keyCode == 53,
+                  event.modifierFlags.intersection(
+                      [.command, .option, .control]).isEmpty,
+                  let window = event.window, window.isKeyWindow,
+                  !(window.firstResponder is NSTextView)
+            else { return false }
+            return trigger(for: window)
         default:
             break
         }
+        return false
     }
 
     /// 触控板双指右滑：光标须在左边缘窄条内起手。
@@ -691,12 +708,14 @@ final class EdgeSwipeBackCoordinator: ObservableObject {
 
     // MARK: 触发与判定
 
-    private func trigger(for window: NSWindow?) {
+    @discardableResult
+    private func trigger(for window: NSWindow?) -> Bool {
         guard let window,
               Date().timeIntervalSince(lastTriggerAt) > 0.5,
-              let entry = topEntry(for: window) else { return }
+              let entry = topEntry(for: window) else { return false }
         lastTriggerAt = Date()
         entry.dismiss()
+        return true
     }
 
     /// 该窗口内当前可退的最上层注册者：板块正显示、探针仍在
