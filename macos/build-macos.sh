@@ -2,13 +2,14 @@
 # 在 Apple Silicon Mac 上一键构建 HupuHub（需 Xcode + JDK 17）
 set -e
 cd "$(dirname "$0")/HupuXMac"
-# 图标等图片二进制不在远程分支里，从 iOS 版资源复制（原版图标）
+# HupuHub 定稿图标以 base64 文本存仓库（macos/icon-b64/part*.b64），构建时解码
 SRC="../../ios/HupuX/HupuX/Assets.xcassets"
 DST="HupuXMac/Assets.xcassets"
+cat ../icon-b64/part*.b64 | base64 -D -o "$DST/AppIcon.appiconset/AppIcon.png" 2>/dev/null || cat ../icon-b64/part*.b64 | base64 -d > "$DST/AppIcon.appiconset/AppIcon.png"
 # AppIcon 各尺寸必须与 Contents.json 声明一致，否则 actool 生成空白图标
 for spec in 16:1 16:2 32:1 32:2 128:1 128:2 256:1 256:2 512:1 512:2; do
   sz=${spec%%:*}; sc=${spec##*:}; px=$((sz*sc))
-  sips -z $px $px "$SRC/AppIcon.appiconset/AppIcon.png" \
+  sips -z $px $px "$DST/AppIcon.appiconset/AppIcon.png" \
     --out "$DST/AppIcon.appiconset/icon_${sz}x${sz}@${sc}x.png" >/dev/null 2>&1 || true
 done
 cp -n "$SRC/HupuWordmark.imageset/HupuWordmark.png" "$DST/HupuWordmark.imageset/" 2>/dev/null || true
