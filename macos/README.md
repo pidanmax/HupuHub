@@ -1,6 +1,7 @@
-# 虎扑 X · macOS 原生版（Swift / Apple Silicon）
+# HupuHub · macOS 原生版（Swift / Apple Silicon）
 
-用 SwiftUI 编写的 Mac ARM 版，复刻 iOS/Android 的全部功能，
+第三方虎扑客户端，软件名为 **HupuHub**。用 SwiftUI 编写的 Mac ARM 版，
+复刻 iOS/Android 的全部功能，
 数据层复用 KMP `shared` 模块（新增 `macosArm64` 目标，与 iOS 共用
 `appleMain`：同一套抓取、评分、登录 Cookie、发帖逻辑）。
 
@@ -35,7 +36,7 @@ xcodebuild -project HupuXMac.xcodeproj -scheme HupuXMac \
 
 CI：`.github/workflows/macos-swift.yml`，手动触发或推送
 `macos-swift` 分支时在 macos-15 (arm64) runner 上构建并上传
-未签名 `HupuXMac.app`。未签名 App 首次打开需右键 → 打开。
+未签名 `HupuXMac.app`（显示名 HupuHub）。未签名 App 首次打开需右键 → 打开。
 
 ## 移植进度
 
@@ -109,3 +110,10 @@ CI：`.github/workflows/macos-swift.yml`，手动触发或推送
 > CI 备注：2026-12-24 第 9 轮（run 51607912188）同样因 macOS arm64 runner 容量不足、排队 17m34s 未接取被取消，无编译错误；再次推送触发新一轮。若仍未接取，建议把 workflow 的 runs-on 改为 macos-15-intel 交叉编译 arm64。
 
 > CI 备注：2026-12-24 第 11 轮（run 51612037719，Intel runner 交叉编译）同样因 hosted runner 未接取 job、排队 15m2s 被取消（Internal server error），无编译错误、无 artifact；再次推送触发新一轮。
+
+## 命名说明
+
+软件显示名已改为 **HupuHub**（`CFBundleDisplayName` / `CFBundleName`、
+侧边栏、关于页与窗口标题）。为保住已有登录状态、窗口大小记忆与构建
+稳定，Bundle ID（`com.hupux.HupuXMac`）、工程/target/scheme 名与产物
+文件名 `HupuXMac.app` 保留内部旧名，不影响用户看到的名称。
