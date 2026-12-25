@@ -565,16 +565,70 @@ struct UserFavoriteListView: View {
     @State private var hasMore = true
     @State private var loading = true
     @State private var loadingMore = false
+    // 收藏夹分组（本地保存：分组名列表 + tid→分组）
+    @AppStorage("favorite_groups") private var groupsRaw = ""
+    @AppStorage("favorite_group_map") private var groupMapRaw = ""
+    @State private var selectedGroup = "全部"
+    @State private var newGroupName = ""
+    @State private var showingAddGroup = false
+
+    private var groups: [String] {
+        groupsRaw.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+    }
+    private var groupMap: [String: String] {
+        var map: [String: String] = [:]
+        for line in groupMapRaw.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1)
+            if parts.count == 2 { map[String(parts[0])] = String(parts[1]) }
+        }
+        return map
+    }
+    private var filteredItems: [UserThread] {
+        switch selectedGroup {
+        case "全部": return items
+        case "未分组": return items.filter { groupMap[String($0.tid)] == nil }
+        default: return items.filter { groupMap[String($0.tid)] == selectedGroup }
+        }
+    }
+    private func assign(_ item: UserThread, to group: String?) {
+        var map = groupMap
+        if let group { map[String(item.tid)] = group }
+        else { map.removeValue(forKey: String(item.tid)) }
+        groupMapRaw = map.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
+    }
+    private func addGroup() {
+        let name = newGroupName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty, !groups.contains(name),
+              name != "全部", name != "未分组" else { return }
+        groupsRaw = (groups + [name]).joined(separator: "\n")
+        newGroupName = ""
+        selectedGroup = name
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(items.enumerated()), id: \.element.tid) { index, item in
+            groupBar
+            ForEach(Array(filteredItems.enumerated()), id: \.element.tid) { index, item in
                 NavigationLink { PostDetailView(tid: String(item.tid)) } label: {
                     ThreadRowView(title: item.title, topic: item.topicName,
                                   replies: item.replies, lights: item.lights,
                                   alternate: index % 2 == 1)
                 }
+                .contextMenu {
+                    Menu("移到分组") {
+                        Button("未分组") { assign(item, to: nil) }
+                        ForEach(groups, id: \.self) { group in
+                            Button(group) { assign(item, to: group) }
+                        }
+                    }
+                }
+            }
+            if filteredItems.isEmpty && !items.isEmpty {
+                Text("该分组暂无收藏，右键帖子可移到分组")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
             }
             if hasMore && !items.isEmpty {
                 LoadMoreSentinel(isLoading: loadingMore) {
@@ -596,6 +650,32 @@ struct UserFavoriteListView: View {
             DetailTopBar(title: "我的收藏")
         }
         .task { if items.isEmpty { await load(reset: true) } }
+    }
+
+    private var groupBar: some View {
+        HStack(spacing: 8) {
+            ForEach(["全部", "未分组"] + groups, id: \.self) { group in
+                Button(group) { selectedGroup = group }
+                    .buttonStyle(.plain)
+                    .scaledFont(12, weight: selectedGroup == group ? .semibold : .regular)
+                    .foregroundStyle(selectedGroup == group ? Color.white : Color.primary)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(selectedGroup == group
+                                ? Color.hupuRed : Color.secondary.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+            Button { showingAddGroup = true } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.plain)
+            .help("新建分组")
+            Spacer()
+        }
+        .alert("新建收藏分组", isPresented: $showingAddGroup) {
+            TextField("分组名", text: $newGroupName)
+            Button("取消", role: .cancel) { newGroupName = "" }
+            Button("创建") { addGroup() }
+        }
     }
 
     private func load(reset: Bool) async {

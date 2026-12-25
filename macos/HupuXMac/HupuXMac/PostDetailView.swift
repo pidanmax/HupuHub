@@ -32,6 +32,20 @@ final class PostDetailStore: ObservableObject {
     @Published private(set) var collecting = false
     @Published private(set) var recommending = false
     @Published private(set) var likingPids: Set<String> = []
+    /// 评论排序：最新（倒序）/ 最热（点亮数降序）
+    @Published var commentSort: CommentSort = .latest
+
+    enum CommentSort: String, CaseIterable {
+        case latest = "最新"
+        case hot = "最热"
+    }
+
+    var displayedComments: [Comment] {
+        switch commentSort {
+        case .latest: return Array(comments.reversed())
+        case .hot: return comments.sorted { $0.lights > $1.lights }
+        }
+    }
 
     private var commentPage = 1
     let tid: String
@@ -263,6 +277,7 @@ struct PostDetailView: View {
                             viewerItem = ImageViewerItem(url: url)
                         }
                         .frame(height: bodyHeight)
+                        linkPreviewSection(detail)
                         Divider()
                         commentsSection(detail)
                     }
@@ -365,12 +380,35 @@ struct PostDetailView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
+    @ViewBuilder
+    private func linkPreviewSection(_ detail: PostDetail) -> some View {
+        let links = HTMLText.extractLinks(detail.content)
+        if !links.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(links, id: \.self) { link in
+                    LinkPreviewCard(urlString: link)
+                }
+            }
+        }
+    }
+
     private func commentsSection(_ detail: PostDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderView(title: "全部评论", subtitle: "\(detail.replies) 条")
-                .padding(.bottom, 2)
+            HStack {
+                SectionHeaderView(title: "全部评论", subtitle: "\(detail.replies) 条")
+                Spacer()
+                Picker("", selection: $store.commentSort) {
+                    ForEach(PostDetailStore.CommentSort.allCases, id: \.self) { sort in
+                        Text(sort.rawValue).tag(sort)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 140)
+            }
+            .padding(.bottom, 2)
 
-            ForEach(Array(store.comments.enumerated()), id: \.element.pid) { index, comment in
+            ForEach(Array(store.displayedComments.enumerated()), id: \.element.pid) { index, comment in
                 CommentRowView(
                     comment: comment,
                     subReplies: store.subReplies[comment.pid] ?? [],
@@ -398,6 +436,76 @@ struct PostDetailView: View {
                     .padding(.vertical, 14)
             }
         }
+    }
+}
+
+/// 正文链接预览卡片：外链标题异步抓取（失败只显域名），点击浏览器打开。
+private struct LinkPreviewCard: View {
+    let urlString: String
+    @State private var title: String?
+
+    var body: some View {
+        Button {
+            if let url = URL(string: urlString) { NSWorkspace.shared.open(url) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "link")
+                    .foregroundStyle(Color.hupuRed)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title ?? host)
+                        .scaledFont(13, weight: .medium)
+                        .lineLimit(1)
+                    Text(urlString)
+                        .scaledFont(11)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .scaledFont(11)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .feedCardStyle()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("在浏览器打开链接")
+        .task { title = await LinkTitleCache.shared.title(for: urlString) }
+    }
+
+    private var host: String {
+        URL(string: urlString)?.host ?? urlString
+    }
+}
+
+@MainActor
+private final class LinkTitleCache {
+    static let shared = LinkTitleCache()
+    private var cache: [String: String] = [:]
+
+    func title(for urlString: String) async -> String? {
+        if let cached = cache[urlString] { return cached }
+        guard let url = URL(string: urlString) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 6
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let html = String(data: data.prefix(65536), encoding: .utf8),
+              let regex = try? NSRegularExpression(
+                  pattern: "<title[^>]*>([^<]+)</title>",
+                  options: .caseInsensitive),
+              let match = regex.firstMatch(
+                  in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html)
+        else { return nil }
+        let title = String(html[range])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        cache[urlString] = title
+        return title
     }
 }
 
