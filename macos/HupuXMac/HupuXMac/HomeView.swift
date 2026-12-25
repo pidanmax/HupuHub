@@ -28,13 +28,28 @@ final class HomeStore: ObservableObject {
     @Published var loading = false
     @Published var errorMessage: String?
 
+    /// 在途请求属于哪个 tab + 代次：推荐加载中切到热榜时，
+    /// 旧实现被 `guard !loading` 直接吞掉，热榜永远不拉、卡在空状态；
+    /// 现在异 tab 请求可抢占，旧结果按代次作废。
+    private var loadingTab: Tab?
+    private var loadGeneration = 0
+
     func load() async {
-        guard !loading else { return }
+        if loading, loadingTab == tab { return }
+        loadGeneration += 1
+        let gen = loadGeneration
+        let requestTab = tab
         loading = true
+        loadingTab = requestTab
         errorMessage = nil
-        defer { loading = false }
+        defer {
+            if gen == loadGeneration {
+                loading = false
+                loadingTab = nil
+            }
+        }
         do {
-            switch tab {
+            switch requestTab {
             case .recommend:
                 let batch = try await Deps.shared.homeRepository.getMobileRecommend(
                     clientId: Deps.shared.cookieStorage.mobileClientId,
@@ -50,7 +65,11 @@ final class HomeStore: ObservableObject {
                     .filter { seen.insert($0.tagId).inserted }
             }
         } catch {
-            errorMessage = error.localizedDescription
+            // 已被异 tab 请求抢占时不把旧 tab 的错误挂到当前频道；
+            // 成功结果仍按 tab 分别存 posts/hotItems，可作切回缓存。
+            if gen == loadGeneration {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }
@@ -69,7 +88,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 2) {
                     HomeChannelBar(
-                        selection: $channelStore.channel,
+                        selection: channelStore.channel,
                         onSelect: { channel in
                             Task { await channelChanged(channel) }
                         },
@@ -297,6 +316,9 @@ struct HomeView: View {
             await channelChanged(channelStore.channel)
             return
         }
+        // 先经 select 同步切选中态并换好新频道列表/清空旧列表，
+        // 再拉推荐/热榜；顺序反了会出现新频道下挂旧列表的帧。
+        await channelStore.select(channel)
         switch channel {
         case .recommend:
             store.tab = .recommend
@@ -305,7 +327,7 @@ struct HomeView: View {
             store.tab = .hot
             if store.hotItems.isEmpty { await store.load() }
         default:
-            await channelStore.select(channel)
+            break
         }
     }
 
@@ -317,7 +339,11 @@ struct HomeView: View {
 
     private func refresh() async {
         switch channelStore.channel {
-        case .hot, .recommend:
+        case .recommend:
+            store.tab = .recommend
+            await store.load()
+        case .hot:
+            store.tab = .hot
             await store.load()
         default:
             await channelStore.load(reset: true)
