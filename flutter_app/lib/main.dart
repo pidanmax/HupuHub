@@ -944,21 +944,85 @@ class _SwipeBackState extends State<SwipeBack> {
   }
 }
 
+/// 双击顶栏回顶部（全端）：在当前页元素树里找可见的纵向滚动区，
+/// 选滚动最深的一个平滑回顶。用 Listener 手工判双击，不进手势竞技场，
+/// 顶栏按钮单击不延迟；返回键区（左 56）不触发。
+DateTime _lastTopBarTap = DateTime.fromMillisecondsSinceEpoch(0);
+
+void scrollPageToTop(BuildContext context) {
+  final screen = MediaQuery.sizeOf(context);
+  ScrollPosition? best;
+  var bestScore = -1.0;
+  void visit(Element e) {
+    if (e.widget is Scrollable) {
+      final st = (e as StatefulElement).state;
+      if (st is ScrollableState) {
+        final pos = st.position;
+        final ro = e.renderObject;
+        if (pos.axis == Axis.vertical &&
+            pos.hasContentDimensions &&
+            pos.pixels > 0 &&
+            ro is RenderBox &&
+            ro.hasSize &&
+            ro.size.height > 200) {
+          final topLeft = ro.localToGlobal(Offset.zero);
+          final visible = topLeft.dy < screen.height &&
+              topLeft.dy + ro.size.height > 0 &&
+              topLeft.dx < screen.width &&
+              topLeft.dx + ro.size.width > 0;
+          if (visible) {
+            final score = pos.pixels + ro.size.height;
+            if (score > bestScore) {
+              bestScore = score;
+              best = pos;
+            }
+          }
+        }
+      }
+    }
+    e.visitChildren(visit);
+  }
+
+  (context as Element).visitChildren(visit);
+  best?.animateTo(
+    0,
+    duration: const Duration(milliseconds: 380),
+    curve: Curves.easeOutCubic,
+  );
+}
+
 PreferredSizeWidget topBar(
   BuildContext context,
   String title, {
   List<Widget>? actions,
-}) =>
-    AppBar(
-      toolbarHeight: 46,
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+}) {
+  return PreferredSize(
+    preferredSize: const Size.fromHeight(46),
+    child: Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        if (e.localPosition.dx < 56) return;
+        final now = DateTime.now();
+        if (now.difference(_lastTopBarTap).inMilliseconds < 350) {
+          _lastTopBarTap = DateTime.fromMillisecondsSinceEpoch(0);
+          scrollPageToTop(context);
+        } else {
+          _lastTopBarTap = now;
+        }
+      },
+      child: AppBar(
+        toolbarHeight: 46,
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        actions: actions,
       ),
-      actions: actions,
-    );
+    ),
+  );
+}
 
 // ---------- 左右滑动切换顶栏频道/标签（页面跟随手指丝滑过渡） ----------
 class TabSwipe extends StatefulWidget {
