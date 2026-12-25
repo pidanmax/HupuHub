@@ -1,18 +1,24 @@
 package com.hupux.desktop.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hupux.data.model.Post
 import com.hupux.data.model.Zone
+import com.hupux.data.model.ZoneDetail
 import com.hupux.data.model.ZoneSort
 import com.hupux.data.repository.FollowedZonesRepository
 import com.hupux.data.repository.ZoneRepository
@@ -21,7 +27,7 @@ import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
 import com.hupux.desktop.data.pickImageFile
 import com.hupux.desktop.data.pickVideoFile
-import com.hupux.desktop.ui.theme.CardBg
+import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +35,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Base64
 
+/**
+ * 专区帖子列表（对应 Mac ZoneDetailView）：顶行 44 高最左小返回钮，
+ * 专区头部、最新回复/最新发布排序、关注、发帖入口、滑到底分页。
+ * onBack 为可选参数（默认空实现），App 层接线后返回上一页。
+ * 球队/联赛入口需对应页面回调，未接线时不显示（见 onTeamClick/onLeagueClick）。
+ */
 @Composable
 fun ZoneDetailScreen(
     zone: Zone,
@@ -37,49 +49,102 @@ fun ZoneDetailScreen(
     desktopScraper: HupuDesktopScraper,
     imageUploader: DesktopImageUploader,
     cookieStorage: DesktopCookieStorage,
-    onPostClick: (String) -> Unit
+    onPostClick: (String) -> Unit,
+    onBack: () -> Unit = {},
+    onTeamClick: (() -> Unit)? = null,
+    onLeagueClick: (() -> Unit)? = null
 ) {
     val topicId = zone.topicId
-    val name    = zone.topicName
-    var sort by remember { mutableStateOf(ZoneSort.REPLY) }
-    var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
-    var cursor by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
+    var sort by remember(topicId) { mutableStateOf(ZoneSort.REPLY) }
+    var detail by remember(topicId) { mutableStateOf<ZoneDetail?>(null) }
+    var posts by remember(topicId) { mutableStateOf<List<Post>>(emptyList()) }
+    var cursor by remember(topicId) { mutableStateOf<String?>(null) }
+    var loading by remember(topicId) { mutableStateOf(true) }
+    var loadingMore by remember(topicId) { mutableStateOf(false) }
+    var error by remember(topicId) { mutableStateOf<String?>(null) }
+    var notice by remember(topicId) { mutableStateOf<String?>(null) }
+    var togglingFollow by remember(topicId) { mutableStateOf(false) }
     var showNewPostDialog by remember { mutableStateOf(false) }
     var showNewVideoDialog by remember { mutableStateOf(false) }
+    var generation by remember(topicId) { mutableStateOf(0) }
     val followedIds by followedRepo.getAllIds().collectAsState(initial = emptySet())
     val isFollowed = topicId in followedIds
     val scope = rememberCoroutineScope()
+    val displayName = detail?.name?.takeIf { it.isNotEmpty() } ?: zone.topicName
 
-    // 切换排序时整份列表重拉（两种排序的 cursor 不能混用）
-    LaunchedEffect(topicId, sort) {
+    fun loadFirst() {
+        generation++
+        val gen = generation
+        val requestSort = sort
         loading = true
-        posts = emptyList()
+        error = null
         cursor = null
-        try {
-            val page = withContext(Dispatchers.IO) { repo.getZonePosts(topicId, null, sort) }
-            posts = page.posts
-            cursor = page.nextCursor
-        } catch (_: Exception) {}
-        loading = false
+        scope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    repo.getZonePosts(topicId, null, requestSort)
+                }
+                if (gen != generation) return@launch
+                if (requestSort == ZoneSort.REPLY) detail = page.zoneDetail
+                val seen = mutableSetOf<String>()
+                posts = page.posts.filter { seen.add(it.tid) }
+                cursor = page.nextCursor
+            } catch (e: Exception) {
+                if (gen == generation && posts.isEmpty()) {
+                    error = e.message ?: "加载失败"
+                }
+            } finally {
+                if (gen == generation) loading = false
+            }
+        }
+    }
+
+    fun loadMore() {
+        val current = cursor ?: return
+        if (loading || loadingMore) return
+        val gen = generation
+        val requestSort = sort
+        loadingMore = true
+        scope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    repo.getZonePosts(topicId, current, requestSort)
+                }
+                if (gen != generation) return@launch
+                val seen = posts.map { it.tid }.toMutableSet()
+                posts = posts + page.posts.filter { seen.add(it.tid) }
+                cursor = page.nextCursor
+            } catch (_: Exception) {
+                // 加载失败保留 cursor，哨兵处可点按重试
+            } finally {
+                loadingMore = false
+            }
+        }
+    }
+
+    LaunchedEffect(topicId, sort) {
+        posts = emptyList()
+        loadFirst()
     }
 
     if (showNewPostDialog) {
         NewPostDialog(
-            zoneName      = name,
+            zoneName = displayName,
             imageUploader = imageUploader,
             cookieStorage = cookieStorage,
-            onDismiss     = { showNewPostDialog = false },
-            onSend        = { title, htmlContent ->
+            onDismiss = { showNewPostDialog = false },
+            onSend = { title, htmlContent ->
                 scope.launch {
                     try {
                         val newTid = withContext(Dispatchers.IO) {
                             desktopScraper.createThread(topicId, title, htmlContent)
                         }
                         showNewPostDialog = false
+                        loadFirst()
                         onPostClick(newTid.toString())
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        notice = "发帖失败：${e.message ?: "未知错误"}"
+                    }
                 }
             }
         )
@@ -87,113 +152,185 @@ fun ZoneDetailScreen(
 
     if (showNewVideoDialog) {
         NewVideoDialog(
-            zoneName       = name,
-            imageUploader  = imageUploader,
+            zoneName = displayName,
+            imageUploader = imageUploader,
             desktopScraper = desktopScraper,
-            onDismiss      = { showNewVideoDialog = false },
-            onSend         = { title, desc, videoUrl, coverUrl, objectKey, creationType ->
+            onDismiss = { showNewVideoDialog = false },
+            onSend = { title, desc, videoUrl, coverUrl, objectKey, creationType ->
                 scope.launch {
                     try {
                         val newTid = withContext(Dispatchers.IO) {
                             val key = Base64.getEncoder()
                                 .encodeToString((objectKey + System.currentTimeMillis()).toByteArray())
                             desktopScraper.createVideoThread(
-                                topicId, title, desc, videoUrl, coverUrl, key, creationType, 0)
+                                topicId, title, desc, videoUrl, coverUrl, key, creationType, 0
+                            )
                         }
                         showNewVideoDialog = false
+                        loadFirst()
                         onPostClick(newTid.toString())
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        notice = "发视频失败：${e.message ?: "未知错误"}"
+                    }
                 }
             }
         )
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(name, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            // 关注 / 取消关注
-            OutlinedButton(
-                onClick = { scope.launch { followedRepo.toggle(zone) } },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+        TopBar44(title = displayName, onBack = onBack)
+
+        detail?.let { d ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (isFollowed) "已关注 ✓" else "+ 关注")
-            }
-            if (cookieStorage.isLoggedIn) {
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { showNewPostDialog = true },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                    Text("+ 发帖")
-                }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { showNewVideoDialog = true },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                    Text("+ 视频")
-                }
-            }
-        }
-        Row(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(ZoneSort.REPLY to "最新回复", ZoneSort.POST to "最新发布").forEach { (value, label) ->
-                FilterChip(
-                    selected = sort == value,
-                    onClick  = { sort = value },
-                    label    = { Text(label) }
+                RemoteImageOfficial(
+                    url = d.logo.ifEmpty { zone.topicLogo }, size = 56.dp, cornerRadius = 12.dp
                 )
-            }
-        }
-        HorizontalDivider()
-        Box(Modifier.fillMaxSize()) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.align(Alignment.Center))
-            } else {
-                PostGrid {
-                    items(posts) { post ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { onPostClick(post.tid) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = CardBg,
-                            shadowElevation = 4.dp,
-                            tonalElevation = 0.dp
-                        ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(post.title, fontWeight = FontWeight.Medium, fontSize = 14.sp,
-                                    color = TextPrimary)
-                                Spacer(Modifier.height(4.dp))
-                                Row {
-                                    if (post.username.isNotEmpty()) {
-                                        Text(post.username, fontSize = 12.sp, color = TextSecondary)
-                                        Spacer(Modifier.width(12.dp))
-                                    }
-                                    Text("${post.replies} 回复", fontSize = 12.sp, color = TextSecondary)
-                                    if (post.time.isNotEmpty()) {
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(post.time, fontSize = 12.sp, color = TextSecondary)
-                                    }
-                                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        d.name.ifEmpty { zone.topicName }, fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold, color = TextPrimary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (d.desc.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            d.desc, fontSize = 12.sp, color = TextSecondary,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (d.followedUserNum.isNotEmpty() || d.allThreadNum.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (d.followedUserNum.isNotEmpty()) {
+                                Text("关注 ${d.followedUserNum}", fontSize = 11.sp, color = TextSecondary)
+                            }
+                            if (d.allThreadNum.isNotEmpty()) {
+                                Text("帖子 ${d.allThreadNum}", fontSize = 11.sp, color = TextSecondary)
                             }
                         }
                     }
-                    if (cursor != null) {
-                        fullSpanItem {
-                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                if (loadingMore) {
-                                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                                } else {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            loadingMore = true
-                                            try {
-                                                val page = withContext(Dispatchers.IO) { repo.getZonePosts(topicId, cursor, sort) }
-                                                posts = posts + page.posts
-                                                cursor = page.nextCursor
-                                            } catch (_: Exception) {}
-                                            loadingMore = false
-                                        }
-                                    }) { Text("加载更多") }
-                                }
-                            }
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp)
+        }
+
+        // 操作行：球队/联赛（接线后显示）· 发帖 · 关注 · 刷新
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Spacer(Modifier.weight(1f))
+            if (onTeamClick != null) {
+                TextButton(onClick = onTeamClick) { Text("球队", color = TextPrimary, fontSize = 13.sp) }
+            }
+            if (onLeagueClick != null) {
+                TextButton(onClick = onLeagueClick) { Text("榜单", color = TextPrimary, fontSize = 13.sp) }
+            }
+            TextButton(onClick = {
+                if (cookieStorage.isLoggedIn) showNewPostDialog = true
+                else notice = "登录后可发帖"
+            }) { Text("✎ 发帖", color = TextPrimary, fontSize = 13.sp) }
+            if (cookieStorage.isLoggedIn) {
+                TextButton(onClick = { showNewVideoDialog = true }) {
+                    Text("＋ 视频", color = TextPrimary, fontSize = 13.sp)
+                }
+            }
+            TextButton(
+                enabled = !togglingFollow,
+                onClick = {
+                    if (togglingFollow) return@TextButton
+                    togglingFollow = true
+                    scope.launch {
+                        try {
+                            followedRepo.toggle(
+                                Zone(
+                                    topicId = topicId,
+                                    topicName = detail?.name ?: zone.topicName,
+                                    topicLogo = detail?.logo ?: zone.topicLogo,
+                                    count = ""
+                                )
+                            )
+                            notice = null
+                        } catch (e: Exception) {
+                            notice = "关注操作失败：${e.message ?: "未知错误"}"
                         }
+                        togglingFollow = false
+                    }
+                }
+            ) {
+                Text(
+                    if (isFollowed) "已关注" else "关注",
+                    color = if (isFollowed) HupuRed else TextPrimary, fontSize = 13.sp,
+                    fontWeight = if (isFollowed) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+            TextButton(onClick = { loadFirst() }) {
+                Text("↻", color = TextPrimary, fontSize = 16.sp)
+            }
+        }
+
+        // 排序：最新回复 / 最新发布（Mac 同款分段）
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier.widthIn(max = 280.dp).fillMaxWidth()
+                    .padding(vertical = 10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                listOf(ZoneSort.REPLY to "最新回复", ZoneSort.POST to "最新发布")
+                    .forEach { (value, label) ->
+                        val selected = sort == value
+                        Box(
+                            Modifier.weight(1f).clip(RoundedCornerShape(50))
+                                .background(if (selected) HupuRed else Color.Transparent)
+                                .clickable { if (sort != value) sort = value }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label, fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else TextPrimary
+                            )
+                        }
+                    }
+            }
+        }
+
+        notice?.let { msg ->
+            Text(
+                msg, fontSize = 12.sp, color = HupuRed,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+
+        when {
+            loading && posts.isEmpty() -> LoadingStateOfficial()
+            error != null && posts.isEmpty() ->
+                ErrorStateOfficial(error ?: "加载失败") { loadFirst() }
+            posts.isEmpty() -> EmptyStateOfficial("这个专区暂时没有帖子")
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(posts, key = { _, post -> post.tid }) { index, post ->
+                    PostCardOfficial(post, alternate = index % 2 == 1) {
+                        recordBrowseHistory(post.tid, post.title, displayName, post.username)
+                        onPostClick(post.tid)
+                    }
+                }
+                if (cursor != null) {
+                    item(key = "load-more-$cursor") {
+                        LoadMoreFooter(loadingMore, cursor != null, key = cursor) { loadMore() }
                     }
                 }
             }
