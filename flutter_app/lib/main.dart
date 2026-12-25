@@ -59,32 +59,147 @@ class HupuHubApp extends StatelessWidget {
         themeMode: mode,
         theme: ThemeData(
           useMaterial3: true,
-          colorSchemeSeed: const Color(kRed),
-          scaffoldBackgroundColor: const Color(0xFFF5F5F6),
-          appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF5F5F6), surfaceTintColor: Colors.transparent, elevation: 0, centerTitle: false),
-          chipTheme: ChipThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), side: BorderSide.none, labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 4)),
+          brightness: Brightness.light,
+          colorScheme: const ColorScheme.light(
+            primary: Color(kRed),
+            onPrimary: Colors.white,
+            surface: Colors.white,
+            onSurface: Color(0xFF191919),
+            onSurfaceVariant: Color(0xFF8A8F98),
+            outline: Color(0xFFE9EAED),
+            surfaceContainerHighest: Color(0xFFF0F1F3),
+          ),
+          scaffoldBackgroundColor: const Color(0xFFF4F5F7),
+          dividerColor: const Color(0xFFE9EAED),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Colors.white,
+            foregroundColor: Color(0xFF191919),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            centerTitle: false,
+            titleSpacing: 16,
+            shape: Border(
+                bottom: BorderSide(color: Color(0xFFE9EAED), width: 0.5)),
+          ),
+          chipTheme: ChipThemeData(
+            backgroundColor: const Color(0xFFF0F1F3),
+            selectedColor: const Color(kRed),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15)),
+            labelStyle:
+                const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          ),
+          listTileTheme: const ListTileThemeData(
+              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              titleTextStyle: TextStyle(
+                  fontSize: 15,
+                  color: Color(0xFF191919),
+                  fontWeight: FontWeight.w500),
+              subtitleTextStyle:
+                  TextStyle(fontSize: 12, color: Color(0xFF8A8F98))),
+          segmentedButtonTheme: SegmentedButtonThemeData(
+            style: ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStateProperty.all(
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              side: WidgetStateProperty.all(
+                  const BorderSide(color: Color(0xFFE0E1E5))),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xFFF0F1F3),
+            hintStyle: const TextStyle(color: Color(0xFF9AA0A8), fontSize: 14),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: Color(kRed), width: 1)),
+          ),
           cardTheme: CardThemeData(
               elevation: 0,
               color: Colors.white,
-              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              surfaceTintColor: Colors.transparent,
+              margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14))),
+                  borderRadius: BorderRadius.circular(8),
+                  side: const BorderSide(color: Color(0xFFEDEEF0), width: 0.5))),
         ),
         darkTheme: ThemeData(
           useMaterial3: true,
           brightness: Brightness.dark,
-          colorSchemeSeed: const Color(kRed),
+          colorScheme: const ColorScheme.dark(
+            primary: Color(kRed),
+            onPrimary: Colors.white,
+            surface: Color(0xFF1C1C1E),
+            onSurface: Color(0xFFF2F2F2),
+            onSurfaceVariant: Color(0xFF9A9AA0),
+            outline: Color(0xFF333338),
+            surfaceContainerHighest: Color(0xFF2A2A2E),
+          ),
           scaffoldBackgroundColor: const Color(0xFF121212),
+          dividerColor: const Color(0xFF2C2C30),
+          appBarTheme: const AppBarTheme(
+            backgroundColor: Color(0xFF1C1C1E),
+            foregroundColor: Color(0xFFF2F2F2),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            centerTitle: false,
+            titleSpacing: 16,
+            shape: Border(
+                bottom: BorderSide(color: Color(0xFF2C2C30), width: 0.5)),
+          ),
+          chipTheme: ChipThemeData(
+            backgroundColor: const Color(0xFF2A2A2E),
+            selectedColor: const Color(kRed),
+            side: BorderSide.none,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15)),
+            labelStyle:
+                const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+          ),
+          listTileTheme: const ListTileThemeData(
+              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              titleTextStyle: TextStyle(
+                  fontSize: 15,
+                  color: Color(0xFFF2F2F2),
+                  fontWeight: FontWeight.w500),
+              subtitleTextStyle:
+                  TextStyle(fontSize: 12, color: Color(0xFF9A9AA0))),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: const Color(0xFF2A2A2E),
+            hintStyle: const TextStyle(color: Color(0xFF8E8E96), fontSize: 14),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: Color(kRed), width: 1)),
+          ),
           cardTheme: CardThemeData(
               elevation: 0,
-              color: Colors.white.withValues(alpha: 0.07),
-              margin:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              color: const Color(0xFF1E1E20),
+              surfaceTintColor: Colors.transparent,
+              margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.16)))),
+                  borderRadius: BorderRadius.circular(8),
+                  side: const BorderSide(color: Color(0xFF2E2E33), width: 0.5))),
         ),
         builder: (ctx, child) => ValueListenableBuilder<double>(
           valueListenable: fontScale,
@@ -103,93 +218,225 @@ class HupuHubApp extends StatelessWidget {
 // ---------- 通用组件 ----------
 Widget skeletonList() => ListView.builder(
       physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 6),
       itemCount: 8,
       itemBuilder: (_, __) => Card(
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(height: 16, color: Colors.grey.withValues(alpha: .25)),
-                const SizedBox(height: 10),
-                Container(
-                    height: 16,
-                    width: 180,
-                    color: Colors.grey.withValues(alpha: .18)),
-              ]),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                        height: 15,
+                        decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: .22),
+                            borderRadius: BorderRadius.circular(3))),
+                    const SizedBox(height: 9),
+                    Container(
+                        height: 15,
+                        width: 170,
+                        decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: .16),
+                            borderRadius: BorderRadius.circular(3))),
+                    const SizedBox(height: 14),
+                    Container(
+                        height: 11,
+                        width: 120,
+                        decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: .14),
+                            borderRadius: BorderRadius.circular(3))),
+                  ]),
+            ),
+            const SizedBox(width: 14),
+            Container(
+                width: 108,
+                height: 80,
+                decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(6))),
+          ]),
         ),
       ),
     );
 
 Widget errorRetry(Object e, VoidCallback retry) => Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('加载失败'),
+        const Icon(Icons.wifi_off_outlined, size: 40, color: Color(0xFFB8BCC4)),
+        const SizedBox(height: 10),
+        const Text('加载失败，请检查网络', style: TextStyle(color: Color(0xFF8A8F98))),
         const SizedBox(height: 8),
         FilledButton(onPressed: retry, child: const Text('重试')),
       ]),
     );
 
 Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
-  if (url.isEmpty) return const SizedBox.shrink();
+  Widget placeholder() => Container(
+        width: w,
+        height: h,
+        color: const Color(0xFFF0F1F3),
+        alignment: Alignment.center,
+        child: (w != null && w >= 36)
+            ? const Icon(Icons.image_outlined,
+                size: 20, color: Color(0xFFC3C7CE))
+            : null,
+      );
+  if (url.isEmpty) return (w == null && h == null) ? const SizedBox.shrink() : placeholder();
   return Image.network(url,
       width: w,
       height: h,
       fit: fit,
       cacheWidth: w == null ? null : (w * 2).toInt(),
-      errorBuilder: (_, __, ___) => const SizedBox.shrink());
+      loadingBuilder: (_, child, progress) =>
+          progress == null ? child : placeholder(),
+      errorBuilder: (_, __, ___) => placeholder());
 }
+
+/// 官方频道/分区标签栏：白底、黑字、选中红字加粗 + 红色短下划线
+Widget officialTabs({
+  required List<String> labels,
+  required int selected,
+  required ValueChanged<int> onTap,
+  VoidCallback? onDoubleTapSelected,
+  bool expand = false,
+}) {
+  Widget tab(int n) {
+    final sel = n == selected;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: sel ? onDoubleTapSelected : null,
+      onTap: () => onTap(n),
+      child: Container(
+        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(horizontal: expand ? 4 : 15),
+        child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+          Text(labels[n],
+              maxLines: 1,
+              style: TextStyle(
+                  fontSize: sel ? 16 : 15,
+                  height: 1.2,
+                  fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
+                  color: sel ? const Color(kRed) : null)),
+          const SizedBox(height: 7),
+          Container(
+              width: sel ? 22 : 0,
+              height: 3,
+              decoration: BoxDecoration(
+                  color: const Color(kRed),
+                  borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 4),
+        ]),
+      ),
+    );
+  }
+
+  return Builder(builder: (context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      height: 46,
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF1C1C1E) : Colors.white,
+        border: Border(
+            bottom: BorderSide(
+                color: dark
+                    ? const Color(0xFF2C2C30)
+                    : const Color(0xFFE9EAED),
+                width: 0.5)),
+      ),
+      child: expand
+          ? Row(children: [
+              for (var n = 0; n < labels.length; n++) Expanded(child: tab(n))
+            ])
+          : ListView.builder(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              itemCount: labels.length,
+              itemBuilder: (_, n) => tab(n),
+            ),
+    );
+  });
+}
+
+/// 官方小徽标（置顶/精华/首发等）
+Widget officialBadge(String text) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+          color: const Color(kRed).withValues(alpha: .09),
+          borderRadius: BorderRadius.circular(3)),
+      child: Text(text,
+          style: const TextStyle(
+              fontSize: 11,
+              height: 1.25,
+              color: Color(kRed),
+              fontWeight: FontWeight.w600)),
+    );
 
 class PostCard extends StatelessWidget {
   final Post post;
   const PostCard(this.post, {super.key});
   @override
   Widget build(BuildContext context) {
+    final meta = <String>[
+      if (post.author.isNotEmpty) post.author,
+      if (post.time.isNotEmpty) post.time,
+    ];
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         onTap: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => PostPage(post))),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (post.pinned || post.label.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(post.pinned ? '置顶' : post.label,
-                            style: const TextStyle(
-                                color: Color(kRed),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600)),
-                      ),
+                    if (post.pinned || post.label.isNotEmpty) ...[
+                      officialBadge(post.pinned ? '置顶' : post.label),
+                      const SizedBox(height: 6),
+                    ],
                     Text(post.title,
                         style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w600),
+                            fontSize: 16.5,
+                            height: 1.38,
+                            fontWeight: FontWeight.w600),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 8),
-                    Text(
-                        [
-                          if (post.author.isNotEmpty) post.author,
-                          if (post.time.isNotEmpty) post.time,
-                          '${post.replies} 回复',
-                          '${post.lights} 亮了',
-                        ].join(' · '),
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
+                    const SizedBox(height: 9),
+                    Row(children: [
+                      if (meta.isNotEmpty)
+                        Flexible(
+                          child: Text(meta.join('  '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Color(0xFF9AA0A8))),
+                        ),
+                      const Spacer(),
+                      const Icon(Icons.mode_comment_outlined,
+                          size: 13, color: Color(0xFFB0B5BD)),
+                      const SizedBox(width: 3),
+                      Text('${post.replies}',
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFF9AA0A8))),
+                      const SizedBox(width: 12),
+                      const Icon(Icons.thumb_up_outlined,
+                          size: 13, color: Color(0xFFB0B5BD)),
+                      const SizedBox(width: 3),
+                      Text('${post.lights}',
+                          style: const TextStyle(
+                              fontSize: 12, color: Color(0xFF9AA0A8))),
+                    ]),
                   ]),
             ),
             if (post.img.isNotEmpty) ...[
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: netImg(post.img, w: 96, h: 72)),
+                  borderRadius: BorderRadius.circular(6),
+                  child: netImg(post.img, w: 108, h: 80)),
             ],
           ]),
         ),
@@ -262,9 +509,11 @@ class _SwipeBackState extends State<SwipeBack> {
 PreferredSizeWidget topBar(BuildContext context, String title,
         {List<Widget>? actions}) =>
     AppBar(
-      toolbarHeight: 48,
+      toolbarHeight: 50,
       title: Text(title,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       actions: actions,
     );
 
@@ -293,6 +542,14 @@ class _RootPageState extends State<RootPage> {
     Icons.search,
     Icons.person_outline,
     Icons.settings_outlined,
+  ];
+  static const _iconsOn = [
+    Icons.home,
+    Icons.explore,
+    Icons.star,
+    Icons.search,
+    Icons.person,
+    Icons.settings,
   ];
 
   @override
@@ -394,7 +651,7 @@ class _RootPageState extends State<RootPage> {
                                         Brightness.dark
                                     ? Colors.black
                                     : Colors.white)
-                                .withValues(alpha: 0.55),
+                                .withValues(alpha: 0.82),
                             borderRadius: BorderRadius.circular(28),
                             border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.35)),
@@ -425,8 +682,8 @@ class _RootPageState extends State<RootPage> {
                                                   valueListenable: unread,
                                                   builder: (_, v, __) => Text(
                                                       v > 99 ? '99+' : '$v')),
-                                          child: Icon(_icons[n],
-                                              size: 22,
+                                          child: Icon(_index == n ? _iconsOn[n] : _icons[n],
+                                              size: 23,
                                               color: _index == n
                                                   ? const Color(kRed)
                                                   : Theme.of(context)
@@ -605,54 +862,39 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar(context, '首页', actions: [
+        IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const SearchPage()))),
         IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
       ]),
       body: Column(children: [
-        SizedBox(
-          height: 44,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: _channels.length,
-            itemBuilder: (_, n) {
-              final sel = n == _ch;
-              return GestureDetector(
-                // 双击当前标签刷新
-                onDoubleTap: sel ? _load : null,
-                onTap: () {
-                  if (!sel) {
-                    setState(() => _ch = n);
-                    _load();
-                  }
-                },
-                child: Container(
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                      border: Border(
-                          bottom: BorderSide(
-                              color: sel
-                                  ? const Color(kRed)
-                                  : Colors.transparent,
-                              width: 2.5))),
-                  child: Text(_channels[n].$2,
-                      style: TextStyle(
-                          fontWeight:
-                              sel ? FontWeight.w700 : FontWeight.normal,
-                          color: sel ? const Color(kRed) : null)),
-                ),
-              );
-            },
-          ),
+        officialTabs(
+          labels: _channels.map((c) => c.$2).toList(),
+          selected: _ch,
+          onDoubleTapSelected: _load,
+          onTap: (n) {
+            if (n != _ch) {
+              setState(() => _ch = n);
+              _load();
+            }
+          },
         ),
         if (_matches.isNotEmpty)
-          SizedBox(
-            height: 86,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: _matches.length,
-              itemBuilder: (_, n) => MatchCard(_matches[n], compact: true),
+          Container(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF1C1C1E)
+                : Colors.white,
+            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            child: SizedBox(
+              height: 92,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                itemCount: _matches.length,
+                itemBuilder: (_, n) => MatchCard(_matches[n], compact: true),
+              ),
             ),
           ),
         Expanded(
@@ -704,45 +946,84 @@ class MatchCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sides = match.sides;
+    final scores = sides
+        .take(2)
+        .map((e) => int.tryParse(e['score'] ?? '') ?? -1)
+        .toList();
+    Widget sideRow(int idx) {
+      final side = sides[idx];
+      final win = scores.length == 2 &&
+          scores[idx] > scores[1 - idx] &&
+          scores[idx] >= 0;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2.5),
+        child: Row(children: [
+          ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: netImg(side['logo']!, w: 22, h: 22, fit: BoxFit.contain)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(side['name']!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: compact ? 13.5 : 15,
+                      fontWeight: win ? FontWeight.w700 : FontWeight.w500))),
+          Text(side['score']!,
+              style: TextStyle(
+                  fontSize: compact ? 15 : 17,
+                  fontWeight: FontWeight.w800,
+                  color: win ? const Color(kRed) : null)),
+        ]),
+      );
+    }
+
     return Card(
+      margin: compact
+          ? const EdgeInsets.fromLTRB(4, 0, 4, 6)
+          : const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(8),
         onTap: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => MatchPage(match))),
         child: Container(
-          width: compact ? 190 : null,
-          padding: const EdgeInsets.all(12),
+          width: compact ? 204 : null,
+          padding: EdgeInsets.fromLTRB(12, compact ? 9 : 12, 12, compact ? 7 : 10),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                    '${match.competition} · ${match.statusDesc}',
-                    style: TextStyle(
-                        fontSize: 11,
-                        color: match.live
-                            ? const Color(kRed)
-                            : Colors.grey),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 6),
-                for (final side in sides.take(2))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(children: [
-                      netImg(side['logo']!, w: 20, h: 20, fit: BoxFit.contain),
-                      const SizedBox(width: 8),
-                      Expanded(
-                          child: Text(side['name']!,
-                              maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      Text(side['score']!,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800)),
-                    ]),
+                Row(children: [
+                  if (match.live) ...[
+                    Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                            color: Color(kRed), shape: BoxShape.circle)),
+                    const SizedBox(width: 5),
+                  ],
+                  Expanded(
+                    child: Text('${match.competition} · ${match.statusDesc}',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight:
+                                match.live ? FontWeight.w700 : FontWeight.w400,
+                            color: match.live
+                                ? const Color(kRed)
+                                : const Color(0xFF9AA0A8)),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
                   ),
-                if (match.topName.isNotEmpty)
+                  if (!compact)
+                    const Icon(Icons.chevron_right,
+                        size: 16, color: Color(0xFFC3C7CE)),
+                ]),
+                const SizedBox(height: 5),
+                for (var idx = 0; idx < sides.length && idx < 2; idx++)
+                  sideRow(idx),
+                if (match.topName.isNotEmpty && !compact)
                   Padding(
-                    padding: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.only(top: 5),
                     child: Text('★ ${match.topName} ${match.topNum}',
                         style: const TextStyle(
                             fontSize: 12, color: Color(kRed))),
@@ -797,7 +1078,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
         .map((e) => m(e))
         .toList();
     return Scaffold(
-      appBar: topBar(context, '发现'),
+      appBar: topBar(context, '发现', actions: [
+        IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => const SearchPage()))),
+      ]),
       body: _loading
           ? skeletonList()
           : _error != null
@@ -811,24 +1097,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
                     padding: const EdgeInsets.only(bottom: 96),
                     children: [
                       if (followed.isNotEmpty) ...[
-                        const Padding(
-                            padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
-                            child: Text('我的关注',
-                                style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700))),
+                        sectionTitle('我的关注'),
                         _zoneGrid(followed
                             .map((z) => Zone(i(z['id']), s(z['name']),
                                 s(z['logo']), s(z['count'])))
                             .toList()),
                       ],
                       for (final (name, zones) in _cats) ...[
-                        Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                            child: Text(name,
-                                style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700))),
+                        sectionTitle(name),
                         _zoneGrid(zones),
                       ],
                     ],
@@ -842,8 +1118,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 220,
-            mainAxisExtent: 76,
+            maxCrossAxisExtent: 240,
+            mainAxisExtent: 72,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8),
         itemCount: zones.length,
@@ -852,15 +1128,15 @@ class _DiscoverPageState extends State<DiscoverPage> {
           return Card(
             margin: EdgeInsets.zero,
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               onTap: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ZonePage(z))),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(children: [
                   ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: netImg(z.logo, w: 40, h: 40)),
+                      borderRadius: BorderRadius.circular(10),
+                      child: netImg(z.logo, w: 44, h: 44)),
                   const SizedBox(width: 10),
                   Expanded(
                       child: Column(
@@ -871,7 +1147,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
+                                const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                         if (z.count.isNotEmpty)
                           Text(z.count,
                               style: const TextStyle(
@@ -997,11 +1273,11 @@ class _ZonePageState extends State<ZonePage> {
                             padding: const EdgeInsets.all(16),
                             child: Row(children: [
                               ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(14),
                                   child: netImg(
                                       _info['logo'] ?? widget.zone.logo,
-                                      w: 56,
-                                      h: 56)),
+                                      w: 60,
+                                      h: 60)),
                               const SizedBox(width: 14),
                               Expanded(
                                   child: Column(
@@ -1025,8 +1301,11 @@ class _ZonePageState extends State<ZonePage> {
                                   ])),
                               FilledButton(
                                 style: FilledButton.styleFrom(
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                                     backgroundColor: _followed
-                                        ? Colors.grey
+                                        ? const Color(0xFFB8BCC4)
                                         : const Color(kRed)),
                                 onPressed: _toggleFollow,
                                 child: Text(_followed ? '已关注' : '关注'),
@@ -1114,31 +1393,20 @@ class _ScorePageState extends State<ScorePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: topBar(context, '评分'),
+      appBar: topBar(context, '评分', actions: [
+        IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
+      ]),
       body: Column(children: [
-        SizedBox(
-          height: 48,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            itemCount: _tags.length,
-            itemBuilder: (_, n) => Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: GestureDetector(
-                onDoubleTap: n == _tag ? () => _load() : null,
-                child: ChoiceChip(
-                  label: Text(_tags[n].$2),
-                  selected: n == _tag,
-                  selectedColor: const Color(kRed).withValues(alpha: .15),
-                  onSelected: (_) {
-                    setState(() => _tag = n);
-                    _load();
-                  },
-                ),
-              ),
-            ),
-          ),
+        officialTabs(
+          labels: _tags.map((t) => t.$2).toList(),
+          selected: _tag,
+          onDoubleTapSelected: _load,
+          onTap: (n) {
+            if (n != _tag) {
+              setState(() => _tag = n);
+              _load();
+            }
+          },
         ),
         Expanded(
           child: _loading
@@ -1151,6 +1419,7 @@ class _ScorePageState extends State<ScorePage> {
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics()),
+                        padding: const EdgeInsets.only(bottom: 96),
                         children: [
                           for (final (label, matches) in _days) ...[
                             Padding(
@@ -1180,12 +1449,22 @@ class _ScorePageState extends State<ScorePage> {
 
 // ---------- 比赛详情 / 评分条目 / 球员 ----------
 Widget sectionTitle(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
       child: Row(children: [
-        Container(width: 3, height: 15, color: const Color(kRed)),
+        Container(
+            width: 3.5,
+            height: 16,
+            decoration: BoxDecoration(
+                color: const Color(kRed),
+                borderRadius: BorderRadius.circular(2))),
         const SizedBox(width: 8),
-        Text(title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        Expanded(
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        ),
       ]),
     );
 
@@ -1201,10 +1480,13 @@ Widget dataTable(List<String> headers, List<List<String>> rows,
       physics: const BouncingScrollPhysics(),
       child: DataTable(
         showCheckboxColumn: false,
-        headingRowHeight: 36,
-        dataRowMinHeight: 34,
-        dataRowMaxHeight: 40,
-        columnSpacing: 18,
+        headingRowHeight: 34,
+        dataRowMinHeight: 36,
+        dataRowMaxHeight: 42,
+        columnSpacing: 16,
+        horizontalMargin: 14,
+        dividerThickness: 0.5,
+        headingRowColor: WidgetStateProperty.all(const Color(0xFFF4F5F7)),
         columns: [
           for (final h in headers)
             DataColumn(
@@ -1215,6 +1497,8 @@ Widget dataTable(List<String> headers, List<List<String>> rows,
         rows: [
           for (var r = 0; r < rows.length; r++)
             DataRow(
+              color: WidgetStateProperty.all(
+                  r.isOdd ? const Color(0xFFFAFAFB) : Colors.white),
               onSelectChanged:
                   onRowTap == null ? null : (_) => onRowTap(r),
               cells: [
@@ -1492,7 +1776,8 @@ class _MatchPageState extends State<MatchPage> {
                                                 fontWeight: FontWeight.w700)),
                                         Text(s(_d[side.$3]),
                                             style: const TextStyle(
-                                                fontSize: 30,
+                                                fontSize: 34,
+                                                height: 1.15,
                                                 fontWeight: FontWeight.w800)),
                                         ]),
                                       ),
@@ -1510,25 +1795,11 @@ class _MatchPageState extends State<MatchPage> {
                             ]),
                           ),
                         ),
-                        SizedBox(
-                          height: 48,
-                          child: ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 8),
-                            itemCount: tabs.length,
-                            itemBuilder: (_, n) => Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(tabs[n]),
-                                selected: n == _tab,
-                                selectedColor:
-                                    const Color(kRed).withValues(alpha: .15),
-                                onSelected: (_) => setState(() => _tab = n),
-                              ),
-                            ),
-                          ),
+                        officialTabs(
+                          labels: tabs,
+                          selected: _tab,
+                          expand: true,
+                          onTap: (n) => setState(() => _tab = n),
                         ),
                         if (_tab == 0) ...[
                           if (quarter.isNotEmpty) ...[
@@ -2230,7 +2501,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                             .colorScheme
                                             .surfaceContainerHighest
                                             .withValues(alpha: .5),
-                                        borderRadius: BorderRadius.circular(10),
+                                        borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Column(children: [
                                         Text(x['value'] ?? '',
@@ -2832,7 +3103,7 @@ class _SearchPageState extends State<SearchPage> {
           child: TextField(
             controller: _ctrl,
             decoration: InputDecoration(
-              hintText: '搜索帖子',
+              hintText: '搜索帖子、专区、球队',
               prefixIcon: const Icon(Icons.search),
               filled: true,
               border: OutlineInputBorder(
@@ -2887,19 +3158,49 @@ class _SearchPageState extends State<SearchPage> {
                         ]),
                         const SizedBox(height: 20),
                       ],
-                      const Text('热门搜索',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        for (final h in _hot)
-                          ActionChip(
-                              label: Text(h),
-                              onPressed: () {
-                                _ctrl.text = h;
-                                _last = '';
-                                _search(h);
-                              }),
+                      Row(children: [
+                        Container(
+                            width: 3.5,
+                            height: 16,
+                            decoration: BoxDecoration(
+                                color: const Color(kRed),
+                                borderRadius: BorderRadius.circular(2))),
+                        const SizedBox(width: 8),
+                        const Text('热门搜索',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w700)),
                       ]),
+                      const SizedBox(height: 10),
+                      Card(
+                        margin: EdgeInsets.zero,
+                        child: Column(children: [
+                          for (var n = 0; n < _hot.length; n++)
+                            ListTile(
+                              dense: true,
+                              leading: SizedBox(
+                                width: 22,
+                                child: Text('${n + 1}',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: n < 3
+                                            ? const Color(kRed)
+                                            : const Color(0xFFB0B5BD))),
+                              ),
+                              title: Text(_hot[n],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
+                              trailing: const Icon(Icons.chevron_right,
+                                  size: 16, color: Color(0xFFC3C7CE)),
+                              onTap: () {
+                                _ctrl.text = _hot[n];
+                                _last = '';
+                                _search(_hot[n]);
+                              },
+                            ),
+                        ]),
+                      ),
                     ]),
         ),
       ]),
@@ -3002,7 +3303,8 @@ class _PostPageState extends State<PostPage> {
                                   ? widget.post.title
                                   : s(d['title']),
                                   style: const TextStyle(
-                                      fontSize: 19,
+                                      fontSize: 20,
+                                      height: 1.35,
                                       fontWeight: FontWeight.w800)),
                               const SizedBox(height: 10),
                               Row(children: [
@@ -3036,7 +3338,7 @@ class _PostPageState extends State<PostPage> {
                               const SizedBox(height: 14),
                               SelectableText(s(d['content']),
                                   style: const TextStyle(
-                                      fontSize: 15, height: 1.6)),
+                                      fontSize: 16, height: 1.65)),
                               for (final img in (d['images'] as List))
                                 Padding(
                                   padding: const EdgeInsets.only(top: 12),
@@ -3137,7 +3439,8 @@ class _PostPageState extends State<PostPage> {
                                             color: Color(kRed))),
                                   ]),
                                   const SizedBox(height: 8),
-                                  SelectableText(c['content']!),
+                                  SelectableText(c['content']!,
+                                      style: const TextStyle(fontSize: 15, height: 1.55)),
                                 ]),
                           ),
                         )),
@@ -3183,12 +3486,12 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
               child: Row(children: [
                 const CircleAvatar(
-                    radius: 28,
+                    radius: 30,
                     backgroundColor: Color(kRed),
-                    child: Icon(Icons.person, color: Colors.white, size: 30)),
+                    child: Icon(Icons.person, color: Colors.white, size: 32)),
                 const SizedBox(width: 14),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(loggedIn ? '已登录' : '未登录',
@@ -3299,6 +3602,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(title,
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w700)),
+              const Spacer(),
             ]),
           ),
           Card(child: Column(children: children)),
