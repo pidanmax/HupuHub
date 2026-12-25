@@ -1,0 +1,53 @@
+name: Flutter Build
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['flutter_app/**', '.github/workflows/flutter.yml']
+  workflow_dispatch:
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Scaffold + icon
+        working-directory: flutter_app
+        run: |
+          flutter create --platforms=android,windows --project-name hupuhub .
+          cat assets/icon-part-*.b64 | base64 -d > assets/icon.png
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          cp assets/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          sed -i 's/android:label="hupuhub"/android:label="HupuHub"/' android/app/src/main/AndroidManifest.xml || true
+          grep -q INTERNET android/app/src/main/AndroidManifest.xml || sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      - name: Build APK
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HupuHub-Android
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Scaffold + icon
+        working-directory: flutter_app
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows,android --project-name hupuhub .
+          $b64 = (Get-Content assets/icon-part-*.b64 -Raw) -replace '\s',''
+          [IO.File]::WriteAllBytes("$PWD/assets/icon.png", [Convert]::FromBase64String($b64))
+      - name: Build Windows
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HupuHub-Windows-Flutter
+          path: flutter_app/build/windows/x64/runner/Release/
