@@ -350,7 +350,7 @@ struct SkeletonRows: View {
 // MARK: - 统一顶栏（高度固定，进出页面不跳）
 
 extension View {
-    /// 系统工具栏由 WindowFrameMemory 在窗口层摘掉（window.toolbar = nil）。
+    /// 系统工具栏由 WindowFrameMemory 在窗口层同步拦截隐藏。
     /// 不能用 .toolbar(.hidden, for: .windowToolbar)：它只藏内容，
     /// 空工具栏高度还在，窗口顶部留一条高空白、红绿灯被推走。
     /// 此修饰保留为空操作，兼容各顶栏组件的既有调用。
