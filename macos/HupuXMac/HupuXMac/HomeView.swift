@@ -93,7 +93,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showChannelManage) {
                 HomeChannelManageView()
-                    .windowToolbarHidden()
+                    .systemBackButtonHidden()
             }
             .onChange(of: showChannelManage) { _, shown in
                 // 频道管理里即使开启了 AI工坊，关闭后也重新隐藏

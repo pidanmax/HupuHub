@@ -45,7 +45,7 @@ struct ImageViewerView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 520)
-        .windowToolbarHidden()
+        .systemBackButtonHidden()
     }
 
     private var toolbar: some View {

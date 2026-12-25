@@ -191,7 +191,7 @@ struct LoadingErrorView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .windowToolbarHidden()
+        .systemBackButtonHidden()
     }
 }
 
@@ -350,12 +350,21 @@ struct SkeletonRows: View {
 // MARK: - 统一顶栏（高度固定，进出页面不跳）
 
 extension View {
-    /// 系统工具栏由 WindowFrameMemory 在窗口层同步拦截隐藏。
-    /// 不能用 .toolbar(.hidden, for: .windowToolbar)：它只藏内容，
-    /// 空工具栏高度还在，窗口顶部留一条高空白、红绿灯被推走。
-    /// 此修饰保留为空操作，兼容各顶栏组件的既有调用。
-    func windowToolbarHidden() -> some View {
-        self
+    /// 源头禁用系统返回钮。
+    ///
+    /// 根因：NavigationStack push 详情页时，SwiftUI 会自动往窗口
+    /// 工具栏里生成系统返回钮。我们只有页内小返回钮、从未在源头
+    /// 禁用它，之前靠隐藏/摘除工具栏压制：push 瞬间工具栏先绘制
+    /// 一帧才被藏掉，红绿灯旁就闪一下，还引发 NSToolbar 插入崩溃
+    /// 与顶部空白条。正确做法是在被 push 的视图上声明不要系统
+    /// 返回钮，SwiftUI 根本不生成它，无需任何窗口层拦截。
+    /// 本修饰由 DetailTopBar / SmallBackButton / topBarRow 统一
+    /// 携带，一切被 push 的详情页都带顶栏，故一处生效全覆盖。
+    /// （navigationBarBackButtonHidden macOS 10.15+ 可用，
+    /// 部署目标 macOS 14；不要用 .toolbar(.hidden, for:
+    /// .windowToolbar)，它只藏内容、空工具栏高度还在。）
+    func systemBackButtonHidden() -> some View {
+        navigationBarBackButtonHidden(true)
     }
 }
 
@@ -368,7 +377,7 @@ extension View {
     /// 顶行固定为统一顶栏高度。
     func topBarRow() -> some View {
         frame(height: TopBar.height)
-            .windowToolbarHidden()
+            .systemBackButtonHidden()
     }
 }
 
@@ -391,7 +400,7 @@ struct SmallBackButton: View {
         }
         .buttonStyle(.plain)
         .help("返回")
-        .windowToolbarHidden()
+        .systemBackButtonHidden()
     }
 }
 
@@ -418,7 +427,7 @@ struct DetailTopBar<Trailing: View>: View {
             Divider()
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .windowToolbarHidden()
+        .systemBackButtonHidden()
     }
 }
 
@@ -446,6 +455,6 @@ struct SectionTopBar: View {
             Divider()
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .windowToolbarHidden()
+        .systemBackButtonHidden()
     }
 }
