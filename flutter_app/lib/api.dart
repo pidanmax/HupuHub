@@ -1221,6 +1221,12 @@ class HupuApi {
       _result(
         '$_bball/playerAwardList?playerId=$playerId&competitionType=$lg&competitionLeagueType=$lg',
       ).catchError((_) => <String, dynamic>{}),
+      _result(
+        '$_bball/news/v3/playerNewsById?cateGoryCode=basketball&playerId=$playerId&page=1',
+      ).catchError((_) => <String, dynamic>{}),
+      _result(
+        '$_bball/playerInjuryList?leagueType=$lg&competitionType=$lg&playerId=$playerId',
+      ).catchError((_) => <String, dynamic>{}),
     ]);
     final head = m((results[0] as Map<String, dynamic>)['player']);
     final info = results[6] as Map<String, dynamic>;
@@ -1311,6 +1317,46 @@ class HupuApi {
         })
         .where((x) => x['name']!.isNotEmpty)
         .toList();
+    final headRoot = results[0] as Map<String, dynamic>;
+    final news = l(m(results[8])['data'])
+        .map((e) {
+          final o = m(e);
+          return {
+            'tid': s(o['tid']),
+            'title': s(o['title']).trim(),
+            'img': normUrl(s(o['img'])),
+            'replies': s(o['replies']),
+            'lights': s(o['lights']),
+            'time': s(o['publishTime']),
+          };
+        })
+        .where((x) => x['tid']!.isNotEmpty && x['title']!.isNotEmpty)
+        .toList();
+    final injuries = l(m(results[9])['playerInjuryDTOList'])
+        .map((e) {
+          final o = m(e);
+          return {
+            'date': s(o['injuryDate'] ?? o['date'] ?? o['updateTime']),
+            'detail': s(o['injuryDetail'] ?? o['detail'] ?? o['reason']),
+            'part': s(o['injuryPart'] ?? o['part']),
+            'status': s(o['injuryStatus'] ?? o['status'] ?? o['statusDesc']),
+          };
+        })
+        .where((x) => x.values.any((v) => v.isNotEmpty))
+        .toList();
+    final teamHistory = l(profile['teamInfoList'])
+        .map((e) {
+          final o = m(e);
+          return {
+            'name': s(o['teamFullName']).isEmpty
+                ? s(o['teamName'])
+                : s(o['teamFullName']),
+            'league': s(o['leagueType']),
+            'logo': normUrl(s(o['logoLink'])),
+          };
+        })
+        .where((x) => x['name']!.isNotEmpty)
+        .toList();
     String pick(List<String> keys) {
       for (final k in keys) {
         final v = s(profile[k]);
@@ -1340,6 +1386,17 @@ class HupuApi {
       ].where((x) => x.isNotEmpty).join(' '),
       'salary': pick(['salary']),
       'contract': pick(['contractDetails', 'cbaContractDetails']),
+      'tagName': s(headRoot['tagName']),
+      'tagThreadCount': s(headRoot['tagThreadCount']),
+      'birth': pick(['birth_date']),
+      'wingspan': pick(['wingspan']),
+      'reach': pick(['standing_reach']),
+      'native': pick(['nativePlace']),
+      'highSchool': pick(['high_school']),
+      'bio': pick(['info']),
+      'news': news,
+      'injuries': injuries,
+      'teamHistory': teamHistory,
       'seasons': seasons,
       'season': currentSeason,
       'metrics': metrics,
