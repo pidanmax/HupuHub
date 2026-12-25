@@ -61,7 +61,7 @@ val decodeHupuHubIcon by tasks.registering {
         decode(icoB64Dir, icoFile)
     }
 }
-tasks.matching { it.name.startsWith("package") || it.name.startsWith("createDistributable") || it.name.contains("Icon") }
+tasks.matching { it.name.startsWith("package") || it.name.startsWith("createDistributable") || it.name.contains("Icon") || it.name.contains("ProcessResources") }
     .configureEach { if (name != "decodeHupuHubIcon") dependsOn(decodeHupuHubIcon) }
 
 kotlin {
