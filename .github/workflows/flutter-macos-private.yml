@@ -78,3 +78,4 @@ jobs:
           name: HupuHub-Flutter-Mac-Private
           path: HupuHub-Flutter-Mac-Private.zip
           compression-level: 0
+# trigger mac build v1.0.37 2026-12-25
