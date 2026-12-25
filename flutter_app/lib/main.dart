@@ -2910,6 +2910,41 @@ class _MatchPageState extends State<MatchPage> {
     );
   }
 
+  /// 官方能点进的都可点：阵容/BoxScore 球员 -> 评分条目或球员页
+  void _openPlayer(String name, String playerId, String logo) {
+    for (final it in _maps(m(_d['board'])['items'])) {
+      if ((playerId.isNotEmpty && it['itemId'] == playerId) ||
+          it['name'] == name) {
+        _openScoreItem(it);
+        return;
+      }
+    }
+    if (playerId.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PlayerPage(
+            playerId,
+            name: name,
+            league: widget.match.league,
+            logo: logo,
+          ),
+        ),
+      );
+    }
+  }
+
+  void _openTeam(String name, String logo) {
+    if (name.isEmpty) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            TeamPage(name, logo: logo, league: widget.match.league),
+      ),
+    );
+  }
+
   Widget _scoreList() {
     final board = m(_d['board']);
     final items = _maps(board['items']);
@@ -3292,6 +3327,14 @@ class _MatchPageState extends State<MatchPage> {
                               [s(_d['homeName']), ...l(quarter['home']).map(s)],
                             ],
                             firstWidth: 72,
+                            onRowTap: (r) => _openTeam(
+                              r == 0
+                                  ? s(_d['awayName'])
+                                  : s(_d['homeName']),
+                              r == 0
+                                  ? s(_d['awayLogo'])
+                                  : s(_d['homeLogo']),
+                            ),
                           ),
                         ],
                         if (s(_d['report']).isNotEmpty) ...[
@@ -3328,6 +3371,7 @@ class _MatchPageState extends State<MatchPage> {
                                 (e) => Card(
                                   child: ListTile(
                                     dense: true,
+                                    onTap: () => setState(() => _tab = 2),
                                     leading: officialBadge(e['quarter'] ?? ''),
                                     title: Text(e['event'] ?? ''),
                                     trailing: Text(
@@ -3479,6 +3523,11 @@ class _MatchPageState extends State<MatchPage> {
                           ..._maps(m(lu)['players']).map(
                             (x) => Card(
                               child: ListTile(
+                                onTap: () => _openPlayer(
+                                  x['name'] ?? '',
+                                  x['playerId'] ?? '',
+                                  x['logo'] ?? '',
+                                ),
                                 leading: ClipRRect(
                                   borderRadius: BorderRadius.circular(20),
                                   child: netImg(x['logo'] ?? '', w: 40, h: 40),
