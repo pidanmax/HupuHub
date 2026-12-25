@@ -604,17 +604,21 @@ actor PlayerDetailService {
 
     // MARK: Tab 1 · 本赛季数据（基础 + 进阶）
 
-    func fetchSeasonStats(playerId: String, league: String, force: Bool = false) async throws -> PlayerSeasonStatsBundle {
+    /// 赛季数据。season 传历史赛季（如 "2025-2026"）时接口返回该赛季数据
+    /// （NBA/CBA 均实测有效）；nil 表示当前赛季。
+    func fetchSeasonStats(playerId: String, league: String, season: String? = nil, force: Bool = false) async throws -> PlayerSeasonStatsBundle {
         let lg = league.uppercased()
-        let key = "\(playerId)|\(lg)"
+        let key = "\(playerId)|\(lg)|\(season ?? "")"
         if !force, let (at, cached) = seasonStatsCache[key], Date().timeIntervalSince(at) < Self.cacheTTL {
             return cached
         }
-        let json = try await requestJSON("\(Self.baseAPI)/playerSeasonStats", query: [
+        var query: [String: String] = [
             "competitionLeagueType": lg,
             "competitionType": lg,
             "playerId": playerId
-        ])
+        ]
+        if let season, !season.isEmpty { query["season"] = season }
+        let json = try await requestJSON("\(Self.baseAPI)/playerSeasonStats", query: query)
         let res = json["result"] as? [String: Any] ?? [:]
         let season = str(res["season"])
         let anchor = str(res["anchorCompetitionStageType"], fallback: "REGULAR")
