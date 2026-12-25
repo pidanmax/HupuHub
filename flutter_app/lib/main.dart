@@ -1473,7 +1473,7 @@ class _RootPageState extends State<RootPage> {
             ? false
             : screenW >= 760;
     final rail = wide && screenW < 760;
-    final sidebarW = rail ? 72.0 : 196.0;
+    final sidebarW = rail ? 76.0 : 212.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final body = NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -1583,29 +1583,91 @@ class _RootPageState extends State<RootPage> {
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
-                                  vertical: 2,
+                                  vertical: 5,
                                 ),
                                 child: ListTile(
-                                  dense: true,
+                                  minTileHeight: 52,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  hoverColor: const Color(kRed)
+                                      .withValues(alpha: 0.07),
                                   leading: ValueListenableBuilder<int>(
                                     valueListenable: unread,
                                     builder: (_, v, __) => Badge(
                                       isLabelVisible: n == 4 && v > 0,
                                       label: Text(v > 99 ? '99+' : '$v'),
-                                      child: Icon(
-                                        _icons[n],
-                                        color: _index == n
-                                            ? const Color(kRed)
-                                            : null,
+                                      child: Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          gradient: _index == n
+                                              ? const LinearGradient(colors: [
+                                                  Color(0xFFFF3B47),
+                                                  Color(kRed),
+                                                ])
+                                              : LinearGradient(colors: dark
+                                                  ? const [
+                                                      Color(0xFF2A2A30),
+                                                      Color(0xFF1B1B20),
+                                                    ]
+                                                  : const [
+                                                      Color(0xFFF4F5F7),
+                                                      Color(0xFFE8EAEE),
+                                                    ]),
+                                          border: Border.all(
+                                            color: _index == n
+                                                ? const Color(kRed)
+                                                : (dark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.10)
+                                                    : Colors.black
+                                                        .withValues(alpha: 0.06)),
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: _index == n
+                                                  ? const Color(kRed)
+                                                      .withValues(alpha: 0.28)
+                                                  : Colors.black
+                                                      .withValues(alpha: 0.06),
+                                              blurRadius: 6,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Icon(
+                                          _index == n
+                                              ? _iconsOn[n]
+                                              : _icons[n],
+                                          size: 21,
+                                          color: _index == n
+                                              ? Colors.white
+                                              : (dark
+                                                  ? const Color(0xFFC9CDD4)
+                                                  : const Color(0xFF4A5058)),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  title: rail ? null : Text(_labels[n]),
+                                  title: rail
+                                      ? null
+                                      : Text(_labels[n],
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: _index == n
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: _index == n
+                                                ? const Color(kRed)
+                                                : null,
+                                          )),
                                   selected: _index == n,
                                   selectedTileColor:
-                                      const Color(kRed).withValues(alpha: 0.08),
+                                      const Color(kRed).withValues(alpha: 0.20),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(13),
                                   ),
                                   onTap: () => _go(n),
                                 ),
@@ -1613,9 +1675,9 @@ class _RootPageState extends State<RootPage> {
                             // 选项间优雅分割：两端渐隐的发丝线
                             if (n < 5)
                               Container(
-                                height: 0.5,
+                                height: 1,
                                 margin: EdgeInsets.symmetric(
-                                    horizontal: rail ? 22 : 28, vertical: 1),
+                                    horizontal: rail ? 20 : 24, vertical: 1),
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(colors: [
                                     Colors.transparent,
@@ -2863,7 +2925,12 @@ class MatchCard extends StatelessWidget {
                                   fontSize: 15,
                                   height: 1.15,
                                   fontWeight: FontWeight.w800,
-                                  color: isWin(idx) ? const Color(kRed) : null,
+                                  color: isWin(idx)
+                                      ? const Color(kRed)
+                                      : (Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? const Color(0xFFC9CDD3)
+                                          : const Color(0xFF4A5058)),
                                 ),
                               ),
                             ),
@@ -2921,9 +2988,12 @@ class MatchCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
+                // 白卡上胜方红、负方深灰，两队都可读（深色卡负方浅灰）
                 color: win
-                                            ? Colors.white
-                                            : const Color(0xFF9AA3B2),
+                    ? const Color(kRed)
+                    : (Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFFC9CDD3)
+                        : const Color(0xFF4A5058)),
               ),
             ),
           ],
@@ -3160,21 +3230,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 224,
-          mainAxisExtent: 108,
+          maxCrossAxisExtent: 320,
+          mainAxisExtent: 88,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
         ),
         itemCount: zones.length,
         itemBuilder: (_, n) {
           final z = zones[n];
-          // 专区封面卡：专区图铺满作封面，底部渐变压暗，
-          // 小头像 + 名称/帖子数叠在封面下沿，官方信息流式排版。
+          // 白卡小图标样式（图二）：白/深卡底，左侧小图标完整显示，
+          // 右侧名称深字 + 帖子数灰字，不再铺满封面。
+          final dark = Theme.of(context).brightness == Brightness.dark;
           return Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: InkWell(
               onTap: () => Navigator.push(
@@ -3183,83 +3254,51 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ).then((_) {
                 if (mounted) setState(() {});
               }),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 封面降噪：去饱和 + 浅罩，图标不再花哨抢眼
-                  ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(<double>[
-                      0.55, 0.35, 0.10, 0, 0, //
-                      0.20, 0.70, 0.10, 0, 0, //
-                      0.20, 0.35, 0.45, 0, 0, //
-                      0, 0, 0, 1, 0,
-                    ]),
-                    child: netImg(z.logo, w: 420, h: 108),
-                  ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: Theme.of(context).brightness ==
-                                Brightness.dark
-                            ? const [
-                                Color(0x99000000),
-                                Color(0xCC000000),
-                              ]
-                            : const [
-                                Color(0xB3FFFFFF),
-                                Color(0xF2FFFFFF),
-                              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: netImg(z.logo, w: 52, h: 52, fit: BoxFit.contain),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            z.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: dark
+                                  ? Colors.white
+                                  : const Color(0xFF191919),
+                            ),
+                          ),
+                          if (z.count.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              z.count,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: dark
+                                    ? const Color(0xFFB9B9BE)
+                                    : const Color(0xFF8A9099),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(9),
-                          child: netImg(z.logo, w: 36, h: 36),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                z.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? Colors.white
-                                      : const Color(0xFF191919),
-                                ),
-                              ),
-                              if (z.count.isNotEmpty)
-                                Text(
-                                  z.count,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFF868D96),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -4295,7 +4334,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 30,
                                         height: 1.15,
                                         fontWeight: FontWeight.w800,
-                                        color: win ? const Color(kRed) : null,
+                                        color: win ? Colors.white : const Color(0xFFC7CEDA),
                                       ),
                                     ),
                                   ],

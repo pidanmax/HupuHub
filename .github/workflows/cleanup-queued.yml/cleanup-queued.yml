@@ -1,0 +1,24 @@
+name: Cleanup Queued macOS Swift
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/cleanup-queued.yml']
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel queued macOS Swift runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for i in $(seq 1 40); do
+            ids=$(gh run list --workflow macos-swift.yml --status queued --limit 100 --json databaseId -q '.[].databaseId')
+            if [ -z "$ids" ]; then echo "no queued left"; break; fi
+            echo "$ids" | while read id; do gh run cancel "$id" || true; done
+            sleep 2
+          done
+          gh run list --status queued --limit 20
