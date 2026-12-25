@@ -164,6 +164,7 @@ enum HTMLText {
     struct Parsed {
         var text: String
         var images: [String]
+        var links: [String] = []
     }
 
     static func parse(_ html: String) -> Parsed {
@@ -192,6 +193,26 @@ enum HTMLText {
             text = text.replacingOccurrences(of: entity, with: value)
         }
         text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Parsed(text: text, images: images)
+        return Parsed(text: text, images: images, links: extractLinks(html))
+    }
+
+    /// 正文外链（去重、限 5 条，排除图片直链与虎扑站内帖子链由调用方决定）。
+    static func extractLinks(_ html: String) -> [String] {
+        var links: [String] = []
+        var seen = Set<String>()
+        guard let regex = try? NSRegularExpression(
+            pattern: #"<a[^>]+href=["'](https?://[^"']+)["']"#,
+            options: .caseInsensitive) else { return links }
+        let range = NSRange(html.startIndex..., in: html)
+        for match in regex.matches(in: html, range: range) {
+            guard let r = Range(match.range(at: 1), in: html) else { continue }
+            let url = String(html[r]).replacingOccurrences(of: "&amp;", with: "&")
+            let lower = url.lowercased()
+            if lower.hasSuffix(".jpg") || lower.hasSuffix(".png")
+                || lower.hasSuffix(".gif") || lower.hasSuffix(".webp") { continue }
+            if seen.insert(url).inserted { links.append(url) }
+            if links.count >= 5 { break }
+        }
+        return links
     }
 }

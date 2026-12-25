@@ -920,3 +920,42 @@ enum ImagePrefetcher {
         }
     }
 }
+
+// MARK: - 首屏骨架屏
+
+/// 首屏加载骨架：灰条占位卡片，替代转圈，布局与信息流卡片一致，
+/// 数据到达后无跳动。静态占位不做呼吸动画（克制普通动画）。
+struct SkeletonListView: View {
+    var rows = 6
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(0..<rows, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 8) {
+                        bar(width: index % 3 == 0 ? 320 : 420, height: 15)
+                        bar(width: index % 2 == 0 ? 240 : 300, height: 13)
+                        HStack(spacing: 10) {
+                            bar(width: 56, height: 11)
+                            bar(width: 72, height: 11)
+                            bar(width: 48, height: 11)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .feedCardStyle(alternate: index % 2 == 1)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scrollDisabled(true)
+        .accessibilityLabel("加载中")
+    }
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color.secondary.opacity(0.18))
+            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

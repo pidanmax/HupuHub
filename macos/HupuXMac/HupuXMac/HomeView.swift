@@ -160,7 +160,7 @@ struct HomeView: View {
     @ViewBuilder
     private var recommendHotContent: some View {
         if store.loading && store.posts.isEmpty && store.hotItems.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonListView()
         } else if let error = store.errorMessage,
                   store.posts.isEmpty && store.hotItems.isEmpty {
             errorView(error) { Task { await store.load() } }
@@ -230,7 +230,7 @@ struct HomeView: View {
     @ViewBuilder
     private var newsContent: some View {
         if channelStore.loading && channelStore.newsItems.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonListView()
         } else if let error = channelStore.errorMessage,
                   channelStore.newsItems.isEmpty {
             errorView(error) { Task { await channelStore.load(reset: true) } }
@@ -279,7 +279,7 @@ struct HomeView: View {
     @ViewBuilder
     private var walkingContent: some View {
         if channelStore.loading && channelStore.walkingPosts.isEmpty {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SkeletonListView()
         } else if let error = channelStore.errorMessage,
                   channelStore.walkingPosts.isEmpty {
             errorView(error) { Task { await channelStore.load(reset: true) } }
