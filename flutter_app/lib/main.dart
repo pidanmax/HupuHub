@@ -364,7 +364,16 @@ Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
         : const Color(0xFFF0F1F3),
     alignment: Alignment.center,
     child: (w != null && w >= 36)
-        ? const Icon(Icons.image_outlined, size: 20, color: Color(0xFFC3C7CE))
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.broken_image_outlined,
+                  size: 20, color: Color(0xFFB8BCC4)),
+              if (w >= 80 && (h ?? 0) >= 60)
+                const Text('图片加载失败',
+                    style: TextStyle(fontSize: 10, color: Color(0xFFB8BCC4))),
+            ],
+          )
         : null,
     ),
   );
@@ -598,10 +607,7 @@ class PostCard extends StatelessWidget {
   const PostCard(this.post, {super.key});
   @override
   Widget build(BuildContext context) {
-    final meta = <String>[
-      if (post.author.isNotEmpty) post.author,
-      if (post.time.isNotEmpty) post.time,
-    ];
+    final meta = post.author;
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -638,7 +644,7 @@ class PostCard extends StatelessWidget {
                         if (meta.isNotEmpty)
                           Flexible(
                             child: Text(
-                              meta.join('  '),
+                              meta,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -647,6 +653,18 @@ class PostCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                        if (post.time.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            post.time,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Color(0xFF868D96),
+                            ),
+                          ),
+                        ],
                         const Spacer(),
                         const Icon(
                           Icons.mode_comment_outlined,
@@ -684,7 +702,7 @@ class PostCard extends StatelessWidget {
                 const SizedBox(width: 14),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
-                  child: netImg(post.img, w: 108, h: 80),
+                  child: SizedBox(width: 108, child: AspectRatio(aspectRatio: 4 / 3, child: netImg(post.img, w: 108, h: 81))),
                 ),
               ],
             ],
@@ -1905,7 +1923,7 @@ class _HomePageState extends State<HomePage> {
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.only(bottom: 96),
+                          padding: const EdgeInsets.only(bottom: 112),
                           itemCount: _posts.length + 1,
                           itemBuilder: (_, n) => n == _posts.length
                               ? Padding(
@@ -2352,7 +2370,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
                 ),
-                padding: const EdgeInsets.only(bottom: 96),
+                padding: const EdgeInsets.only(bottom: 112),
                 children: [
                   sectionTitle('我的关注'),
                   if (followed.isEmpty)
@@ -2610,7 +2628,7 @@ class _ZonePageState extends State<ZonePage> {
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
                     ),
-                    padding: const EdgeInsets.only(bottom: 96),
+                    padding: const EdgeInsets.only(bottom: 112),
                     children: [
                       // 专区官方头部：白底通栏
                       Container(
@@ -2870,7 +2888,7 @@ class _ScorePageState extends State<ScorePage> {
                             physics: const AlwaysScrollableScrollPhysics(
                               parent: BouncingScrollPhysics(),
                             ),
-                            padding: const EdgeInsets.only(bottom: 96),
+                            padding: const EdgeInsets.only(bottom: 112),
                             itemCount: rows.length,
                             itemBuilder: (_, n) => rows[n],
                           );
@@ -3509,7 +3527,7 @@ class _MatchPageState extends State<MatchPage> {
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.only(bottom: 96),
+                          padding: const EdgeInsets.only(bottom: 112),
                           children: [
                       if (_tab == 0) ...[
                         if (quarter.isNotEmpty) ...[
@@ -4139,16 +4157,19 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                     ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(18),
-                                child: netImg(c['avatar'] ?? '', w: 36, h: 36),
+                                child: netImg(c['avatar'] ?? '', w: 40, h: 40),
                               ),
                             ),
                             title: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Flexible(
+                                Expanded(
                                   child: Text(
                                     c['user'] ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: true,
+                                    style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w600),
                                   ),
                                 ),
                                 if (i(c['score']) > 0) ...[
@@ -4184,16 +4205,17 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                       ],
                                     ),
                                   ),
-                                Text(
-                                  c['date'] ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Color(0xFF868D96),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            trailing: TextButton.icon(
+                                Row(
+                                  children: [
+                                    Text(
+                                      c['date'] ?? '',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF868D96),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    TextButton.icon(
                               icon: Icon(
                                 c['hasLight'] == '1'
                                     ? Icons.thumb_up
@@ -4218,7 +4240,11 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                         '${i(c['lights']) + (on ? 1 : -1)}';
                                   });
                                 }
-                              },
+                                    },
+                                  ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -5025,7 +5051,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     const SizedBox(width: 12),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(6),
-                      child: netImg(n['img']!, w: 108, h: 76),
+                      child: netImg(n['img']!, w: 108, h: 81),
                     ),
                   ],
                 ],
@@ -5297,7 +5323,7 @@ class _PlayerPageState extends State<PlayerPage> {
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.only(bottom: 96),
+                          padding: const EdgeInsets.only(bottom: 112),
                           children: content,
                         ),
                       ),
@@ -5416,7 +5442,7 @@ class _UserPageState extends State<UserPage> {
                   physics: const AlwaysScrollableScrollPhysics(
                     parent: BouncingScrollPhysics(),
                   ),
-                  padding: const EdgeInsets.only(bottom: 96),
+                  padding: const EdgeInsets.only(bottom: 112),
                   children: [
                     Card(
                       child: Padding(
@@ -6231,7 +6257,7 @@ class _TeamPageState extends State<TeamPage> {
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.only(bottom: 96),
+                          padding: const EdgeInsets.only(bottom: 112),
                           children: !hasEntry
                               ? [
                                   sectionTitle('赛程'),
@@ -6503,7 +6529,7 @@ class _SearchPageState extends State<SearchPage> {
                     },
                     child: ListView.builder(
                       physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 96),
+                      padding: const EdgeInsets.only(bottom: 112),
                       itemCount: _results.length + 1,
                       itemBuilder: (_, n) => n == _results.length
                           ? Padding(
@@ -8038,7 +8064,7 @@ class _MessagesPageState extends State<MessagesPage> {
                             physics: const AlwaysScrollableScrollPhysics(
                               parent: BouncingScrollPhysics(),
                             ),
-                            padding: const EdgeInsets.only(bottom: 96),
+                            padding: const EdgeInsets.only(bottom: 112),
                             itemCount: _items.length + 1,
                             itemBuilder: (_, n) {
                               if (n == _items.length) {
@@ -8227,7 +8253,7 @@ class _HistoryPageState extends State<HistoryPage> {
             ? const Center(child: Text('暂无浏览历史'))
             : ListView.builder(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 96),
+                padding: const EdgeInsets.only(bottom: 112),
                 itemCount: entries.length,
                 itemBuilder: (_, n) {
                   final e = entries[n];
@@ -8329,7 +8355,7 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
           ],
         ),
         body: ReorderableListView.builder(
-          padding: const EdgeInsets.only(bottom: 96),
+          padding: const EdgeInsets.only(bottom: 112),
           itemCount: _order.length,
           onReorder: (oldIndex, newIndex) {
             setState(() {
@@ -8507,7 +8533,7 @@ class _StandingsPageState extends State<StandingsPage> {
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
               ),
-              padding: const EdgeInsets.only(bottom: 96),
+              padding: const EdgeInsets.only(bottom: 112),
               itemCount: rows.length + 1,
               itemBuilder: (_, n) {
                 if (n == 0) {
@@ -8670,7 +8696,7 @@ class _StandingsPageState extends State<StandingsPage> {
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: const EdgeInsets.only(bottom: 96),
+        padding: const EdgeInsets.only(bottom: 112),
         itemCount: _leaders.length,
         itemBuilder: (_, n) =>
             _LeaderCard(_leaders[n], league: ExtraApi.leagues[_league].$1),

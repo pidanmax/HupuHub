@@ -172,7 +172,7 @@ class HupuApi {
           img: normUrl(s(o['img'])),
           replies: i(o['replies']),
           lights: i(o['lights']),
-          time: s(o['publishTime']),
+          time: s(o['publishTime']).length > 16 ? s(o['publishTime']).substring(0, 16) : s(o['publishTime']),
         ),
       );
     }
@@ -257,7 +257,15 @@ class HupuApi {
       title,
       img: img,
       author: s(o['username'] ?? o['userName'] ?? m(o['author'])['puname']),
-      time: s(o['time'] ?? o['createdAtFormat']),
+      time: () {
+        final raw = s(o['time'] ?? o['createdAtFormat']);
+        if (raw.isNotEmpty) return raw;
+        final ts = i(o['addtime'] ?? o['addTime']);
+        if (ts <= 0) return '';
+        final d = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+        String two(int v) => v.toString().padLeft(2, '0');
+        return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+      }(),
       label: s(o['forum_name'] ?? o['topicName']),
       replies: i(o['replies'] ?? o['replyNum']),
       lights: i(o['lights'] ?? o['lightNum']),
