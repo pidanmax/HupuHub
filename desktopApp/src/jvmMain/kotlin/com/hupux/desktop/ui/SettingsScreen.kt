@@ -160,7 +160,7 @@ fun SettingsScreen(cookieStorage: DesktopCookieStorage, updateChecker: UpdateChe
                             fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1
                         )
                         Text(
-                            "虎扑 X 资讯标题与正文示例，调整字号后全页立即生效。123",
+                            "HupuHub 资讯标题与正文示例，调整字号后全页立即生效。123",
                             fontSize = previewBodySize(fontSize).sp, color = TextSecondary,
                             maxLines = 2
                         )
@@ -340,7 +340,7 @@ fun SettingsScreen(cookieStorage: DesktopCookieStorage, updateChecker: UpdateChe
                 // ── 关于 ──
                 SettingsSection("关于") {
                     SettingsRow(
-                        "🏀", HupuRed, "虎扑 X",
+                        "🏀", HupuRed, "HupuHub",
                         "个人学习用途，数据来源于虎扑公开页面，请勿用于商业目的"
                     ) {
                         StatusBadgeOfficial("版本 $APP_VERSION", TextSecondary)
