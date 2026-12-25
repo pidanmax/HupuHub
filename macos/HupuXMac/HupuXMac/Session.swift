@@ -19,13 +19,33 @@ final class Session: ObservableObject {
     @Published var isLoggedIn: Bool
     /// 当前账号 uid（@Published：换账号时即使 isLoggedIn 不变也能触发刷新）
     @Published private(set) var uid: String?
-    @Published private(set) var unreadCount = 0
+    @Published private(set) var unreadCount = 0 {
+        didSet { updateDockBadge() }
+    }
+    /// 未读数定时刷新（登录后每 60 秒），红点不用进「我的」才更新
+    private var unreadTimer: Task<Void, Never>?
     @Published private(set) var history: PostHistory
 
     private init() {
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
         uid = Deps.shared.cookieStorage.extractUid()
         history = Self.currentHistory()
+        if isLoggedIn { startUnreadPolling() }
+    }
+
+    /// Dock 图标红点数字与未读数同步，0 时清除。
+    private func updateDockBadge() {
+        NSApp.dockTile.badgeLabel = unreadCount > 0 ? "\(unreadCount)" : nil
+    }
+
+    private func startUnreadPolling() {
+        unreadTimer?.cancel()
+        unreadTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshUnreadCount()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
     }
 
     private static func currentHistory() -> PostHistory {
@@ -70,7 +90,12 @@ final class Session: ObservableObject {
         uid = Deps.shared.cookieStorage.extractUid()
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
         unreadCount = 0
-        Task { await refreshUnreadCount() }
+        if isLoggedIn {
+            startUnreadPolling()
+        } else {
+            unreadTimer?.cancel()
+            unreadTimer = nil
+        }
     }
 
     func logout() {

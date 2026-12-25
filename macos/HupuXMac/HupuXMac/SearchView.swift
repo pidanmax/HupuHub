@@ -47,6 +47,8 @@ final class SearchStore: ObservableObject {
     @Published var searchedQuery = ""
 
     private var page: Int32 = 1
+    /// 输入防抖任务：停输 400ms 才发请求，连续打字不刷接口
+    private var debounceTask: Task<Void, Never>?
     /// 每次新搜索/清除递增，旧请求回来时 generation 不符直接丢弃
     private var generation = 0
     private static let historyKey = "search.history"
@@ -60,7 +62,21 @@ final class SearchStore: ObservableObject {
         hotSearches = (try? await Deps.shared.hupuScraper.fetchHotSearches()) ?? []
     }
 
+    /// 输入即搜（防抖）：停输 400ms 后自动搜索；
+    /// 与已搜词相同、或清空输入时不发请求。
+    func scheduleDebouncedSearch() {
+        debounceTask?.cancel()
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, term != searchedQuery else { return }
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.search(term)
+        }
+    }
+
     func search(_ term: String) async {
+        debounceTask?.cancel()
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         generation += 1
@@ -78,6 +94,7 @@ final class SearchStore: ObservableObject {
 
     /// 清除按钮：清结果并作废在途请求，避免旧结果回填。
     func clearSearch() {
+        debounceTask?.cancel()
         generation += 1
         query = ""
         searchedQuery = ""
@@ -183,6 +200,9 @@ struct SearchView: View {
             }
         }
         .task { await store.loadHotSearches() }
+        .onChange(of: store.query) { _, _ in
+            store.scheduleDebouncedSearch()
+        }
         .onChange(of: store.scope) { _, _ in
             if !store.searchedQuery.isEmpty {
                 Task { await store.search(store.searchedQuery) }

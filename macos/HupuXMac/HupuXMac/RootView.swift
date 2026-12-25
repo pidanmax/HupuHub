@@ -208,7 +208,7 @@ struct RootView: View {
                     .foregroundStyle(selected ? Color.primary : .secondary)
                 Spacer()
                 if section == .profile, session.unreadCount > 0 {
-                    Text("\(session.unreadCount)")
+                    Text(session.unreadCount > 99 ? "99+" : "\(session.unreadCount)")
                         .scaledFont(11, weight: .bold)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
@@ -366,6 +366,18 @@ struct RootView: View {
                             .scaledFont(10,
                                         weight: selection == section
                                             ? .bold : .regular)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if section == .profile, session.unreadCount > 0 {
+                            Text(session.unreadCount > 99
+                                 ? "99+" : "\(session.unreadCount)")
+                                .scaledFont(9, weight: .bold)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.hupuRed, in: Capsule())
+                                .offset(x: 8, y: -4)
+                        }
                     }
                     .foregroundStyle(selection == section
                                      ? Color.hupuRed : Color.primary)
