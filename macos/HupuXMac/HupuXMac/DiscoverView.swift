@@ -142,6 +142,10 @@ struct DiscoverView: View {
                         }
                         .padding(20)
                     }
+                    .refreshable {
+                        await store.load(force: true)
+                        await store.loadFollowed()
+                    }
                 }
             }
             }
