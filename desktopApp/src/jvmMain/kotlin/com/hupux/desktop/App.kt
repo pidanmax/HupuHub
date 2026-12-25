@@ -564,7 +564,7 @@ private fun SectionRoot(
             onTopicClick = { tagId, name -> push(Route.TopicDetail(tagId, name)) },
             matchScraper = deps.matchScraper,
             onMatchClick = { match -> push(Route.MatchDetail(match)) },
-            onZoneClick = { id, name -> push(Route.ZoneDetail(Zone(id, name, "", ""))) },
+            onZoneClick = { id, name -> push(Route.ZoneDetail(Zone(id.toIntOrNull() ?: 0, name, "", ""))) },
             onTeamClick = { teamName -> push(Route.TeamZone(teamName)) },
             onLeagueClick = { label -> push(Route.LeagueStandings(label)) }
         )
@@ -644,7 +644,7 @@ private fun RouteContent(
             cookieStorage = deps.cookieStorage,
             onPostClick = { tid -> push(Route.PostDetail(tid)) },
             onBack = back,
-            onTeamClick = { push(Route.TeamZone(route.zone.name)) },
+            onTeamClick = { push(Route.TeamZone(route.zone.topicName)) },
             onLeagueClick = { push(Route.LeagueStandings("NBA")) }
         )
 
