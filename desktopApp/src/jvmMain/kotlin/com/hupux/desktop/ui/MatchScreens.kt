@@ -1744,6 +1744,7 @@ fun ScoreItemDialog(matchScraper: HupuMatchScraper, item: ScoredItem, onClose: (
         mutableStateOf<com.hupux.data.model.ScoreItemDetail?>(null)
     }
     var comments by remember(item.bizType, item.bizNo) { mutableStateOf<List<ScoreComment>>(emptyList()) }
+    var lightingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var cursor by remember(item.bizType, item.bizNo) { mutableStateOf(0L) }
     var hasMore by remember(item.bizType, item.bizNo) { mutableStateOf(false) }
     var loading by remember(item.bizType, item.bizNo) { mutableStateOf(true) }
@@ -1923,7 +1924,9 @@ fun ScoreItemDialog(matchScraper: HupuMatchScraper, item: ScoredItem, onClose: (
                                     comment = comment,
                                     alternate = index % 2 == 1,
                                     isHot = index < 3 && comment.lightCount > 0,
-                                    onLight = {
+                                    onLight = light@{ 
+                                        if (comment.commentId in lightingIds) return@light
+                                        lightingIds = lightingIds + comment.commentId
                                         scope.launch {
                                             val on = !comment.hasLight
                                             val err = withContext(Dispatchers.IO) {
@@ -1946,6 +1949,7 @@ fun ScoreItemDialog(matchScraper: HupuMatchScraper, item: ScoredItem, onClose: (
                                             } else {
                                                 notice = err
                                             }
+                                            lightingIds = lightingIds - comment.commentId
                                         }
                                     }
                                 )
