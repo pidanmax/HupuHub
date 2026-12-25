@@ -1681,7 +1681,8 @@ class _RootPageState extends State<RootPage> {
   }
 }
 
-/// 侧边栏底部账号卡：头像/昵称/等级，未读红点，点击进「我的」
+/// 侧边栏底部账号卡：发丝线分隔 + 头像描边环 + 昵称/等级胶囊，
+/// 未登录右侧红色「登录」胶囊，未读数并入副行，点击进「我的」
 class _SidebarAccountCard extends StatelessWidget {
   final bool rail;
   final bool dark;
@@ -1692,98 +1693,179 @@ class _SidebarAccountCard extends StatelessWidget {
   Widget build(BuildContext context) =>
       ValueListenableBuilder<Map<String, String>>(
         valueListenable: accountProfile,
-        builder: (_, p, __) {
-          final loggedIn = ExtraApi.loggedIn;
-          final name = !loggedIn
-              ? '未登录'
-              : ((p['name'] ?? '').isEmpty ? '已登录' : p['name']!);
-          final sub = !loggedIn
-              ? '点击登录'
-              : [
-                  p['level'] ?? '',
-                  if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
-                ].where((x) => x.isNotEmpty).join(' · ');
-          final avatar = CircleAvatar(
-            radius: rail ? 18 : 19,
-            backgroundColor: const Color(kRed),
-            backgroundImage: (p['avatar'] ?? '').isEmpty
-                ? null
-                : NetImageProvider(p['avatar']!),
-            child: (p['avatar'] ?? '').isEmpty
-                ? const Icon(Icons.person, color: Colors.white, size: 20)
-                : null,
-          );
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: rail ? 10 : 12),
-            child: Material(
-              color: dark ? const Color(0xFF0D0D0F) : const Color(0xFFF4F5F7),
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: onTap,
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                      horizontal: rail ? 8 : 11, vertical: rail ? 8 : 10),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: dark
-                          ? const Color(0xFF26262B)
-                          : const Color(0xFFE9EAED),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: rail
-                      ? Center(
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: unread,
-                            builder: (_, v, __) => Badge(
-                              isLabelVisible: v > 0,
-                              label: Text(v > 99 ? '99+' : '$v'),
-                              child: avatar,
-                            ),
-                          ),
-                        )
-                      : Row(
-                          children: [
-                            ValueListenableBuilder<int>(
-                              valueListenable: unread,
-                              builder: (_, v, __) => Badge(
-                                isLabelVisible: v > 0,
-                                label: Text(v > 99 ? '99+' : '$v'),
-                                child: avatar,
-                              ),
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700)),
-                                  if (sub.isNotEmpty)
-                                    Text(sub,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF868D96))),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.chevron_right,
-                                size: 18, color: Color(0xFF9AA0A8)),
-                          ],
-                        ),
+        builder: (_, p, __) => ValueListenableBuilder<int>(
+          valueListenable: unread,
+          builder: (_, unreadCount, __) {
+            final loggedIn = ExtraApi.loggedIn;
+            final name = !loggedIn
+                ? '未登录'
+                : ((p['name'] ?? '').isEmpty ? '已登录' : p['name']!);
+            final level = loggedIn ? (p['level'] ?? '') : '';
+            final sub = !loggedIn
+                ? '登录后同步关注与消息'
+                : [
+                    if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
+                    if (unreadCount > 0)
+                      '未读 ${unreadCount > 99 ? '99+' : unreadCount}',
+                  ].join(' · ');
+            final avatar = Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(kRed).withValues(alpha: 0.35),
+                  width: 1.2,
                 ),
               ),
-            ),
-          );
-        },
+              child: CircleAvatar(
+                radius: rail ? 17 : 19,
+                backgroundColor:
+                    dark ? const Color(0xFF26262B) : const Color(0xFFF0F1F3),
+                backgroundImage: (p['avatar'] ?? '').isEmpty
+                    ? null
+                    : NetImageProvider(p['avatar']!),
+                child: (p['avatar'] ?? '').isEmpty
+                    ? Icon(Icons.person,
+                        color: dark
+                            ? const Color(0xFF8E8E96)
+                            : const Color(0xFF9AA0A8),
+                        size: 20)
+                    : null,
+              ),
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  height: 0.5,
+                  margin: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [
+                      Colors.transparent,
+                      (dark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.10),
+                      Colors.transparent,
+                    ]),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: rail ? 8 : 10),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      hoverColor:
+                          const Color(kRed).withValues(alpha: 0.05),
+                      onTap: onTap,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: rail ? 6 : 10, vertical: 10),
+                        child: rail
+                            ? Center(
+                                child: Badge(
+                                  isLabelVisible: unreadCount > 0,
+                                  label: Text(
+                                      unreadCount > 99 ? '99+' : '$unreadCount'),
+                                  child: avatar,
+                                ),
+                              )
+                            : Row(
+                                children: [
+                                  Badge(
+                                    isLabelVisible: unreadCount > 0,
+                                    label: Text(unreadCount > 99
+                                        ? '99+'
+                                        : '$unreadCount'),
+                                    child: avatar,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.2)),
+                                            ),
+                                            if (level.isNotEmpty) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(kRed)
+                                                      .withValues(alpha: 0.10),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          99),
+                                                ),
+                                                child: Text(level,
+                                                    style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: Color(kRed),
+                                                        height: 1.2)),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                            sub.isEmpty ? '查看我的主页' : sub,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF868D96),
+                                                height: 1.2)),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  if (!loggedIn)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: const Color(kRed),
+                                        borderRadius:
+                                            BorderRadius.circular(99),
+                                      ),
+                                      child: const Text('登录',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                              height: 1.2)),
+                                    )
+                                  else
+                                    const Icon(Icons.chevron_right,
+                                        size: 18, color: Color(0xFF9AA0A8)),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       );
 }
 
