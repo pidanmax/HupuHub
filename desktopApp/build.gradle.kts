@@ -1,3 +1,8 @@
+import RenderingHints
+import BufferedImage
+import ByteArrayOutputStream
+import Base64
+import ImageIO
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -35,19 +40,19 @@ val decodeHupuHubIcon by tasks.registering {
     outputs.files(pngFile, icoFile)
     doLast {
         val b64Text = b64Dir.asFile.listFiles()!!.filter { it.name.endsWith(".b64") }.sortedBy { it.name }.joinToString("") { it.readText() }
-        val pngBytes = java.util.Base64.getMimeDecoder().decode(b64Text)
+        val pngBytes = Base64.getMimeDecoder().decode(b64Text)
         pngFile.asFile.writeBytes(pngBytes)
         // ICO: 256x256 PNG 嵌入（Vista+ 支持）
-        val img = javax.imageio.ImageIO.read(pngBytes.inputStream())
-        val scaled = java.awt.image.BufferedImage(256, 256, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val img = ImageIO.read(pngBytes.inputStream())
+        val scaled = BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB)
         scaled.createGraphics().apply {
-            setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             drawImage(img, 0, 0, 256, 256, null); dispose()
         }
-        val baos = java.io.ByteArrayOutputStream()
-        javax.imageio.ImageIO.write(scaled, "png", baos)
+        val baos = ByteArrayOutputStream()
+        ImageIO.write(scaled, "png", baos)
         val icoPng = baos.toByteArray()
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         fun le16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
         fun le32(v: Int) { le16(v and 0xFFFF); le16((v shr 16) and 0xFFFF) }
         le16(0); le16(1); le16(1)              // ICONDIR
