@@ -44,6 +44,11 @@ jobs:
                   }
               }
           '''
+          if 'getByName("release") {' in s:
+              s = s.replace('getByName("release") {', 'getByName("release") {\n            isMinifyEnabled = true\n            isShrinkResources = true', 1)
+          else:
+              assert '        release {' in s, "release buildType not found"
+              s = s.replace('        release {', '        release {\n            isMinifyEnabled = true\n            isShrinkResources = true', 1)
           assert "    buildTypes {" in s, "buildTypes not found in build.gradle.kts"
           s = s.replace("    buildTypes {", block + "    buildTypes {", 1)
           p.write_text(s)
@@ -53,12 +58,14 @@ jobs:
         working-directory: flutter_app
         run: |
           flutter pub get
-          flutter build apk --release
+          flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info
       - name: Verify signature
         run: |
           APK=flutter_app/build/app/outputs/flutter-apk/app-release.apk
           SIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
           $SIGNER verify --print-certs $APK | head -5
+          ls -lh $APK
+          unzip -l $APK | tail -3
       - uses: actions/upload-artifact@v4
         with:
           name: HupuHub-Android
