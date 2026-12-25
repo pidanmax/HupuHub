@@ -113,7 +113,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.27';
+const kAppVersion = '1.0.28';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -962,7 +962,9 @@ class HupuApi {
           : s(c['commentUserName']),
       'avatar': normUrl(s(c['commentUserHeadImg'])),
       'content': s(c['commentContent']),
-      'images': imgs.join(','),
+      // 图片 URL 的 x-oss-process 参数含逗号，必须用 | 拼接（同帖子评论），
+      // 用逗号 join/split 会把一条 URL 拆成两条坏地址（一张能看一张失败）。
+      'images': imgs.join('|'),
       'score': s(c['score']),
       'lights': s(c['lightCount']),
       'date': s(c['commentDate']),

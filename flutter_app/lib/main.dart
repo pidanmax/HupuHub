@@ -2041,6 +2041,10 @@ class _SchedulePageState extends State<SchedulePage> {
   List<(String, List<MatchItem>)> _days = [];
   bool _loading = true;
   Object? _error;
+  final _scroll = ScrollController();
+  final _targetKey = GlobalKey();
+  int _targetDay = 0;
+  bool _located = false;
 
   @override
   void initState() {
@@ -2048,34 +2052,82 @@ class _SchedulePageState extends State<SchedulePage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    // 下拉刷新时保留现有列表与滚动位置，不闪骨架屏、不丢定位
+    if (_days.isEmpty) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final days = await HupuApi.schedule(widget.tag);
-      if (mounted) {
-        setState(() {
-          _days = days;
-          _loading = false;
+      if (!mounted) return;
+      // 全部赛程按时间顺序排（过去→未来），打开时定位到当天，
+      // 当天没比赛定位下一个比赛日；上滑可看以前、下滑看以后。
+      // 旧版把过去比赛轮转到列表最底部，要滑过全部未来比赛才看得到，
+      // 等于看不了以前的比赛。
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      var target = days.indexWhere((d) {
+        final t = d.$2.first.startTime;
+        if (t == null) return false;
+        return !DateTime(t.year, t.month, t.day).isBefore(today);
+      });
+      if (target < 0) target = days.isEmpty ? 0 : days.length - 1;
+      setState(() {
+        _days = days;
+        _targetDay = target;
+        _loading = false;
+      });
+      if (!_located) {
+        _located = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _jumpToTarget(animate: false);
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e;
+          if (_days.isEmpty) _error = e;
           _loading = false;
         });
       }
     }
   }
 
+  void _jumpToTarget({bool animate = true}) {
+    final ctx = _targetKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0,
+      duration: animate ? const Duration(milliseconds: 350) : Duration.zero,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SwipeBack(
       child: Scaffold(
-        appBar: topBar(context, widget.title),
+        appBar: topBar(
+          context,
+          widget.title,
+          actions: [
+            if (!_loading && _days.isNotEmpty)
+              TextButton(
+                onPressed: () => _jumpToTarget(),
+                child: const Text('今天'),
+              ),
+          ],
+        ),
         body: _loading
             ? skeletonList()
             : _error != null
@@ -2083,45 +2135,31 @@ class _SchedulePageState extends State<SchedulePage> {
             : RefreshIndicator(
                 onRefresh: _load,
                 color: const Color(kRed),
-                child: Builder(
-                  builder: (_) {
-                    final rows = <Widget>[];
-                    // 优先当天比赛，当天没有显示下一个比赛日：
-                    // 接口从两周前排起，直接顺序排首组是旧比赛；
-                    // 轮转到目标比赛日打头，其后未来、再过去，全部仍可达。
-                    final now = DateTime.now();
-                    final today = DateTime(now.year, now.month, now.day);
-                    var start = _days.indexWhere((d) {
-                      final t = d.$2.first.startTime;
-                      if (t == null) return false;
-                      return !DateTime(t.year, t.month, t.day).isBefore(today);
-                    });
-                    if (start < 0) start = _days.isEmpty ? 0 : _days.length - 1;
-                    final ordered = [
-                      ..._days.skip(start),
-                      ..._days.take(start),
-                    ];
-                    for (final (label, matches) in ordered) {
-                      rows.add(sectionTitle(label));
-                      rows.addAll(matches.map((m) => MatchCard(m)));
-                    }
-                    if (rows.isEmpty) {
-                      rows.add(
+                // 全部行一次建好，定位锚点才找得到（builder 懒加载时
+                // 屏幕外的当天分组根本没建，无法 ensureVisible）。
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.only(bottom: 40),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_days.isEmpty)
                         const Padding(
                           padding: EdgeInsets.all(32),
                           child: Center(child: Text('暂无赛程')),
                         ),
-                      );
-                    }
-                    return ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: const EdgeInsets.only(bottom: 40),
-                      itemCount: rows.length,
-                      itemBuilder: (_, n) => rows[n],
-                    );
-                  },
+                      for (var n = 0; n < _days.length; n++) ...[
+                        KeyedSubtree(
+                          key: n == _targetDay ? _targetKey : null,
+                          child: sectionTitle(_days[n].$1),
+                        ),
+                        ..._days[n].$2.map((m) => MatchCard(m)),
+                      ],
+                    ],
+                  ),
                 ),
               ),
       ),
@@ -4331,13 +4369,21 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                     child: Wrap(
                                       spacing: 6,
                                       children: [
-                                        for (final u
-                                            in (c['images'] ?? '').split(','))
-                                          ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
+                                        for (final u in (c['images'] ?? '')
+                                            .split('|')
+                                            .where((x) => x.isNotEmpty))
+                                          GestureDetector(
+                                            onTap: () => Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => ImagePage(u),
+                                              ),
                                             ),
-                                            child: netImg(u, w: 90, h: 90),
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: netImg(u, w: 90, h: 90),
+                                            ),
                                           ),
                                       ],
                                     ),
@@ -6869,6 +6915,8 @@ class _PostPageState extends State<PostPage> {
   // 回复栏上滑隐藏、停下显现（与悬浮底栏同一套逻辑）
   final _barVisible = ValueNotifier<bool>(true);
   Timer? _barTimer;
+  final _postScroll = ScrollController();
+  final _commentsKey = GlobalKey();
 
   bool get _barPinned =>
       _replyFocus.hasFocus ||
@@ -6894,9 +6942,59 @@ class _PostPageState extends State<PostPage> {
   void dispose() {
     _barTimer?.cancel();
     _barVisible.dispose();
+    _postScroll.dispose();
     _replyFocus.dispose();
     _replyCtrl.dispose();
     super.dispose();
+  }
+
+  /// 评论数按钮：跳转到评论区（不是聚焦回复框）。
+  /// 评论区标题在长列表里可能还没建出来（懒构建），先回顶部再
+  /// 快速向下滚动寻找锚点，找到后精确对齐到「全部评论」。
+  Future<void> _jumpToComments() async {
+    _showBar();
+    _replyFocus.unfocus();
+    bool align(bool animate) {
+      final ctx = _commentsKey.currentContext;
+      if (ctx == null) return false;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0,
+        duration: animate
+            ? const Duration(milliseconds: 350)
+            : Duration.zero,
+        curve: Curves.easeOutCubic,
+      );
+      return true;
+    }
+
+    if (align(true) || !_postScroll.hasClients) return;
+    _postScroll.jumpTo(0);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || align(true)) return;
+    final max = _postScroll.position.maxScrollExtent;
+    if (max <= 0) return;
+    unawaited(
+      _postScroll.animateTo(
+        max,
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeInOutCubic,
+      ),
+    );
+    for (var n = 0; n < 80; n++) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+      if (!mounted) return;
+      if (_commentsKey.currentContext != null) {
+        _postScroll.jumpTo(_postScroll.offset);
+        align(true);
+        _showBar();
+        return;
+      }
+      if (_postScroll.offset >= _postScroll.position.maxScrollExtent - 1) {
+        break;
+      }
+    }
+    _showBar();
   }
 
   Future<void> _togglePostLike() async {
@@ -7354,6 +7452,7 @@ class _PostPageState extends State<PostPage> {
                     return false;
                   },
                   child: ListView(
+                    controller: _postScroll,
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
                     ),
@@ -7479,6 +7578,7 @@ class _PostPageState extends State<PostPage> {
                         ),
                       ),
                       Padding(
+                        key: _commentsKey,
                         padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
                         child: Row(
                           children: [
@@ -7702,10 +7802,7 @@ class _PostPageState extends State<PostPage> {
                                 _barAction(
                                   Icons.chat_bubble_outline,
                                   '${widget.post.replies > 0 ? widget.post.replies : _comments.length}',
-                                  () {
-                                    _showBar();
-                                    _replyFocus.requestFocus();
-                                  },
+                                  _jumpToComments,
                                 ),
                                 _barAction(
                                   _postLiked
