@@ -39,26 +39,31 @@ struct UserSpaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // 顶栏全宽：返回钮恒在 x=12，不随内容限宽居中漂移
             DetailTopBar(title: "个人中心")
-            headerCard
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-            tabBar
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            Divider()
-            // 两列表都保留，切换不丢已加载内容
-            ZStack {
-                UserThreadListView(uid: uid, embedded: true)
-                    .opacity(tab == 0 ? 1 : 0)
-                    .allowsHitTesting(tab == 0)
-                UserReplyListView(uid: uid, embedded: true)
-                    .opacity(tab == 1 ? 1 : 0)
-                    .allowsHitTesting(tab == 1)
+            VStack(spacing: 0) {
+                headerCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                tabBar
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                Divider()
+                // 两列表都保留，切换不丢已加载内容
+                ZStack {
+                    UserThreadListView(uid: uid, embedded: true)
+                        .opacity(tab == 0 ? 1 : 0)
+                        .allowsHitTesting(tab == 0)
+                        .disabled(tab != 0)
+                    UserReplyListView(uid: uid, embedded: true)
+                        .opacity(tab == 1 ? 1 : 0)
+                        .allowsHitTesting(tab == 1)
+                        .disabled(tab != 1)
+                }
             }
+            .frame(maxWidth: 860)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: 860)
-        .frame(maxWidth: .infinity)
         .task { await loadProfile() }
     }
 

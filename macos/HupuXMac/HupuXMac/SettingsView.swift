@@ -63,9 +63,6 @@ struct SettingsView: View {
     @AppStorage("privacy_follow_visible") private var privacyFollowVisible = "所有人"
     @AppStorage("privacy_pm") private var privacyPM = "所有人"
     @AppStorage("privacy_invisible") private var privacyInvisible = false
-    @AppStorage("privacy_personalized") private var privacyPersonalized = true
-    @AppStorage("privacy_ad_personalized") private var privacyAdPersonalized = true
-    @AppStorage("privacy_basic_mode") private var privacyBasicMode = false
     @State private var tagsCleared = false
 
     @State private var signature = Deps.shared.cookieStorage.replySignature
@@ -100,7 +97,19 @@ struct SettingsView: View {
         }
         .onChange(of: signature) { _, _ in signatureSaved = false }
         .onChange(of: cookieText) { _, _ in cookieSaved = false }
+        // 别处登录/退出/换账号后，同步 Cookie 文本（自己刚保存的不覆盖）
+        .onChange(of: session.uid) { _, _ in syncCookieText() }
+        .onChange(of: session.isLoggedIn) { _, _ in syncCookieText() }
+        .onAppear { syncCookieText() }
         }
+        }
+    }
+
+    private func syncCookieText() {
+        let current = Deps.shared.cookieStorage.effectiveCookie
+        if cookieText.trimmingCharacters(in: .whitespacesAndNewlines)
+            != current {
+            cookieText = current
         }
     }
 
@@ -172,6 +181,20 @@ struct SettingsView: View {
                         forKey: "HupuXMacMainWindowFrame")
                     UserDefaults.standard.removeObject(
                         forKey: "NSWindow Frame HupuXMacMainWindow")
+                    // 直接把当前窗口摆回默认大小并居中，立即生效
+                    // （setFrame 会触发记忆逻辑存下新 frame）
+                    if let window = NSApp.keyWindow ?? NSApp.mainWindow
+                        ?? NSApp.windows.first(where: { $0.isVisible }) {
+                        var frame = window.frame
+                        frame.size = WindowFrameMemory.defaultSize
+                        if let screen = window.screen ?? NSScreen.main {
+                            let visible = screen.visibleFrame
+                            frame.origin = NSPoint(
+                                x: visible.midX - frame.width / 2,
+                                y: visible.midY - frame.height / 2)
+                        }
+                        window.setFrame(frame, display: true, animate: true)
+                    }
                     windowReset = true
                 }
                 .buttonStyle(.bordered)

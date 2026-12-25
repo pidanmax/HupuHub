@@ -17,11 +17,14 @@ final class Session: ObservableObject {
     static let shared = Session()
 
     @Published var isLoggedIn: Bool
+    /// 当前账号 uid（@Published：换账号时即使 isLoggedIn 不变也能触发刷新）
+    @Published private(set) var uid: String?
     @Published private(set) var unreadCount = 0
     @Published private(set) var history: PostHistory
 
     private init() {
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
+        uid = Deps.shared.cookieStorage.extractUid()
         history = Self.currentHistory()
     }
 
@@ -50,11 +53,21 @@ final class Session: ObservableObject {
         objectWillChange.send()
     }
 
-    var uid: String? { Deps.shared.cookieStorage.extractUid() }
+    /// 精确判定 Cookie 里有非空的 `u=` 段（按 `;` 分段、段首匹配），
+    /// 避免 `foo_u=...` / 值里含 `u=` 被误判为已登录。
+    static func hasLoginCookieSegment(_ cookie: String) -> Bool {
+        cookie.split(separator: ";").contains { segment in
+            let trimmed = segment.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasPrefix("u=")
+                && !trimmed.dropFirst(2)
+                    .trimmingCharacters(in: .whitespaces).isEmpty
+        }
+    }
 
     func setCookie(_ cookie: String) {
         Deps.shared.cookieStorage.cookie = cookie
         history = Self.currentHistory()
+        uid = Deps.shared.cookieStorage.extractUid()
         isLoggedIn = Deps.shared.cookieStorage.isLoggedIn
         unreadCount = 0
         Task { await refreshUnreadCount() }
@@ -65,9 +78,15 @@ final class Session: ObservableObject {
     }
 
     func refreshUnreadCount() async {
-        guard isLoggedIn else { return }
+        guard isLoggedIn else {
+            unreadCount = 0
+            return
+        }
+        let requestUid = uid
         if let count = try? await Deps.shared.profileRepository
             .fetchUnreadMessageCount() {
+            // await 期间换了账号/退出：旧账号的未读数不能写进来
+            guard isLoggedIn, uid == requestUid else { return }
             unreadCount = max(0, count.intValue)
         }
     }
@@ -112,7 +131,7 @@ struct LoginWebView: NSViewRepresentable {
                         .filter { $0.domain.contains("hupu.com") }
                         .map { "\($0.name)=\($0.value)" }
                         .joined(separator: "; ")
-                    if cookieString.contains("u=") {
+                    if Session.hasLoginCookieSegment(cookieString) {
                         self.finished = true
                         let onCookie = self.parent.onCookie
                         DispatchQueue.main.async { onCookie(cookieString) }
