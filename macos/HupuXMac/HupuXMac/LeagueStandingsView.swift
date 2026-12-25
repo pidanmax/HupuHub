@@ -201,6 +201,7 @@ struct LeagueStandingsView: View {
                     }
                 }
                 .listStyle(.inset)
+                .refreshable { await store.load(refresh: true) }
             }
         } else {
             Text("暂无榜单数据")
@@ -289,6 +290,7 @@ struct LeagueStandingsView: View {
                 }
                 .padding(16)
             }
+            .refreshable { await store.load(refresh: true) }
         }
     }
 }
