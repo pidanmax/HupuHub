@@ -73,6 +73,7 @@ final bottomBarVisible = ValueNotifier<bool>(true); // 上滑隐藏底栏，下�
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = AppHttpOverrides();
   await Store.init();
   bottomStyle.value = s(Store.data['bottomStyle']).isEmpty
       ? 'frosted'
@@ -376,6 +377,15 @@ Widget errorRetry(Object e, VoidCallback retry) => Center(
       const Icon(Icons.wifi_off_outlined, size: 40, color: Color(0xFFB8BCC4)),
       const SizedBox(height: 10),
       const Text('加载失败，请检查网络', style: TextStyle(color: Color(0xFF8A8F98))),
+      const SizedBox(height: 4),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Text('$e',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11, color: Color(0xFFB8BCC4))),
+      ),
       const SizedBox(height: 8),
       FilledButton(onPressed: retry, child: const Text('重试')),
     ],

@@ -90,19 +90,6 @@ jobs:
         run: |
           flutter pub get
           flutter build windows --release
-      - name: Bundle VC++ runtime DLLs
-        shell: pwsh
-        run: |
-          $rel = "flutter_app/build/windows/x64/runner/Release"
-          $crt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $crt) { throw "VC++ CRT redist directory not found" }
-          Write-Host "CRT: $($crt.FullName)"
-          Copy-Item "$($crt.FullName)\*.dll" $rel -Force
-          Get-ChildItem $rel | Format-Table Name, Length
-          foreach ($d in @("hupuhub.exe","flutter_windows.dll","msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll")) {
-            if (-not (Test-Path "$rel\$d")) { throw "missing $d in Release" }
-          }
       - uses: actions/upload-artifact@v4
         with:
           name: HupuHub-Windows-Flutter
