@@ -1579,7 +1579,7 @@ class _RootPageState extends State<RootPage> {
                                 ],
                               ),
                             ),
-                            for (var n = 0; n < 6; n++)
+                            for (var n = 0; n < 6; n++) ...[
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -1610,6 +1610,22 @@ class _RootPageState extends State<RootPage> {
                                   onTap: () => _go(n),
                                 ),
                               ),
+                            // 选项间优雅分割：两端渐隐的发丝线
+                            if (n < 5)
+                              Container(
+                                height: 0.5,
+                                margin: EdgeInsets.symmetric(
+                                    horizontal: rail ? 22 : 28, vertical: 1),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(colors: [
+                                    Colors.transparent,
+                                    (dark ? Colors.white : Colors.black)
+                                        .withValues(alpha: 0.09),
+                                    Colors.transparent,
+                                  ]),
+                                ),
+                              ),
+                            ],
                             const Spacer(),
                             _SidebarAccountCard(
                               rail: rail,
@@ -1619,9 +1635,9 @@ class _RootPageState extends State<RootPage> {
                             if (!rail)
                               Padding(
                                 padding:
-                                    const EdgeInsets.fromLTRB(20, 8, 20, 2),
+                                    const EdgeInsets.fromLTRB(20, 10, 20, 0),
                                 child: Text(
-                                  '⌘/Ctrl + 1–6 切换板块 · Esc 返回',
+                                  '⌘1–6 切换 · Esc 返回',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: dark
@@ -1665,7 +1681,8 @@ class _RootPageState extends State<RootPage> {
   }
 }
 
-/// 侧边栏底部账号卡：头像/昵称/等级，未读红点，点击进「我的」
+/// 侧边栏底部账号卡：发丝线分隔 + 头像描边环 + 昵称/等级胶囊，
+/// 未登录右侧红色「登录」胶囊，未读数并入副行，点击进「我的」
 class _SidebarAccountCard extends StatelessWidget {
   final bool rail;
   final bool dark;
@@ -1676,97 +1693,179 @@ class _SidebarAccountCard extends StatelessWidget {
   Widget build(BuildContext context) =>
       ValueListenableBuilder<Map<String, String>>(
         valueListenable: accountProfile,
-        builder: (_, p, __) {
-          final loggedIn = ExtraApi.loggedIn;
-          final name = !loggedIn
-              ? '未登录'
-              : ((p['name'] ?? '').isEmpty ? '已登录' : p['name']!);
-          final sub = !loggedIn
-              ? '点击登录虎扑账号'
-              : [
-                  p['level'] ?? '',
-                  if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
-                ].where((x) => x.isNotEmpty).join(' · ');
-          final avatar = CircleAvatar(
-            radius: rail ? 18 : 20,
-            backgroundColor: const Color(kRed),
-            backgroundImage: (p['avatar'] ?? '').isEmpty
-                ? null
-                : NetImageProvider(p['avatar']!),
-            child: (p['avatar'] ?? '').isEmpty
-                ? const Icon(Icons.person, color: Colors.white, size: 20)
-                : null,
-          );
-          return Padding(
-            padding: EdgeInsets.symmetric(horizontal: rail ? 10 : 12),
-            child: Material(
-              color: dark ? const Color(0xFF0D0D0F) : const Color(0xFFF4F5F7),
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: onTap,
-                child: Container(
-                  padding: EdgeInsets.all(rail ? 8 : 12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: dark
-                          ? const Color(0xFF26262B)
-                          : const Color(0xFFE9EAED),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: rail
-                      ? Center(
-                          child: ValueListenableBuilder<int>(
-                            valueListenable: unread,
-                            builder: (_, v, __) => Badge(
-                              isLabelVisible: v > 0,
-                              label: Text(v > 99 ? '99+' : '$v'),
-                              child: avatar,
-                            ),
-                          ),
-                        )
-                      : Row(
-                          children: [
-                            ValueListenableBuilder<int>(
-                              valueListenable: unread,
-                              builder: (_, v, __) => Badge(
-                                isLabelVisible: v > 0,
-                                label: Text(v > 99 ? '99+' : '$v'),
-                                child: avatar,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700)),
-                                  if (sub.isNotEmpty)
-                                    Text(sub,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Color(0xFF868D96))),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.chevron_right,
-                                size: 18, color: Color(0xFF9AA0A8)),
-                          ],
-                        ),
+        builder: (_, p, __) => ValueListenableBuilder<int>(
+          valueListenable: unread,
+          builder: (_, unreadCount, __) {
+            final loggedIn = ExtraApi.loggedIn;
+            final name = !loggedIn
+                ? '未登录'
+                : ((p['name'] ?? '').isEmpty ? '已登录' : p['name']!);
+            final level = loggedIn ? (p['level'] ?? '') : '';
+            final sub = !loggedIn
+                ? '登录后同步关注与消息'
+                : [
+                    if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
+                    if (unreadCount > 0)
+                      '未读 ${unreadCount > 99 ? '99+' : unreadCount}',
+                  ].join(' · ');
+            final avatar = Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(kRed).withValues(alpha: 0.35),
+                  width: 1.2,
                 ),
               ),
-            ),
-          );
-        },
+              child: CircleAvatar(
+                radius: rail ? 17 : 19,
+                backgroundColor:
+                    dark ? const Color(0xFF26262B) : const Color(0xFFF0F1F3),
+                backgroundImage: (p['avatar'] ?? '').isEmpty
+                    ? null
+                    : NetImageProvider(p['avatar']!),
+                child: (p['avatar'] ?? '').isEmpty
+                    ? Icon(Icons.person,
+                        color: dark
+                            ? const Color(0xFF8E8E96)
+                            : const Color(0xFF9AA0A8),
+                        size: 20)
+                    : null,
+              ),
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  height: 0.5,
+                  margin: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [
+                      Colors.transparent,
+                      (dark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.10),
+                      Colors.transparent,
+                    ]),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: rail ? 8 : 10),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      hoverColor:
+                          const Color(kRed).withValues(alpha: 0.05),
+                      onTap: onTap,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: rail ? 6 : 10, vertical: 10),
+                        child: rail
+                            ? Center(
+                                child: Badge(
+                                  isLabelVisible: unreadCount > 0,
+                                  label: Text(
+                                      unreadCount > 99 ? '99+' : '$unreadCount'),
+                                  child: avatar,
+                                ),
+                              )
+                            : Row(
+                                children: [
+                                  Badge(
+                                    isLabelVisible: unreadCount > 0,
+                                    label: Text(unreadCount > 99
+                                        ? '99+'
+                                        : '$unreadCount'),
+                                    child: avatar,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      height: 1.2)),
+                                            ),
+                                            if (level.isNotEmpty) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(kRed)
+                                                      .withValues(alpha: 0.10),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          99),
+                                                ),
+                                                child: Text(level,
+                                                    style: const TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: Color(kRed),
+                                                        height: 1.2)),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                            sub.isEmpty ? '查看我的主页' : sub,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Color(0xFF868D96),
+                                                height: 1.2)),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  if (!loggedIn)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: const Color(kRed),
+                                        borderRadius:
+                                            BorderRadius.circular(99),
+                                      ),
+                                      child: const Text('登录',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                              height: 1.2)),
+                                    )
+                                  else
+                                    const Icon(Icons.chevron_right,
+                                        size: 18, color: Color(0xFF9AA0A8)),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       );
 }
 
@@ -2822,7 +2921,9 @@ class MatchCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: win ? const Color(kRed) : null,
+                color: win
+                                            ? Colors.white
+                                            : const Color(0xFF9AA3B2),
               ),
             ),
           ],
@@ -3059,8 +3160,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 260,
-          mainAxisExtent: 124,
+          maxCrossAxisExtent: 224,
+          mainAxisExtent: 108,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
         ),
@@ -3085,18 +3186,31 @@ class _DiscoverPageState extends State<DiscoverPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  netImg(z.logo, w: 420, h: 124),
-                  const DecoratedBox(
+                  // 封面降噪：去饱和 + 浅罩，图标不再花哨抢眼
+                  ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(<double>[
+                      0.55, 0.35, 0.10, 0, 0, //
+                      0.20, 0.70, 0.10, 0, 0, //
+                      0.20, 0.35, 0.45, 0, 0, //
+                      0, 0, 0, 1, 0,
+                    ]),
+                    child: netImg(z.logo, w: 420, h: 108),
+                  ),
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Color(0x33000000),
-                          Color(0xCC000000),
-                        ],
-                        stops: [0.35, 0.65, 1],
+                        colors: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? const [
+                                Color(0x99000000),
+                                Color(0xCC000000),
+                              ]
+                            : const [
+                                Color(0xB3FFFFFF),
+                                Color(0xF2FFFFFF),
+                              ],
                       ),
                     ),
                   ),
@@ -3120,10 +3234,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                 z.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white
+                                      : const Color(0xFF191919),
                                 ),
                               ),
                               if (z.count.isNotEmpty)
@@ -3133,7 +3250,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 11,
-                                    color: Color(0xFFD8D8DC),
+                                    color: Color(0xFF868D96),
                                   ),
                                 ),
                             ],
@@ -3596,7 +3713,7 @@ class _ScorePageState extends State<ScorePage> {
                                 rows.add(
                                   LayoutBuilder(
                                     builder: (_, c) {
-                                      final cols = feedCols(c.maxWidth);
+                                      final cols = c.maxWidth >= 820 ? 2 : 1;
                                       if (cols == 1) {
                                         return Column(
                                           children: matches
@@ -4000,25 +4117,47 @@ class _MatchPageState extends State<MatchPage> {
       );
     }
 
+    // 宽屏评分双列，窄屏单列
+    Widget tiles(List<Map<String, String>> list) => LayoutBuilder(
+          builder: (_, c) {
+            if (c.maxWidth < 820) {
+              return Column(children: list.map(tile).toList());
+            }
+            return Column(
+              children: [
+                for (var i = 0; i < list.length; i += 2)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: tile(list[i])),
+                      const SizedBox(width: 4),
+                      if (i + 1 < list.length)
+                        Expanded(child: tile(list[i + 1]))
+                      else
+                        const Spacer(),
+                    ],
+                  ),
+              ],
+            );
+          },
+        );
     final grouped = groups
         .where((g) => items.any((it) => it['teamId'] == g['teamId']))
         .toList();
-    if (grouped.length < 2) {
-      return Column(children: items.map(tile).toList());
-    }
+    if (grouped.length < 2) return tiles(items);
     final used = <String>{};
     return Column(
       children: [
         for (final g in grouped) ...[
           sectionTitle(g['name'] ?? ''),
-          ...items.where((it) => it['teamId'] == g['teamId']).map((it) {
+          tiles(items.where((it) => it['teamId'] == g['teamId']).map((it) {
             used.add(it['bizNo'] ?? '');
-            return tile(it);
-          }),
+            return it;
+          }).toList()),
         ],
         if (items.any((it) => !used.contains(it['bizNo']))) ...[
           sectionTitle('其他'),
-          ...items.where((it) => !used.contains(it['bizNo'])).map(tile),
+          tiles(items.where((it) => !used.contains(it['bizNo'])).toList()),
         ],
       ],
     );
@@ -4145,7 +4284,8 @@ class _MatchPageState extends State<MatchPage> {
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w700),
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white),
                                     ),
                                     Text(
                                       s(_d[scoreK]).isEmpty
@@ -4169,25 +4309,16 @@ class _MatchPageState extends State<MatchPage> {
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
-                              gradient: LinearGradient(
+                              // 官方比分牌背景：深海军蓝渐变
+                              gradient: const LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
-                                colors: dark
-                                    ? const [
-                                        Color(0xFF26262A),
-                                        Color(0xFF050505)
-                                      ]
-                                    : const [
-                                        Color(0xFFFFF1F2),
-                                        Colors.white,
-                                        Color(0xFFF4F6FB)
-                                      ],
-                              ),
-                              border: Border.all(
-                                color: dark
-                                    ? const Color(0xFF333338)
-                                    : const Color(0xFFF0E2E3),
-                                width: 0.7,
+                                colors: [
+                                  Color(0xFF232838),
+                                  Color(0xFF12151F),
+                                  Color(0xFF0B0D14),
+                                ],
+                                stops: [0, 0.55, 1],
                               ),
                             ),
                             child: Column(
@@ -4212,7 +4343,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 12.5,
                                         color: match.live
                                             ? const Color(kRed)
-                                            : const Color(0xFF868D96),
+                                             : const Color(0xFFB8BFCB),
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -4242,11 +4373,9 @@ class _MatchPageState extends State<MatchPage> {
                                 if (s(_d['meta']).isNotEmpty ||
                                     s(_d['raterText']).isNotEmpty) ...[
                                   const SizedBox(height: 6),
-                                  Divider(
+                                  const Divider(
                                     height: 1,
-                                    color: dark
-                                        ? const Color(0xFF333338)
-                                        : const Color(0xFFF0E2E3),
+                                    color: Color(0x26FFFFFF),
                                   ),
                                   const SizedBox(height: 7),
                                   Text(
@@ -4258,7 +4387,7 @@ class _MatchPageState extends State<MatchPage> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontSize: 11.5,
-                                        color: Color(0xFF868D96)),
+                                        color: Color(0xFF9AA3B2)),
                                   ),
                                 ],
                               ],
