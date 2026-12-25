@@ -129,7 +129,7 @@ struct RootView: View {
                     .background(Color.hupuRed,
                                 in: RoundedRectangle(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("虎扑 X")
+                    Text("HupuHub")
                         .scaledFont(15, weight: .heavy)
                         .lineLimit(1)
                     Text("macOS 原生版")
@@ -221,7 +221,7 @@ struct RootView: View {
                     .minimumScaleFactor(0.8)
                 Text(session.isLoggedIn
                      ? (session.unreadCount > 0
-                        ? "\(session.unreadCount) 条未读消息" : "虎扑 X")
+                        ? "\(session.unreadCount) 条未读消息" : "HupuHub")
                      : "点「我的」登录账号")
                     .scaledFont(11)
                     .foregroundStyle(.secondary)
