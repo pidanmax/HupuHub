@@ -385,41 +385,104 @@ Widget officialTabs({
   required ValueChanged<int> onTap,
   VoidCallback? onDoubleTapSelected,
   bool expand = false,
-}) {
-  Widget tab(int n, double prog) {
-    final eff = (selected + prog).round().clamp(0, labels.length - 1);
-    final sel = n == eff;
-    final d = (selected + prog) - n; // 与滑动位置的距离，下划线同步滑动
+}) => _OfficialTabs(
+  labels: labels,
+  selected: selected,
+  onTap: onTap,
+  onDoubleTapSelected: onDoubleTapSelected,
+  expand: expand,
+);
+
+/// 官方标签栏：左右滑页面时频道栏同步滚动跟随，下划线全程滑动，
+/// 标签字号/颜色随滑动进度渐变（抄官方滑动动画）
+class _OfficialTabs extends StatefulWidget {
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onTap;
+  final VoidCallback? onDoubleTapSelected;
+  final bool expand;
+  const _OfficialTabs({
+    required this.labels,
+    required this.selected,
+    required this.onTap,
+    this.onDoubleTapSelected,
+    this.expand = false,
+  });
+  @override
+  State<_OfficialTabs> createState() => _OfficialTabsState();
+}
+
+class _OfficialTabsState extends State<_OfficialTabs> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  double _tabW(int n) => widget.labels[n].length * 16.0 + 30;
+
+  void _follow(double prog) {
+    if (widget.expand || !_scroll.hasClients) return;
+    final pos = (widget.selected + prog).clamp(
+      0.0,
+      widget.labels.length - 1.0,
+    );
+    final lo = pos.floor();
+    final frac = pos - lo;
+    var center = 6.0;
+    for (var n = 0; n < lo; n++) {
+      center += _tabW(n);
+    }
+    center += _tabW(lo) / 2;
+    if (frac > 0 && lo + 1 < widget.labels.length) {
+      center += (_tabW(lo) / 2 + _tabW(lo + 1) / 2) * frac;
+    }
+    final target = (center - _scroll.position.viewportDimension / 2).clamp(
+      0.0,
+      _scroll.position.maxScrollExtent,
+    );
+    if ((target - _scroll.offset).abs() > 0.5) _scroll.jumpTo(target);
+  }
+
+  Widget _tab(int n, double prog, bool dark) {
+    final d = (widget.selected + prog) - n; // 与滑动位置距离
+    final t = (1 - d.abs()).clamp(0.0, 1.0); // 选中程度 0~1 渐变
+    final sel = d.abs() < 0.5;
+    final base = dark ? const Color(0xFF9A9AA0) : const Color(0xFF4A4F57);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onDoubleTap: sel ? onDoubleTapSelected : null,
-      onTap: () => onTap(n),
+      onDoubleTap: sel ? widget.onDoubleTapSelected : null,
+      onTap: () => widget.onTap(n),
       child: Container(
+        width: widget.expand ? null : _tabW(n),
         alignment: Alignment.center,
-        padding: EdgeInsets.symmetric(horizontal: expand ? 4 : 15),
+        padding: EdgeInsets.symmetric(horizontal: widget.expand ? 4 : 0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             Text(
-              labels[n],
+              widget.labels[n],
               maxLines: 1,
               style: TextStyle(
-                fontSize: sel ? 16 : 15,
+                fontSize: 15 + t,
                 height: 1.2,
-                fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
-                color: sel ? const Color(kRed) : null,
+                fontWeight: t > 0.5 ? FontWeight.w700 : FontWeight.w400,
+                color: Color.lerp(base, const Color(kRed), t),
               ),
             ),
             const SizedBox(height: 7),
             Transform.translate(
-              offset: Offset(d * 14, 0),
+              // 下划线随滑动全程平移到相邻标签
+              offset: Offset(d * (widget.expand ? 72 : _tabW(n)), 0),
               child: Container(
-              width: 22 * (1 - d.abs()).clamp(0.0, 1.0),
-              height: 3,
-              decoration: BoxDecoration(
-                color: const Color(kRed),
-                borderRadius: BorderRadius.circular(2),
-              ),
+                width: 22 * (1 - d.abs() * 0.35).clamp(0.0, 1.0),
+                height: 3,
+                decoration: BoxDecoration(
+                  color: const Color(kRed),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -429,40 +492,43 @@ Widget officialTabs({
     );
   }
 
-  return ValueListenableBuilder<double>(
-    valueListenable: tabSwipeProgress,
-    builder: (_, prog, __) => Builder(
-    builder: (context) {
-      final dark = Theme.of(context).brightness == Brightness.dark;
-      return Container(
-        height: 42,
-        decoration: BoxDecoration(
-          color: dark ? const Color(0xFF1C1C1E) : Colors.white,
-          border: Border(
-            bottom: BorderSide(
-              color: dark ? const Color(0xFF2C2C30) : const Color(0xFFE9EAED),
-              width: 0.5,
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ValueListenableBuilder<double>(
+      valueListenable: tabSwipeProgress,
+      builder: (_, prog, __) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _follow(prog));
+        return Container(
+          height: 42,
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF1C1C1E) : Colors.white,
+            border: Border(
+              bottom: BorderSide(
+                color: dark ? const Color(0xFF2C2C30) : const Color(0xFFE9EAED),
+                width: 0.5,
+              ),
             ),
           ),
-        ),
-        child: expand
-            ? Row(
-                children: [
-                  for (var n = 0; n < labels.length; n++)
-                    Expanded(child: tab(n, prog)),
-                ],
-              )
-            : ListView.builder(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                itemCount: labels.length,
-                itemBuilder: (_, n) => tab(n, prog),
-              ),
-      );
-    },
-    ),
-  );
+          child: widget.expand
+              ? Row(
+                  children: [
+                    for (var n = 0; n < widget.labels.length; n++)
+                      Expanded(child: _tab(n, prog, dark)),
+                  ],
+                )
+              : ListView.builder(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  itemCount: widget.labels.length,
+                  itemBuilder: (_, n) => _tab(n, prog, dark),
+                ),
+        );
+      },
+    );
+  }
 }
 
 /// 官方小徽标（置顶/精华/首发等）
