@@ -26,7 +26,8 @@ fun TopicDetailScreen(
     tagId: Long,
     tagName: String,
     homeRepo: HomeRepository,
-    onPostClick: (String) -> Unit
+    onPostClick: (String) -> Unit,
+    onBack: () -> Unit = {}
 ) {
     var info by remember { mutableStateOf<TopicInfo?>(null) }
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
@@ -45,6 +46,7 @@ fun TopicDetailScreen(
     }
 
     Column(Modifier.fillMaxSize().background(AppBg)) {
+        TopBar44(title = "话题", onBack = onBack)
         // ── 话题头部 ──────────────────────────────────────────────
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
@@ -69,10 +71,10 @@ fun TopicDetailScreen(
 
         Box(Modifier.fillMaxSize()) {
             when {
-                loading       -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                loading       -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = HupuRed); Spacer(Modifier.height(10.dp)); Text("加载中…", fontSize = 13.sp, color = TextTertiary) }
                 error != null -> Text("加载失败：$error", Modifier.align(Alignment.Center).padding(16.dp))
                 else -> PostGrid {
-                    items(posts) { PostCard(it, onPostClick) }
+                    items(posts, key = { it.tid }) { PostCard(it, onPostClick) }
                     if (nextPage != null) {
                         fullSpanItem {
                             Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) {
