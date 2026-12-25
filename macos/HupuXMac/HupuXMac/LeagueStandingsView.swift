@@ -19,28 +19,50 @@ final class LeagueStandingsStore: ObservableObject {
     @Published var loading = false
     @Published var errorMessage: String?
 
+    /// 切联赛/刷新递增作废在途请求；loading 中再请求则 pending 重拉
+    private var generation = 0
+    private var pendingReload: Bool?
+
     init(league: SportsLeague = .nba) {
         self.league = league
     }
 
     func load(refresh: Bool = false) async {
-        guard !loading else { return }
-        loading = true
-        errorMessage = nil
-        defer { loading = false }
-        let target = league
-        do {
-            let table = try await Self.loadTable(target, refresh: refresh)
-            guard league == target else { return }
-            standings = table
-        } catch {
-            guard league == target else { return }
-            standings = nil
-            errorMessage = error.localizedDescription
+        generation += 1
+        guard !loading else {
+            pendingReload = (pendingReload ?? false) || refresh
+            return
         }
-        // 球员榜独立加载，失败不影响积分榜
-        playerCategories = (try? await LeagueFeeds.shared
-            .players(for: target, refresh: refresh)) ?? []
+        loading = true
+        defer { loading = false }
+        var currentRefresh = refresh
+        repeat {
+            pendingReload = nil
+            let gen = generation
+            let target = league
+            errorMessage = nil
+            do {
+                let table = try await Self.loadTable(
+                    target, refresh: currentRefresh)
+                if gen == generation, league == target {
+                    standings = table
+                }
+            } catch {
+                if gen == generation, league == target {
+                    standings = nil
+                    errorMessage = error.localizedDescription
+                }
+            }
+            // 球员榜独立加载，失败不影响积分榜；旧联赛结果不回填
+            if gen == generation, league == target {
+                let categories = (try? await LeagueFeeds.shared
+                    .players(for: target, refresh: currentRefresh)) ?? []
+                if gen == generation, league == target {
+                    playerCategories = categories
+                }
+            }
+            currentRefresh = pendingReload ?? false
+        } while pendingReload != nil
     }
 
     private static func loadTable(

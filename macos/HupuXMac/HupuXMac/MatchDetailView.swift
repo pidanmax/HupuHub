@@ -804,8 +804,12 @@ final class ScoreItemStore: ObservableObject {
     @Published var errorMessage: String?
     @Published var notice: String?
     @Published var draft = ""
+    /// 打分/取消/发表 in-flight，防连点与回车重复提交
+    @Published private(set) var scoring = false
+    @Published private(set) var publishing = false
 
     private var cursor: Int64 = 0
+    private var commentsGeneration = 0
     let bizType: String
     let bizNo: String
 
@@ -832,16 +836,21 @@ final class ScoreItemStore: ObservableObject {
 
     func loadComments(reset: Bool) async {
         guard reset || (hasMore && !loadingMore) else { return }
+        if reset { commentsGeneration += 1 }
+        let generation = commentsGeneration
+        let requestCursor: Int64 = reset ? 0 : cursor
         loadingMore = true
-        defer { loadingMore = false }
+        defer { if generation == commentsGeneration { loadingMore = false } }
         var hottest: [ScoreComment] = []
         if reset {
             hottest = (try? await scraper.fetchHottestComments(
                 bizType: bizType, bizNo: bizNo)) ?? []
+            guard generation == commentsGeneration else { return }
         }
         guard let page = try? await scraper.fetchComments(
             bizType: bizType, bizNo: bizNo,
-            cursor: reset ? 0 : cursor, earliest: false) else { return }
+            cursor: requestCursor, earliest: false),
+              generation == commentsGeneration else { return }
         if reset {
             let top = Set(hottest.map(\.commentId))
             comments = hottest + page.comments.filter { !top.contains($0.commentId) }
@@ -854,37 +863,72 @@ final class ScoreItemStore: ObservableObject {
     }
 
     /// 五星制，接口要 10 分制，所以乘 2。
+    /// 注意 saveScore 等返回 String? 错误信息且会 throw：
+    /// 不能用 try?，否则抛错会被压成 nil 误报成功。
     func submitScore(stars: Int) async {
-        guard requireLogin() else { return }
-        let err = try? await scraper.saveScore(
-            bizType: bizType, bizNo: bizNo, score: Int32(stars * 2))
-        await finishWrite(err ?? nil, ok: "已打 \(stars * 2) 分")
+        guard !scoring, requireLogin() else { return }
+        if let detail, !detail.canScore {
+            notice = "该对象暂不可评分"
+            return
+        }
+        scoring = true
+        defer { scoring = false }
+        do {
+            let err = try await scraper.saveScore(
+                bizType: bizType, bizNo: bizNo, score: Int32(stars * 2))
+            await finishWrite(err, ok: "已打 \(stars * 2) 分")
+        } catch {
+            notice = "打分失败：\(error.localizedDescription)"
+        }
     }
 
     func cancelScore() async {
-        guard requireLogin() else { return }
-        let err = try? await scraper.deleteScore(bizType: bizType, bizNo: bizNo)
-        await finishWrite(err ?? nil, ok: "已取消评分")
+        guard !scoring, requireLogin() else { return }
+        if let detail, !detail.canScore {
+            notice = "该对象暂不可评分"
+            return
+        }
+        scoring = true
+        defer { scoring = false }
+        do {
+            let err = try await scraper.deleteScore(
+                bizType: bizType, bizNo: bizNo)
+            await finishWrite(err, ok: "已取消评分")
+        } catch {
+            notice = "取消评分失败：\(error.localizedDescription)"
+        }
     }
 
     func publish() async {
+        guard !publishing else { return }
         let content = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty, requireLogin() else { return }
-        let err = try? await scraper.publishComment(
-            bizType: bizType, bizNo: bizNo, content: content,
-            parentCommentId: "", subjectId: "")
-        if (err ?? nil) == nil { draft = "" }
-        await finishWrite(err ?? nil, ok: "已发布")
+        if let detail, !detail.canComment {
+            notice = "该对象暂不可评论"
+            return
+        }
+        publishing = true
+        defer { publishing = false }
+        do {
+            let err = try await scraper.publishComment(
+                bizType: bizType, bizNo: bizNo, content: content,
+                parentCommentId: "", subjectId: "")
+            if err == nil { draft = "" }   // 失败保留草稿
+            await finishWrite(err, ok: "已发布")
+        } catch {
+            notice = "发布失败，草稿已保留：\(error.localizedDescription)"
+        }
     }
 
     private func finishWrite(_ err: String?, ok: String) async {
         notice = err ?? ok
         guard err == nil else { return }
+        // 只刷新详情（我的评分/均分），不重置评论分页；
+        // 刷新失败保留旧 detail。
         if let refreshed = try? await scraper.fetchItemDetail(
             bizType: bizType, bizNo: bizNo) {
             detail = refreshed
         }
-        await loadComments(reset: true)
     }
 
     private func requireLogin() -> Bool {
@@ -1019,7 +1063,8 @@ struct ScoreItemView: View {
             SectionHeaderView(
                 title: detail.myScore > 0
                     ? "我的评分 \(detail.myScore) 分" : "给 TA 打分",
-                subtitle: store.isLoggedIn ? "" : "登录后可打分和评论")
+                subtitle: !detail.canScore ? "该对象暂不可评分"
+                    : (store.isLoggedIn ? "" : "登录后可打分和评论"))
             HStack(spacing: 14) {
                 HStack(spacing: 6) {
                     ForEach(1...5, id: \.self) { star in
@@ -1035,6 +1080,7 @@ struct ScoreItemView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(!detail.canScore || store.scoring)
                         .onHover { hovering in
                             hoverStars = hovering ? star : 0
                         }
@@ -1049,6 +1095,7 @@ struct ScoreItemView: View {
                 if detail.myScore > 0 {
                     Button("取消评分") { Task { await store.cancelScore() } }
                         .buttonStyle(.bordered)
+                        .disabled(!detail.canScore || store.scoring)
                 }
             }
             if let notice = store.notice {
@@ -1201,6 +1248,11 @@ struct ScoreItemView: View {
 
     // MARK: 底部发表评论栏
 
+    private var commentPlaceholder: String {
+        if store.detail?.canComment == false { return "该对象暂不可评论" }
+        return store.isLoggedIn ? "写下你的评价…" : "登录后可评论"
+    }
+
     private var commentBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let notice = store.notice {
@@ -1210,16 +1262,22 @@ struct ScoreItemView: View {
             }
             HStack(alignment: .center, spacing: 10) {
                 EmojiPickerButton(text: $store.draft)
-                TextField(store.isLoggedIn ? "写下你的评价…" : "登录后可评论",
+                TextField(commentPlaceholder,
                           text: $store.draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...4)
+                    .disabled(store.detail?.canComment == false
+                              || store.publishing)
                     .onSubmit { Task { await store.publish() } }
-                Button("发布") { Task { await store.publish() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.hupuRed)
-                    .disabled(store.draft.trimmingCharacters(
-                        in: .whitespacesAndNewlines).isEmpty)
+                Button(store.publishing ? "发布中…" : "发布") {
+                    Task { await store.publish() }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.hupuRed)
+                .disabled(store.publishing
+                          || store.detail?.canComment == false
+                          || store.draft.trimmingCharacters(
+                              in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(.horizontal, 16)

@@ -45,6 +45,7 @@ struct ImageViewerView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 520)
+        .windowToolbarHidden()
     }
 
     private var toolbar: some View {
@@ -194,7 +195,17 @@ struct ImageViewerView: View {
         saving = true
         defer { saving = false }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let (data, response) = try await URLSession.shared.data(from: url)
+            // 校验状态码：404/防盗链返回的错误页不能当图片存下来
+            if let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                notice = "保存失败：服务器返回 \(http.statusCode)"
+                return
+            }
+            guard !data.isEmpty else {
+                notice = "保存失败：图片数据为空"
+                return
+            }
             let panel = NSSavePanel()
             panel.title = "保存图片"
             panel.canCreateDirectories = true
