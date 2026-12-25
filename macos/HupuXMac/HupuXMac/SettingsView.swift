@@ -72,6 +72,8 @@ struct SettingsView: View {
     @State private var updateMessage: String?
     @State private var checkingUpdate = false
     @State private var windowReset = false
+    @State private var cacheSizeText = "计算中…"
+    @State private var cacheCleared = false
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -86,6 +88,7 @@ struct SettingsView: View {
                 appearanceSection
                 displaySection
                 windowSection
+                cacheSection
                 privacySection
                 signatureSection
                 cookieSection
@@ -100,7 +103,10 @@ struct SettingsView: View {
         // 别处登录/退出/换账号后，同步 Cookie 文本（自己刚保存的不覆盖）
         .onChange(of: session.uid) { _, _ in syncCookieText() }
         .onChange(of: session.isLoggedIn) { _, _ in syncCookieText() }
-        .onAppear { syncCookieText() }
+        .onAppear {
+            syncCookieText()
+            refreshCacheSize()
+        }
         }
         }
     }
@@ -201,6 +207,28 @@ struct SettingsView: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    /// 存储：图片缓存大小与一键清理（上限内存 64MB/磁盘 256MB）。
+    private var cacheSection: some View {
+        section("存储") {
+            settingRow(icon: "photo.stack", color: .green,
+                       title: "图片缓存",
+                       subtitle: "当前占用 \(cacheSizeText) · 上限 256 MB，超限自动清理旧图") {
+                Button(cacheCleared ? "已清理 ✓" : "一键清理") {
+                    ImageCacheManager.clear {
+                        cacheCleared = true
+                        refreshCacheSize()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    private func refreshCacheSize() {
+        cacheSizeText = ImageCacheManager.diskUsageText
     }
 
     /// 隐私设置：与官方 App「设置-隐私设置/通用设置」同名项。

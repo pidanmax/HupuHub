@@ -19,15 +19,22 @@ final class ScoreStore: ObservableObject {
 
     private var cache: [String: MatchSchedule] = [:]
 
-    func load(refresh: Bool = false) async {
+    /// 当前分区是否有进行中的比赛。
+    var hasLiveMatch: Bool {
+        schedule?.days.contains {
+            $0.matches.contains { $0.isLive }
+        } ?? false
+    }
+
+    func load(refresh: Bool = false, silent: Bool = false) async {
         let key = tag.businessId
         if !refresh, let cached = cache[key] {
             schedule = cached
             return
         }
-        loading = true
+        if !silent { loading = true }
         errorMessage = nil
-        defer { loading = false }
+        defer { if !silent { loading = false } }
         do {
             let fetched = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
             cache[key] = fetched
@@ -42,6 +49,7 @@ final class ScoreStore: ObservableObject {
 }
 
 struct ScoreView: View {
+    @Environment(\.sectionIsActive) private var sectionIsActive
     @StateObject private var store = ScoreStore()
     /// 已定位过的分区：每分区只首次 scrollTo 到今天锚点
     @State private var scrolledTagId: String?
@@ -70,6 +78,19 @@ struct ScoreView: View {
             }
         }
         .task { await store.load() }
+        // 有进行中比赛时每 30 秒静默刷新比分（仅本板块显示时，
+        // 隐藏板块不耗流量）；无直播自动停。
+        .task(id: store.hasLiveMatch) {
+            guard store.hasLiveMatch else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if Task.isCancelled { break }
+                if sectionIsActive {
+                    await store.load(refresh: true, silent: true)
+                }
+                if !store.hasLiveMatch { break }
+            }
+        }
         .onChange(of: store.tag) { _, _ in
             store.schedule = nil
             Task { await store.load() }

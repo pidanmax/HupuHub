@@ -78,6 +78,17 @@ struct RootView: View {
                     resizeWindow(for: DisplayModeSetting(rawValue: newValue) ?? .auto)
                 }
         }
+        // ⌘1-6 切换六大板块（隐藏按钮承载快捷键，不占布局）
+        .background {
+            ForEach(Array(MacSection.allCases.enumerated()), id: \.offset) { index, section in
+                Button("") { select(section) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")),
+                                      modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            }
+        }
         .frame(minWidth: WindowFrameMemory.minSize.width,
                minHeight: WindowFrameMemory.minSize.height)
         .preferredColorScheme(amoled ? .dark
