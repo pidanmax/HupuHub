@@ -151,7 +151,7 @@ class HupuHubApp extends StatelessWidget {
           inputDecorationTheme: InputDecorationTheme(
             filled: true,
             fillColor: const Color(0xFFF0F1F3),
-            hintStyle: const TextStyle(color: Color(0xFF757B85), fontSize: 14),
+            hintStyle: const TextStyle(color: Color(0xFF868D96), fontSize: 14),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 16,
               vertical: 10,
@@ -216,7 +216,7 @@ class HupuHubApp extends StatelessWidget {
             labelStyle: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w500,
-              color: Color(0xFF33373D),
+              color: Color(0xFFF2F2F2),
             ),
             secondaryLabelStyle: const TextStyle(
               fontSize: 13,
@@ -599,7 +599,7 @@ class PostCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF757B85),
+                                color: Color(0xFF868D96),
                               ),
                             ),
                           ),
@@ -614,7 +614,7 @@ class PostCard extends StatelessWidget {
                           '${post.replies}',
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF757B85),
+                            color: Color(0xFF868D96),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -628,7 +628,7 @@ class PostCard extends StatelessWidget {
                           '${post.lights}',
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF757B85),
+                            color: Color(0xFF868D96),
                           ),
                         ),
                       ],
@@ -967,7 +967,7 @@ Future<void> showEmojiPicker(
                       hupuEmojis[n].$1,
                       style: const TextStyle(
                         fontSize: 10,
-                        color: Color(0xFF757B85),
+                        color: Color(0xFF868D96),
                       ),
                     ),
                   ],
@@ -1155,7 +1155,7 @@ class _RootPageState extends State<RootPage> {
                                       'Flutter 版',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: Color(0xFF757B85),
+                                        color: Color(0xFF868D96),
                                       ),
                                     ),
                                   ],
@@ -1194,7 +1194,7 @@ class _RootPageState extends State<RootPage> {
                               'v${Store.version}',
                               style: const TextStyle(
                                 fontSize: 11,
-                                color: Color(0xFF757B85),
+                                color: Color(0xFF868D96),
                               ),
                             ),
                           ),
@@ -1998,7 +1998,7 @@ class MatchCard extends StatelessWidget {
                                   : FontWeight.w400,
                               color: match.live
                                   ? const Color(kRed)
-                                  : const Color(0xFF757B85),
+                                  : const Color(0xFF868D96),
                             ),
                           ),
                         ),
@@ -2100,7 +2100,7 @@ class MatchCard extends StatelessWidget {
                   '系列赛 ${side['seriesScore']}',
                   style: const TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF757B85),
+                    color: Color(0xFF868D96),
                   ),
                 ),
               ),
@@ -2154,7 +2154,7 @@ class MatchCard extends StatelessWidget {
                             : FontWeight.w400,
                         color: match.live
                             ? const Color(kRed)
-                            : const Color(0xFF757B85),
+                            : const Color(0xFF868D96),
                       ),
                       maxLines: 1,
                       softWrap: false,
@@ -2177,7 +2177,7 @@ class MatchCard extends StatelessWidget {
                     match.scoreCountText,
                     style: const TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF757B85),
+                      color: Color(0xFF868D96),
                     ),
                   ),
                 ),
@@ -2350,7 +2350,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                           z.count,
                           style: const TextStyle(
                             fontSize: 11,
-                            color: Color(0xFF757B85),
+                            color: Color(0xFF868D96),
                           ),
                         ),
                     ],
@@ -2530,7 +2530,7 @@ class _ZonePageState extends State<ZonePage> {
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          color: Color(0xFF757B85),
+                                          color: Color(0xFF868D96),
                                         ),
                                       ),
                                     const SizedBox(height: 4),
@@ -2538,7 +2538,7 @@ class _ZonePageState extends State<ZonePage> {
                                       '关注 ${_info['followed'] ?? ''} · 帖子 ${_info['threads'] ?? ''}',
                                       style: const TextStyle(
                                         fontSize: 12.5,
-                                        color: Color(0xFF757B85),
+                                        color: Color(0xFF868D96),
                                       ),
                                     ),
                                   ],
@@ -2781,7 +2781,10 @@ Widget dataTable(
     );
   }
   return Card(
-    child: SingleChildScrollView(
+    child: Builder(
+      builder: (context) {
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
       child: DataTable(
@@ -2792,7 +2795,9 @@ Widget dataTable(
         columnSpacing: 16,
         horizontalMargin: 14,
         dividerThickness: 0.5,
-        headingRowColor: WidgetStateProperty.all(const Color(0xFFF4F5F7)),
+        headingRowColor: WidgetStateProperty.all(
+          dark ? const Color(0xFF2A2A2E) : const Color(0xFFF4F5F7),
+        ),
         columns: [
           for (final h in headers)
             DataColumn(
@@ -2809,7 +2814,9 @@ Widget dataTable(
           for (var r = 0; r < rows.length; r++)
             DataRow(
               color: WidgetStateProperty.all(
-                r.isOdd ? const Color(0xFFFAFAFB) : Colors.white,
+                r.isOdd
+                    ? (dark ? const Color(0xFF232326) : const Color(0xFFFAFAFB))
+                    : (dark ? const Color(0xFF1E1E20) : Colors.white),
               ),
               onSelectChanged: onRowTap == null ? null : (_) => onRowTap(r),
               cells: [
@@ -2835,6 +2842,8 @@ Widget dataTable(
             ),
         ],
       ),
+        );
+      },
     ),
   );
 }
@@ -3010,7 +3019,7 @@ class _MatchPageState extends State<MatchPage> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12.5,
-                            color: Color(0xFF6B7078),
+                            color: Color(0xFF7C828B),
                           ),
                         ),
                       ],
@@ -3024,7 +3033,7 @@ class _MatchPageState extends State<MatchPage> {
                         ].join(' · '),
                         style: const TextStyle(
                           fontSize: 11.5,
-                          color: Color(0xFF757B85),
+                          color: Color(0xFF868D96),
                         ),
                       ),
                     ],
@@ -3211,7 +3220,7 @@ class _MatchPageState extends State<MatchPage> {
                                       fontSize: 13,
                                       color: match.live
                                           ? const Color(kRed)
-                                          : const Color(0xFF757B85),
+                                          : const Color(0xFF868D96),
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -3287,7 +3296,7 @@ class _MatchPageState extends State<MatchPage> {
                                   s(_d['meta']),
                                   style: const TextStyle(
                                     fontSize: 12,
-                                    color: Color(0xFF757B85),
+                                    color: Color(0xFF868D96),
                                   ),
                                 ),
                               ],
@@ -3457,7 +3466,7 @@ class _MatchPageState extends State<MatchPage> {
                                                   st['name'] ?? '',
                                                   style: const TextStyle(
                                                     fontSize: 12,
-                                                    color: Color(0xFF757B85),
+                                                    color: Color(0xFF868D96),
                                                   ),
                                                 ),
                                                 const SizedBox(height: 3),
@@ -3484,7 +3493,7 @@ class _MatchPageState extends State<MatchPage> {
                                                               : a / total;
                                                         }(),
                                                         color: Color(
-                                                          0xFF757B85,
+                                                          0xFF868D96,
                                                         ),
                                                         backgroundColor:
                                                             const Color(kRed)
@@ -3758,7 +3767,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                             ),
                             Text(
                               '${d['scoreCount'] ?? ''}人评分 · ${d['commentCount'] ?? ''}评论',
-                              style: const TextStyle(color: Color(0xFF757B85)),
+                              style: const TextStyle(color: Color(0xFF868D96)),
                             ),
                             const SizedBox(height: 12),
                             Row(
@@ -3779,7 +3788,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                             ),
                             Text(
                               _myScore > 0 ? '我的评分 $_myScore 分（再点取消）' : '点星打分',
-                              style: const TextStyle(color: Color(0xFF757B85)),
+                              style: const TextStyle(color: Color(0xFF868D96)),
                             ),
                             if (widget.isBasketball &&
                                 (d['itemId'] ?? '').isNotEmpty)
@@ -3886,7 +3895,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                   c['date'] ?? '',
                                   style: const TextStyle(
                                     fontSize: 11,
-                                    color: Color(0xFF757B85),
+                                    color: Color(0xFF868D96),
                                   ),
                                 ),
                               ],
@@ -4100,7 +4109,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _header() {
     final name = s(_d['name']).isEmpty ? widget.name : s(_d['name']);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    const grey = Color(0xFF757B85);
+    const grey = Color(0xFF868D96);
     return Container(
       color: dark ? const Color(0xFF1C1C1E) : Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -4442,7 +4451,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       '颜色越深命中率越高',
                       style: TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF757B85),
+                        color: Color(0xFF868D96),
                       ),
                     ),
                   ],
@@ -5091,7 +5100,7 @@ class _UserPageState extends State<UserPage> {
           ),
           Text(
             label,
-            style: const TextStyle(fontSize: 11, color: Color(0xFF757B85)),
+            style: const TextStyle(fontSize: 11, color: Color(0xFF868D96)),
           ),
         ],
       ),
@@ -5185,7 +5194,7 @@ class _UserPageState extends State<UserPage> {
                                         'ID ${widget.uid}',
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          color: Color(0xFF757B85),
+                                          color: Color(0xFF868D96),
                                         ),
                                       ),
                                       Text(
@@ -5194,7 +5203,7 @@ class _UserPageState extends State<UserPage> {
                                             .join(' · '),
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          color: Color(0xFF757B85),
+                                          color: Color(0xFF868D96),
                                         ),
                                       ),
                                     ],
@@ -5415,7 +5424,7 @@ class _TeamPageState extends State<TeamPage> {
                       h['fullName'] != _title)
                     Text(
                       h['fullName']!,
-                      style: const TextStyle(color: Color(0xFF757B85)),
+                      style: const TextStyle(color: Color(0xFF868D96)),
                     ),
                   Text(
                     [
@@ -5433,7 +5442,7 @@ class _TeamPageState extends State<TeamPage> {
                     ].where((x) => x.isNotEmpty).join(' · '),
                     style: const TextStyle(
                       fontSize: 12,
-                      color: Color(0xFF757B85),
+                      color: Color(0xFF868D96),
                     ),
                   ),
                 ],
@@ -5635,7 +5644,7 @@ class _TeamPageState extends State<TeamPage> {
                             x['name'] ?? '',
                             style: const TextStyle(
                               fontSize: 12,
-                              color: Color(0xFF757B85),
+                              color: Color(0xFF868D96),
                             ),
                           ),
                           if ((x['rank'] ?? '').isNotEmpty && x['rank'] != '0')
@@ -5712,7 +5721,7 @@ class _TeamPageState extends State<TeamPage> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text(
             '更新于 ${s(salary['date'])}',
-            style: const TextStyle(fontSize: 12, color: Color(0xFF757B85)),
+            style: const TextStyle(fontSize: 12, color: Color(0xFF868D96)),
           ),
         ),
       if (plates.isNotEmpty) ...[
@@ -5745,7 +5754,7 @@ class _TeamPageState extends State<TeamPage> {
                           '  联盟第${s(plate['rank'])}',
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF757B85),
+                            color: Color(0xFF868D96),
                           ),
                         ),
                     ],
@@ -6548,7 +6557,7 @@ class _PostPageState extends State<PostPage> {
                   c['time'] ?? '',
                   style: const TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF757B85),
+                    color: Color(0xFF868D96),
                   ),
                 ),
               ],
@@ -6572,7 +6581,7 @@ class _PostPageState extends State<PostPage> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 13,
-                    color: Color(0xFF757B85),
+                    color: Color(0xFF868D96),
                     height: 1.45,
                   ),
                 ),
@@ -6616,14 +6625,14 @@ class _PostPageState extends State<PostPage> {
                       Icon(
                         Icons.mode_comment_outlined,
                         size: 15,
-                        color: Color(0xFF757B85),
+                        color: Color(0xFF868D96),
                       ),
                       SizedBox(width: 4),
                       Text(
                         '回复',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF757B85),
+                          color: Color(0xFF868D96),
                         ),
                       ),
                     ],
@@ -6666,7 +6675,7 @@ class _PostPageState extends State<PostPage> {
               else if (subs.isEmpty)
                 const Text(
                   '暂无楼中楼回复',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF757B85)),
+                  style: TextStyle(fontSize: 12, color: Color(0xFF868D96)),
                 )
               else
                 ...subs.map((x) => _commentCard(x, sub: true)),
@@ -6775,7 +6784,7 @@ class _PostPageState extends State<PostPage> {
                                     s(d['time']),
                                     style: const TextStyle(
                                       fontSize: 12,
-                                      color: Color(0xFF757B85),
+                                      color: Color(0xFF868D96),
                                     ),
                                   ),
                                 ],
@@ -6898,7 +6907,7 @@ class _PostPageState extends State<PostPage> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF757B85),
+                            color: Color(0xFF868D96),
                           ),
                         ),
                       ),
@@ -7044,7 +7053,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                   '发帖 ${_profile['posts']}',
                               ].where((x) => x.isNotEmpty).join(' · ')
                             : 'HupuHub · 无广告',
-                        style: const TextStyle(color: Color(0xFF757B85)),
+                        style: const TextStyle(color: Color(0xFF868D96)),
                       ),
                     ],
                   ),
@@ -7726,7 +7735,7 @@ class _MessagesPageState extends State<MessagesPage> {
                                               item['time'] ?? '',
                                               style: const TextStyle(
                                                 fontSize: 11,
-                                                color: Color(0xFF757B85),
+                                                color: Color(0xFF868D96),
                                               ),
                                             ),
                                           ],
@@ -7748,7 +7757,7 @@ class _MessagesPageState extends State<MessagesPage> {
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFF757B85),
+                                              color: Color(0xFF868D96),
                                             ),
                                           ),
                                         ],
@@ -8116,7 +8125,7 @@ class _StandingsPageState extends State<StandingsPage> {
               ),
               Text(
                 s(_standings?['source']),
-                style: const TextStyle(fontSize: 11, color: Color(0xFF757B85)),
+                style: const TextStyle(fontSize: 11, color: Color(0xFF868D96)),
               ),
             ],
           ),
@@ -8214,7 +8223,7 @@ class _StandingsPageState extends State<StandingsPage> {
                                 fontWeight: FontWeight.w800,
                                 color: rank <= 3
                                     ? const Color(kRed)
-                                    : const Color(0xFF757B85),
+                                    : const Color(0xFF868D96),
                               ),
                             ),
                           ),
@@ -8418,7 +8427,7 @@ class _LeaderCardState extends State<_LeaderCard> {
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   '点「前 10」加载',
-                  style: TextStyle(color: Color(0xFF757B85)),
+                  style: TextStyle(color: Color(0xFF868D96)),
                 ),
               ),
             for (final player in players)
@@ -8448,7 +8457,7 @@ class _LeaderCardState extends State<_LeaderCard> {
                             fontWeight: FontWeight.w800,
                             color: i(player['rank']) <= 3
                                 ? const Color(kRed)
-                                : const Color(0xFF757B85),
+                                : const Color(0xFF868D96),
                           ),
                         ),
                       ),
@@ -8480,7 +8489,7 @@ class _LeaderCardState extends State<_LeaderCard> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
-                                color: Color(0xFF757B85),
+                                color: Color(0xFF868D96),
                               ),
                             ),
                           ],
@@ -8792,7 +8801,7 @@ class _NewPostPageState extends State<NewPostPage> {
                   '${_images.length}/9 张图片',
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF757B85),
+                    color: Color(0xFF868D96),
                   ),
                 ),
                 const Spacer(),
