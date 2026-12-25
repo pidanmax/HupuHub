@@ -43,6 +43,7 @@ enum MacSection: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @ObservedObject private var session = Session.shared
+    @ObservedObject private var edgeSwipe = EdgeSwipeBackCoordinator.shared
     @State private var selection: MacSection? = .home
     /// 已访问过的板块常驻保活：首页/发现/评分是重页面，
     /// 每次切换销毁重建+图片重解码就是卡顿真凶。
@@ -113,6 +114,23 @@ struct RootView: View {
                     if isPortrait { floatingMenu }
                 }
                 .background(Color(nsColor: .windowBackgroundColor))
+                // 右滑返回提示：SwiftUI overlay 渲染，随手势进度
+                // 右移/淡入；纯提示不拦截事件。
+                .overlay(alignment: .leading) {
+                    if let progress = edgeSwipe.hintProgress {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 72)
+                            .background(Color.hupuRed,
+                                        in: RoundedRectangle(cornerRadius: 22))
+                            .shadow(color: .black.opacity(0.35),
+                                    radius: 8, y: 2)
+                            .opacity(0.9 + progress * 0.1)
+                            .offset(x: 10 + progress * 18)
+                            .allowsHitTesting(false)
+                    }
+                }
         }
     }
 

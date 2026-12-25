@@ -500,8 +500,15 @@ extension EnvironmentValues {
 /// 详情页内的横向 ScrollView 仅最左 48pt 起手会被右滑接管，
 /// 与 iOS 边缘返回一致，其余区域照常横滚。
 @MainActor
-final class EdgeSwipeBackCoordinator {
+final class EdgeSwipeBackCoordinator: ObservableObject {
     static let shared = EdgeSwipeBackCoordinator()
+
+    /// 右滑提示进度：nil 隐藏，0~1 随手势推进。
+    /// 提示必须走 SwiftUI overlay 渲染（RootView 观察本值）：
+    /// 此前把 NSView 胶囊 addSubview 到 window.contentView
+    /// （NSHostingView），它不在 SwiftUI 渲染管线内，
+    /// 三次实证手势触发返回却始终画不出胶囊。
+    @Published private(set) var hintProgress: CGFloat?
 
     private struct Entry {
         weak var probe: NSView?
@@ -528,11 +535,6 @@ final class EdgeSwipeBackCoordinator {
     private weak var dragWindow: NSWindow?
     private var dragTriggered = false
 
-    // 滑动提示：左边缘返回箭头胶囊，随进度淡入/右移，
-    // 松手未达阈值淡出，达阈值触发后立即消失。纯提示层，
-    // hitTest 恒 nil，不拦截任何事件。
-    private var hintView: EdgeSwipeHintView?
-    private weak var hintWindow: NSWindow?
 
     private init() {}
 
@@ -599,10 +601,10 @@ final class EdgeSwipeBackCoordinator {
                 // 明显左拖/纵向拖（滚动、选文本）：放弃本次
                 dragStart = nil
                 hideHint()
-            } else if dx > 2, let window = dragWindow,
+            } else if let window = dragWindow,
                       let entry = topEntry(for: window) {
                 updateHint(window: window, entry: entry,
-                           progress: min(1, dx / 80))
+                           progress: min(1, max(0, dx / 80)))
             }
         case .leftMouseUp:
             dragStart = nil
@@ -658,10 +660,10 @@ final class EdgeSwipeBackCoordinator {
             // 纵向滚动起手：放弃本次，免得中途横移误触发
             scrollTracking = false
             hideHint()
-        } else if scrollAccumX > 2, let window = event.window,
+        } else if let window = event.window,
                   let entry = topEntry(for: window) {
             updateHint(window: window, entry: entry,
-                       progress: min(1, scrollAccumX / 56))
+                       progress: min(1, max(0, scrollAccumX / 56)))
         }
     }
 
@@ -721,46 +723,14 @@ final class EdgeSwipeBackCoordinator {
             && location.x <= buttonMinX + 32
     }
 
-    /// 提示胶囊定位：贴详情列左缘、垂直居中，随进度右移
-    /// 最多 18pt 并淡入。坐标经 contentView 转换，兼容
-    /// flipped 与否；每次现算，窗口缩放自动跟随。
+    /// 发布提示进度给 SwiftUI overlay（RootView 左边缘胶囊）。
     private func updateHint(window: NSWindow, entry: Entry,
                             progress: CGFloat) {
-        guard let content = window.contentView,
-              let probe = entry.probe else { return }
-        if hintView == nil || hintWindow !== window {
-            hideHint(animated: false)
-            let hint = EdgeSwipeHintView()
-            content.addSubview(hint, positioned: .above, relativeTo: nil)
-            hintView = hint
-            hintWindow = window
-        }
-        guard let hint = hintView else { return }
-        let buttonMinX = probe.convert(probe.bounds, to: nil).minX
-        let edgeX = max(0, buttonMinX - 12)
-        let center = content.convert(
-            NSPoint(x: edgeX + 10 + progress * 18,
-                    y: window.frame.height / 2), from: nil)
-        hint.frame = NSRect(x: center.x - 22, y: center.y - 36,
-                            width: 44, height: 72)
-        hint.alphaValue = 0.9 + progress * 0.1
-        hint.layer?.zPosition = 9999
+        hintProgress = min(1, max(0, progress))
     }
 
     private func hideHint(animated: Bool = true) {
-        guard let hint = hintView else { return }
-        hintView = nil
-        hintWindow = nil
-        guard animated else {
-            hint.removeFromSuperview()
-            return
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            hint.animator().alphaValue = 0
-        } completionHandler: {
-            hint.removeFromSuperview()
-        }
+        hintProgress = nil
     }
 
     /// 只认内容区内的手势：标题栏（红绿灯/拖窗区）不参与，
@@ -770,35 +740,6 @@ final class EdgeSwipeBackCoordinator {
               let content = window.contentView else { return false }
         return event.locationInWindow.y <= content.frame.maxY
     }
-}
-
-/// 右滑提示胶囊：虎扑红圆角底 + 白色返回箭头。
-private final class EdgeSwipeHintView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor =
-            NSColor(red: 0.92, green: 0.05, blue: 0.13,
-                    alpha: 1).cgColor
-        layer?.cornerRadius = 22
-        layer?.zPosition = 9999
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.35
-        layer?.shadowRadius = 8
-        layer?.shadowOffset = NSSize(width: 0, height: -2)
-        let arrow = NSImageView()
-        arrow.image = NSImage(systemSymbolName: "chevron.left",
-                              accessibilityDescription: "返回")
-        arrow.contentTintColor = .white
-        arrow.symbolConfiguration =
-            NSImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-        arrow.frame = NSRect(x: 12, y: 26, width: 20, height: 20)
-        addSubview(arrow)
-    }
-
-    required init?(coder: NSCoder) { nil }
 }
 
 /// 返回钮背后的探针视图：提供窗口坐标与注册生命周期，
