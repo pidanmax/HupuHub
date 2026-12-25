@@ -65,6 +65,7 @@ fun ZoneDetailScreen(
     var notice by remember(topicId) { mutableStateOf<String?>(null) }
     var togglingFollow by remember(topicId) { mutableStateOf(false) }
     var showNewPostDialog by remember { mutableStateOf(false) }
+    var posting by remember { mutableStateOf(false) }
     var showNewVideoDialog by remember { mutableStateOf(false) }
     var generation by remember(topicId) { mutableStateOf(0) }
     val followedIds by followedRepo.getAllIds().collectAsState(initial = emptySet())
@@ -117,7 +118,7 @@ fun ZoneDetailScreen(
             } catch (_: Exception) {
                 // 加载失败保留 cursor，哨兵处可点按重试
             } finally {
-                loadingMore = false
+                if (gen == generation) loadingMore = false
             }
         }
     }
@@ -133,7 +134,9 @@ fun ZoneDetailScreen(
             imageUploader = imageUploader,
             cookieStorage = cookieStorage,
             onDismiss = { showNewPostDialog = false },
-            onSend = { title, htmlContent ->
+            onSend = sendPost@{ title, htmlContent ->
+                if (posting) return@sendPost
+                posting = true
                 scope.launch {
                     try {
                         val newTid = withContext(Dispatchers.IO) {
@@ -141,10 +144,10 @@ fun ZoneDetailScreen(
                         }
                         showNewPostDialog = false
                         loadFirst()
-                        onPostClick(newTid.toString())
+                        if (newTid > 0) onPostClick(newTid.toString())
                     } catch (e: Exception) {
                         notice = "发帖失败：${e.message ?: "未知错误"}"
-                    }
+                    } finally { posting = false }
                 }
             }
         )
@@ -156,7 +159,9 @@ fun ZoneDetailScreen(
             imageUploader = imageUploader,
             desktopScraper = desktopScraper,
             onDismiss = { showNewVideoDialog = false },
-            onSend = { title, desc, videoUrl, coverUrl, objectKey, creationType ->
+            onSend = sendVideo@{ title, desc, videoUrl, coverUrl, objectKey, creationType ->
+                if (posting) return@sendVideo
+                posting = true
                 scope.launch {
                     try {
                         val newTid = withContext(Dispatchers.IO) {
@@ -168,10 +173,10 @@ fun ZoneDetailScreen(
                         }
                         showNewVideoDialog = false
                         loadFirst()
-                        onPostClick(newTid.toString())
+                        if (newTid > 0) onPostClick(newTid.toString())
                     } catch (e: Exception) {
                         notice = "发视频失败：${e.message ?: "未知错误"}"
-                    }
+                    } finally { posting = false }
                 }
             }
         )
