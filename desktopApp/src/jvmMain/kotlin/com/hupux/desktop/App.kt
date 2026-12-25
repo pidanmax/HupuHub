@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -135,7 +136,7 @@ fun App(
     LaunchedEffect(Unit) {
         DesktopSession.refreshUnreadCount()
         while (true) {
-            delay(800)
+            delay(2500)
             DesktopPrefs.refresh()
             if (DesktopSession.refreshLoginState()) {
                 DesktopSession.refreshUnreadCount()
@@ -234,6 +235,7 @@ fun App(
                                 Box(
                                     Modifier.fillMaxSize()
                                         .alpha(if (sectionSelected) 1f else 0f)
+                                        .drawWithContent { if (sectionSelected) drawContent() }
                                         .then(
                                             if (sectionSelected) Modifier
                                             else Modifier.clearAndSetSemantics { }
@@ -243,7 +245,7 @@ fun App(
                                     NavLayer(isTop = stack.isEmpty(),
                                         interactive = sectionSelected && stack.isEmpty()) {
                                         SectionRoot(section, deps,
-                                            push = { route -> stack.add(route) },
+                                            push = { route -> pushRoute(stack, route) },
                                             selectSection = { select(it) })
                                     }
                                     stack.forEachIndexed { index, route ->
@@ -254,7 +256,7 @@ fun App(
                                             NavLayer(isTop = isTop,
                                                 interactive = sectionSelected && isTop) {
                                                 RouteContent(route, deps,
-                                                    push = { next -> stack.add(next) },
+                                                    push = { next -> pushRoute(stack, next) },
                                                     back = {
                                                         if (stack.isNotEmpty()) {
                                                             stack.removeAt(stack.lastIndex)
@@ -632,7 +634,8 @@ private fun RouteContent(
             tagId = route.tagId,
             tagName = route.tagName,
             homeRepo = deps.homeRepo,
-            onPostClick = { tid -> push(Route.PostDetail(tid)) }
+            onPostClick = { tid -> push(Route.PostDetail(tid)) },
+            onBack = back
         )
 
         is Route.ZoneDetail -> ZoneDetailScreen(
@@ -754,4 +757,14 @@ private fun RouteContent(
             onBack = back
         )
     }
+}
+
+/** push 防重复：双击卡片时相同路由 600ms 内只入栈一次。 */
+private var lastPushRoute: Route? = null
+private var lastPushAt: Long = 0L
+private fun pushRoute(stack: MutableList<Route>, route: Route) {
+    val now = System.currentTimeMillis()
+    if (route == lastPushRoute && now - lastPushAt < 600) return
+    lastPushRoute = route; lastPushAt = now
+    stack.add(route)
 }

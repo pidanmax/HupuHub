@@ -22,15 +22,35 @@ import com.hupux.desktop.di.desktopModule
 import org.koin.core.context.startKoin
 
 fun main() {
+    // Coil 图片缓存：内存128MB+磁盘256MB跨重启保留，关 crossfade 减合成开销
+    coil3.SingletonImageLoader.setSafe { context ->
+        coil3.ImageLoader.Builder(context)
+            .memoryCache { coil3.memory.MemoryCache.Builder().maxSizeBytes(128L * 1024 * 1024).build() }
+            .diskCache {
+                coil3.disk.DiskCache.Builder()
+                    .directory(with(okio.Path.Companion) { java.io.File(System.getProperty("user.home"), ".hupux/image_cache").absolutePath.toPath() })
+                    .maxSizeBytes(256L * 1024 * 1024).build()
+            }
+            .crossfade(false)
+            .build()
+    }
     val koin = startKoin { modules(desktopModule) }.koin
 
     application {
         // 窗口大小/位置记忆：存 ~/.hupux/window.properties，重启恢复，不回默认大小
         val windowState = androidx.compose.runtime.remember { loadWindowState() }
         androidx.compose.runtime.LaunchedEffect(windowState) {
+            var lastSave = 0L
             androidx.compose.runtime.snapshotFlow {
                 Triple(windowState.size, windowState.position, windowState.placement)
-            }.collect { saveWindowState(windowState) }
+            }.collect {
+                // 防抖：resize 拖动期间最多每 400ms 写一次盘，且走 IO 线程
+                val now = System.currentTimeMillis()
+                if (now - lastSave >= 400) {
+                    lastSave = now
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveWindowState(windowState) }
+                }
+            }
         }
         Window(
             onCloseRequest = { saveWindowState(windowState); exitApplication() },

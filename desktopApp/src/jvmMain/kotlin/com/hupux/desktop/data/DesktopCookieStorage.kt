@@ -16,7 +16,7 @@ class DesktopCookieStorage : CookieStorage {
         set(value) { prefs.put("signature", value); prefs.flush() }
 
     override val effectiveCookie: String get() = cookie
-    override val isLoggedIn: Boolean get() = cookie.isNotEmpty()
+    override val isLoggedIn: Boolean get() = cookie.split(";").any { it.trim().startsWith("u=") && it.trim().length > 2 }
 
     override fun extractUid(): String? {
         val raw = cookie.split(";").map { it.trim() }
