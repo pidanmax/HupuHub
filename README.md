@@ -42,6 +42,8 @@ HupuHub 是虎扑的第三方客户端，覆盖 Mac、Windows、安卓三平台�
 
 ## 截图
 
+### macOS 版
+
 <table>
   <tr>
     <td align="center"><img src="docs/screenshots/home.png" width="480" alt="首页"><br><b>首页</b><br>频道资讯与赛程条</td>
@@ -53,6 +55,23 @@ HupuHub 是虎扑的第三方客户端，覆盖 Mac、Windows、安卓三平台�
   </tr>
   <tr>
     <td align="center" colspan="2"><img src="docs/screenshots/settings.png" width="640" alt="设置"><br><b>设置</b><br>外观、玻璃底栏、窗口记忆与隐私</td>
+  </tr>
+</table>
+
+### Android 版
+
+悬浮磨砂/液态玻璃底栏、左右滑跟手切频道、赛程当天/下个比赛日智能显示，深色模式同步优化。
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android-home.jpg" width="260" alt="安卓首页"><br><b>首页</b><br>赛程条与频道资讯</td>
+    <td align="center"><img src="docs/screenshots/android-discover.jpg" width="260" alt="安卓发现"><br><b>发现</b><br>我的关注与全部专区</td>
+    <td align="center"><img src="docs/screenshots/android-score.jpg" width="260" alt="安卓评分"><br><b>评分</b><br>全量赛程与虎扑评分</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/android-match.jpg" width="260" alt="安卓比赛详情"><br><b>比赛详情</b><br>比分牌与球员评分</td>
+    <td align="center"><img src="docs/screenshots/android-player.jpg" width="260" alt="安卓球员页"><br><b>球员页</b><br>高清照片与六分区数据</td>
+    <td align="center"><img src="docs/screenshots/android-home-dark.jpg" width="260" alt="安卓深色模式"><br><b>深色模式</b><br>玻璃底栏与可读性优化</td>
   </tr>
 </table>
 
