@@ -28,8 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.Placeholder
-import androidx.compose.foundation.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
@@ -1137,9 +1137,10 @@ private fun CommentRow(
                             Modifier.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            if (!comment.quoteUsername.isNullOrEmpty()) {
+                            val quoteUsername = comment.quoteUsername
+                            if (!quoteUsername.isNullOrEmpty()) {
                                 Text(
-                                    comment.quoteUsername,
+                                    quoteUsername,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TextPrimary
