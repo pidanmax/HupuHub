@@ -2116,6 +2116,7 @@ class _HomePageState extends State<HomePage> {
   int _gen = 0;
   final _scroll = ScrollController();
   bool _showTop = false;
+  bool _atTop = true; // 赛程栏只在最顶端出现，与底栏显隐解耦
   Timer? _liveTimer;
 
   @override
@@ -2147,8 +2148,18 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {}
     });
     _scroll.addListener(() {
-      final show = _scroll.hasClients && _scroll.offset > 1200;
-      if (show != _showTop && mounted) setState(() => _showTop = show);
+      if (!_scroll.hasClients) return;
+      final show = _scroll.offset > 1200;
+      // 根源修复：赛程栏此前绑 bottomBarVisible，停滑 800ms 定时器
+      // 恢复底栏时赛程栏跟着弹出。现只认滚动位置：回到最顶端才出现，
+      // 上滑/停下都不弹出。
+      final atTop = _scroll.offset <= 4;
+      if ((show != _showTop || atTop != _atTop) && mounted) {
+        setState(() {
+          _showTop = show;
+          _atTop = atTop;
+        });
+      }
     });
     _load();
   }
@@ -2313,13 +2324,12 @@ class _HomePageState extends State<HomePage> {
             onTap: _switchChannel,
           ),
           if (_matches.isNotEmpty)
-            // 上滑隐藏赛程栏合理利用空间，下滑/停下恢复（与底栏同步）
-            ValueListenableBuilder<bool>(
-              valueListenable: bottomBarVisible,
-              builder: (_, visible, __) => AnimatedContainer(
+            // 赛程栏只在列表最顶端出现，上滑隐藏、停下不弹出
+            Builder(
+              builder: (_) => AnimatedContainer(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
-                height: visible ? 104 : 0,
+                height: _atTop ? 104 : 0,
                 clipBehavior: Clip.hardEdge,
                 decoration: BoxDecoration(
                   color: Theme.of(context).brightness == Brightness.dark
