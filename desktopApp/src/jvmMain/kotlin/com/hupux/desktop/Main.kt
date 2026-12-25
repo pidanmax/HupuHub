@@ -34,7 +34,7 @@ fun main() {
         }
         Window(
             onCloseRequest = { saveWindowState(windowState); exitApplication() },
-            title = "虎扑 X",
+            title = "HupuHub",
             icon = painterResource("icon.png"),
             state = windowState
         ) {
