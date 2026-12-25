@@ -51,7 +51,7 @@ HupuHub 是虎扑的第三方桌面客户端。界面按官方 App 的排版语�
 
 ## 下载安装
 
-前往 [Releases](https://github.com/pidanmax/hupuX/releases) 下载最新版：
+前往 [Releases](https://github.com/pidanmax/HupuHub/releases) 下载最新版：
 
 - **macOS（Apple Silicon）**：下载 `.dmg`，拖入「应用程序」即可。未签名，首次打开如被拦截：右键 App → 打开，或在「系统设置 → 隐私与安全性」中允许
 - **Windows**：下载 `.exe` 或 `.msi` 安装包，双击安装
@@ -65,7 +65,7 @@ HupuHub 是虎扑的第三方桌面客户端。界面按官方 App 的排版语�
 需要 Xcode 与 JDK 17：
 
 ```bash
-git clone -b macos-swift https://github.com/pidanmax/hupuX.git
+git clone -b macos-swift https://github.com/pidanmax/HupuHub.git
 cd hupuX
 bash macos/build-macos.sh
 ```

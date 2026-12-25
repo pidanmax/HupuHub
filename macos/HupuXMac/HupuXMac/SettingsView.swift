@@ -345,7 +345,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button("GitHub 仓库") {
-                    if let url = URL(string: "https://github.com/pidanmax/hupuX") {
+                    if let url = URL(string: "https://github.com/pidanmax/HupuHub") {
                         NSWorkspace.shared.open(url)
                     }
                 }
