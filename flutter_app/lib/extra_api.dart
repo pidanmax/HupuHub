@@ -1268,7 +1268,7 @@ class ExtraApi {
     'rank': rank,
     'name': name,
     'value': value,
-    'photo': normUrl(photo),
+    'photo': hdUrl(photo),
     'team': team,
     'detail': detail,
     'playerId': playerId,
@@ -1808,7 +1808,7 @@ class ExtraApi {
             'category': s(o['category_name']).isEmpty
                 ? '教练'
                 : s(o['category_name']),
-            'photo': normUrl(s(o['photo'])),
+            'photo': hdUrl(s(o['photo'])),
           };
         })
         .where((x) => x['name']!.isNotEmpty)
@@ -1877,7 +1877,7 @@ class ExtraApi {
           return {
             'name': s(o['chineseName']),
             'player': s(o['playerName']),
-            'photo': normUrl(s(o['photo'])),
+            'photo': hdUrl(s(o['photo'])),
             'value': s(o['value']),
           };
         })

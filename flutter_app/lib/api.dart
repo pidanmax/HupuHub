@@ -19,6 +19,28 @@ String normUrl(String u) {
   return u;
 }
 
+/// 球员照片高清版：接口 photo 常带小尺寸 OSS 缩略参数，放大到 w_800；
+/// 无参数的 hoopchina/aliyuncs 图补高清缩放参数取官方原图质量。
+String hdUrl(String u) {
+  var url = normUrl(u);
+  if (url.isEmpty) return url;
+  if (url.contains('x-oss-process')) {
+    url = url.replaceAll(RegExp(r'resize,w_\d+'), 'resize,w_800');
+    url = url.replaceAll(RegExp(r'resize,m_lfit,w_\d+'), 'resize,m_lfit,w_800');
+    if (!url.contains('resize')) {
+      url = url.replaceFirst(
+        'x-oss-process=image/',
+        'x-oss-process=image/resize,w_800/',
+      );
+    }
+    return url;
+  }
+  if (url.contains('hoopchina.com.cn') || url.contains('aliyuncs.com')) {
+    return '$url${url.contains('?') ? '&' : '?'}x-oss-process=image/resize,w_800';
+  }
+  return url;
+}
+
 String stripHtml(String h) => h
     .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
     .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
@@ -114,7 +136,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.31';
+const kAppVersion = '1.0.32';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -1671,7 +1693,7 @@ class HupuApi {
       'name': pick(['name']),
       'alias': pick(['alias', 'nick']),
       'engName': pick(['eng_name']),
-      'photo': normUrl(pick(['big_photo', 'photo'])),
+      'photo': hdUrl(pick(['big_photo', 'photo', 'bigPhoto'])),
       'team': pick(['teamName']),
       'teamLogo': normUrl(pick(['teamLogoLink'])),
       'position': pick(['position']),
