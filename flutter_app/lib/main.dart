@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -89,6 +90,7 @@ Future<void> main() async {
   // 图片缓存上限 256MB
   PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   runApp(const HupuHubApp());
+  initWindowMemory();
 }
 
 class HupuHubApp extends StatelessWidget {
@@ -1222,6 +1224,75 @@ class _KeepAliveState extends State<_KeepAlive>
     super.build(context);
     return widget.child;
   }
+}
+
+// ---------- Windows 窗口大小/位置记忆（Win32 FFI，零第三方依赖） ----------
+void initWindowMemory() {
+  if (!Platform.isWindows) return;
+  try {
+    final user32 = ffi.DynamicLibrary.open('user32.dll');
+    final kernel32 = ffi.DynamicLibrary.open('kernel32.dll');
+    final heap = kernel32.lookupFunction<ffi.IntPtr Function(), int Function()>(
+        'GetProcessHeap')();
+    final heapAlloc = kernel32.lookupFunction<
+        ffi.Pointer<ffi.Uint8> Function(ffi.IntPtr, ffi.Uint32, ffi.UintPtr),
+        ffi.Pointer<ffi.Uint8> Function(int, int, int)>('HeapAlloc');
+    ffi.Pointer<ffi.Uint8> alloc(int bytes) => heapAlloc(heap, 8, bytes);
+    // 窗口类名 UTF-16
+    const cls = 'FLUTTER_RUNNER_WIN32_WINDOW';
+    final clsPtr = alloc((cls.length + 1) * 2).cast<ffi.Uint16>();
+    for (var n = 0; n < cls.length; n++) {
+      clsPtr[n] = cls.codeUnitAt(n);
+    }
+    final findWindow = user32.lookupFunction<
+        ffi.IntPtr Function(ffi.Pointer<ffi.Uint16>, ffi.Pointer<ffi.Uint16>),
+        int Function(
+          ffi.Pointer<ffi.Uint16>,
+          ffi.Pointer<ffi.Uint16>,
+        )>('FindWindowW');
+    final getRect = user32.lookupFunction<
+        ffi.Int32 Function(ffi.IntPtr, ffi.Pointer<ffi.Int32>),
+        int Function(int, ffi.Pointer<ffi.Int32>)>('GetWindowRect');
+    final setPos = user32.lookupFunction<
+        ffi.Int32 Function(
+          ffi.IntPtr,
+          ffi.IntPtr,
+          ffi.Int32,
+          ffi.Int32,
+          ffi.Int32,
+          ffi.Int32,
+          ffi.Uint32,
+        ),
+        int Function(int, int, int, int, int, int, int)>('SetWindowPos');
+    final isZoomed = user32.lookupFunction<ffi.Int32 Function(ffi.IntPtr),
+        int Function(int)>('IsZoomed');
+    final rect = alloc(16).cast<ffi.Int32>();
+    int hwnd() => findWindow(clsPtr, ffi.nullptr);
+    // 启动恢复
+    Timer(const Duration(milliseconds: 600), () {
+      final saved = Store.data['winRect'];
+      final h = hwnd();
+      if (h == 0 || saved is! List || saved.length != 4) return;
+      final v = saved.map((e) => i(e)).toList();
+      if (v[2] >= 420 && v[3] >= 360 && v[2] <= 7680 && v[3] <= 4320) {
+        setPos(h, 0, v[0], v[1], v[2], v[3], 0x0004); // SWP_NOZORDER
+      }
+    });
+    // 周期保存（最大化时不覆盖）
+    List<int> last = [];
+    Timer.periodic(const Duration(seconds: 2), (_) {
+      final h = hwnd();
+      if (h == 0 || isZoomed(h) != 0) return;
+      if (getRect(h, rect) == 0) return;
+      final v = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]];
+      if (v[2] < 420 || v[3] < 360) return;
+      if (v.toString() != last.toString()) {
+        last = v;
+        Store.data['winRect'] = v;
+        Store.save();
+      }
+    });
+  } catch (_) {}
 }
 
 // ---------- 根（侧边栏/底部栏 + 快捷键 + 保活） ----------
