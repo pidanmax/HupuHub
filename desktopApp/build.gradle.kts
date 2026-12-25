@@ -93,7 +93,7 @@ compose.desktop {
     application {
         mainClass = "com.hupux.desktop.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Exe, TargetFormat.Deb)
             packageName = "HupuHub"
             packageVersion = appVersion
             macOS {
@@ -111,6 +111,26 @@ compose.desktop {
                 upgradeUuid = "B3C4D5E6-F7A8-4B9C-8D0E-1F2A3B4C5D6E"
             }
             modules("java.sql", "java.naming", "jdk.unsupported")
+        }
+    }
+}
+
+// 瘦身：macOS icns 与图标 base64 分片只在构建期用，不打进应用 jar
+tasks.withType<org.gradle.api.tasks.Copy>().matching { it.name.contains("ProcessResources") }
+    .configureEach {
+        exclude("icon.icns", "icon-b64/**", "icon-ico-b64/**")
+    }
+
+// 瘦身：Windows 只出 exe。远程 workflow 仍调用 packageMsi 时用兼容任务转发到 packageExe，
+// 避免双包（exe+msi 各含一份 JRE）把 artifact 撑到 ~159MB。
+// jlink 精简（--strip-debug/--no-header-files/--no-man-pages/--strip-native-commands）
+// 是 Compose 插件 AbstractJLinkTask 的默认行为，无公开 DSL 可再调 compressionLevel。
+afterEvaluate {
+    if (tasks.findByName("packageMsi") == null) {
+        tasks.register("packageMsi") {
+            group = "compose desktop"
+            description = "兼容旧 workflow：Windows 只打包 exe"
+            dependsOn("packageExe")
         }
     }
 }

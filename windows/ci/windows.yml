@@ -27,8 +27,8 @@ jobs:
         run: choco install wixtoolset -y --no-progress
         shell: pwsh
 
-      - name: Package MSI and EXE
-        run: .\gradlew.bat :desktopApp:packageMsi :desktopApp:packageExe --stacktrace
+      - name: Package EXE
+        run: .\gradlew.bat :desktopApp:packageExe --stacktrace
         shell: pwsh
 
       - name: Upload installers
@@ -36,6 +36,5 @@ jobs:
         with:
           name: HupuX-Windows
           path: |
-            desktopApp/build/compose/binaries/main/msi/*.msi
             desktopApp/build/compose/binaries/main/exe/*.exe
           if-no-files-found: error
