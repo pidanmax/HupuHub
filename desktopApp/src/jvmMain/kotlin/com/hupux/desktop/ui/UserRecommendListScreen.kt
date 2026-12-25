@@ -1,100 +1,86 @@
 package com.hupux.desktop.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hupux.data.model.UserRecommendPost
 import com.hupux.data.scraper.HupuDesktopScraper
-import com.hupux.desktop.ui.theme.CardBg
-import com.hupux.desktop.ui.theme.HupuRed
-import com.hupux.desktop.ui.theme.TextPrimary
-import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 我的推荐（对应 Mac UserRecommendListView）。 */
 @Composable
-fun UserRecommendListScreen(uid: String, scraper: HupuDesktopScraper, onPostClick: (String) -> Unit) {
-    var posts by remember { mutableStateOf<List<UserRecommendPost>>(emptyList()) }
-    var page by remember { mutableStateOf(1) }
-    var hasMore by remember { mutableStateOf(true) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
+fun UserRecommendListScreen(
+    uid: String,
+    scraper: HupuDesktopScraper,
+    onPostClick: (String) -> Unit,
+    showHeader: Boolean = true,
+    onBack: () -> Unit = {}
+) {
+    var items by remember(uid) { mutableStateOf<List<UserRecommendPost>>(emptyList()) }
+    var page by remember(uid) { mutableStateOf(1) }
+    var hasMore by remember(uid) { mutableStateOf(true) }
+    var loading by remember(uid) { mutableStateOf(true) }
+    var loadingMore by remember(uid) { mutableStateOf(false) }
+    var error by remember(uid) { mutableStateOf<String?>(null) }
+    var reloadKey by remember(uid) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(uid) {
-        loading = true
+    suspend fun loadMore(first: Boolean = false) {
+        if (loadingMore || !hasMore) return
+        if (first) loading = true else loadingMore = true
+        error = null
         try {
-            val list = withContext(Dispatchers.IO) { scraper.fetchRecommendList(uid, 1) }
-            posts = list; hasMore = list.size >= 30
-        } catch (_: Exception) {}
-        loading = false
+            val list = withContext(Dispatchers.IO) { scraper.fetchRecommendList(uid, page) }
+            val seen = items.map { it.tid }.toMutableSet()
+            items = items + list.filter { seen.add(it.tid) }
+            hasMore = list.isNotEmpty()
+            page += 1
+        } catch (e: Exception) {
+            if (items.isEmpty()) error = e.message ?: "加载失败"
+        } finally {
+            loading = false
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(uid, reloadKey) {
+        if (items.isEmpty()) {
+            page = 1
+            hasMore = true
+            loadMore(first = true)
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
-        Text("我推荐的帖子", fontWeight = FontWeight.Bold, fontSize = 18.sp,
-            modifier = Modifier.padding(16.dp))
-        HorizontalDivider()
-        Box(Modifier.fillMaxSize()) {
-            if (loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else LazyColumn(
+        if (showHeader) TopBar44(title = "我的推荐", onBack = onBack)
+        when {
+            loading && items.isEmpty() -> LoadingStateOfficial()
+            error != null && items.isEmpty() ->
+                ErrorStateOfficial(error ?: "加载失败") { reloadKey++ }
+            items.isEmpty() -> EmptyStateOfficial("暂无推荐")
+            else -> LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(posts) { p ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { onPostClick(p.tid.toString()) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = CardBg,
-                        shadowElevation = 4.dp,
-                        tonalElevation = 0.dp
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            if (p.topicName.isNotEmpty()) {
-                                Text(p.topicName, fontSize = 11.sp, color = HupuRed)
-                                Spacer(Modifier.height(3.dp))
-                            }
-                            Text(p.title, fontWeight = FontWeight.Medium, fontSize = 15.sp,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, color = TextPrimary)
-                            Spacer(Modifier.height(4.dp))
-                            Row {
-                                if (p.nickname.isNotEmpty()) {
-                                    Text(p.nickname, fontSize = 12.sp, color = TextSecondary)
-                                    Spacer(Modifier.width(10.dp))
-                                }
-                                Text("${p.replies} 回复", fontSize = 12.sp, color = TextSecondary)
-                            }
-                        }
+                items(items, key = { it.tid }) { item ->
+                    ThreadRowOfficial(item.title, item.topicName, item.replies, item.lights) {
+                        recordBrowseHistory(
+                            item.tid.toString(), item.title, item.topicName, item.nickname
+                        )
+                        onPostClick(item.tid.toString())
                     }
                 }
                 if (hasMore) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(8.dp), Alignment.Center) {
-                            if (loadingMore) CircularProgressIndicator(Modifier.size(24.dp))
-                            else TextButton(onClick = {
-                                scope.launch {
-                                    loadingMore = true
-                                    val nextPage = page + 1
-                                    try {
-                                        val list = withContext(Dispatchers.IO) {
-                                            scraper.fetchRecommendList(uid, nextPage)
-                                        }
-                                        posts = posts + list; page = nextPage; hasMore = list.size >= 30
-                                    } catch (_: Exception) {}
-                                    loadingMore = false
-                                }
-                            }) { Text("加载更多") }
+                    item(key = "load-more-$page") {
+                        LoadMoreFooter(loadingMore, hasMore, key = page) {
+                            scope.launch { loadMore() }
                         }
                     }
                 }
