@@ -9841,18 +9841,23 @@ class _HotMapPainter extends CustomPainter {
 
   Color _fill(Map<String, String>? z) {
     if (z == null) return const Color(0xFFE6E8EB);
-    final pct = double.tryParse((z['fgp'] ?? '').replaceAll('%', '')) ?? 0;
-    final depth = 0.45 + pct.clamp(0, 55) / 55 * 0.55;
-    final base = switch (z['level']) {
+    // 优先用接口下发的官方颜色（color 字段），此前被忽略、只按
+    // level 猜色，与官方不一致；无 color 时才按 level 回退。
+    final hex = (z['color'] ?? '').replaceAll('#', '').trim();
+    if (hex.length == 6 || hex.length == 8) {
+      final v = int.tryParse(hex, radix: 16);
+      if (v != null) return Color(hex.length == 6 ? 0xFF000000 | v : v);
+    }
+    return switch (z['level']) {
       '1' => const Color(0xFFFF781F),
       '3' => const Color(0xFF45B5F5),
       _ => const Color(0xFFFFD600),
     };
-    return base.withValues(alpha: depth);
   }
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
     final sx = size.width / 750;
     final sy = size.height / 616;
     Offset pt(double x, double y) => Offset(x * sx, y * sy);
@@ -9864,108 +9869,39 @@ class _HotMapPainter extends CustomPainter {
       return path..close();
     }
 
-    Path quad((double, double) start, List<Object> segments) {
-      // segments: (x,y) 直线 或 ((cx,cy),(x,y)) 二次曲线
-      final path = Path()..moveTo(start.$1 * sx, start.$2 * sy);
-      for (final seg in segments) {
-        if (seg is ((double, double), (double, double))) {
-          path.quadraticBezierTo(
-            seg.$1.$1 * sx,
-            seg.$1.$2 * sy,
-            seg.$2.$1 * sx,
-            seg.$2.$2 * sy,
-          );
-        } else if (seg is (double, double)) {
-          path.lineTo(seg.$1 * sx, seg.$2 * sy);
-        }
-      }
-      return path..close();
+
+    // 扇形分区（以篮筐 375,80 为圆心，左右严格对称、无缝拼接）：
+    // 此前手绘贝塞尔路径左右不对称、区域间有白缝与重叠，显示错误。
+    // 0 篮下圆 r125；1/2/3 近框环 r125-235；4-8 中距离环 r235-340；
+    // 10/11/12 三分外扇区；9/13 底角三分矩形。
+    Path sector(double r1, double r2, double a1, double a2) {
+      Rect rect(double r) =>
+          Rect.fromLTWH((375 - r) * sx, (80 - r) * sy, 2 * r * sx, 2 * r * sy);
+      final path = Path()
+        ..arcTo(rect(r2), a1 * math.pi / 180, (a2 - a1) * math.pi / 180, true)
+        ..arcTo(rect(r1), a2 * math.pi / 180, (a1 - a2) * math.pi / 180, false)
+        ..close();
+      return path;
     }
 
     final paths = <(int, Path)>[
+      (10, sector(340, 900, 110, 190)),
+      (11, sector(340, 900, 70, 110)),
+      (12, sector(340, 900, -10, 70)),
+      (8, sector(235, 340, 144, 200)),
+      (7, sector(235, 340, 108, 144)),
+      (6, sector(235, 340, 72, 108)),
+      (5, sector(235, 340, 36, 72)),
+      (4, sector(235, 340, -20, 36)),
+      (1, sector(125, 235, 120, 215)),
+      (2, sector(125, 235, 60, 120)),
+      (3, sector(125, 235, -35, 60)),
       (9, poly([(0, 0), (65, 0), (65, 113), (0, 113)])),
-      (
-        10,
-        quad(
-          (210, 616),
-          [(0, 616), (0, 113), (65, 113), ((80, 320), (275, 400))],
-        ),
-      ),
-      (
-        11,
-        quad(
-          (474, 400),
-          [(540, 616), (210, 616), (275, 400), ((375, 430), (475, 400))],
-        ),
-      ),
-      (
-        12,
-        quad(
-          (750, 113),
-          [(750, 616), (540, 616), (474, 400), ((665, 325), (685, 113))],
-        ),
-      ),
       (13, poly([(750, 0), (750, 113), (685, 113), (685, 0)])),
-      (
-        4,
-        quad(
-          (690, 0),
-          [((697, 200), (650, 251)), (575, 208), ((630, 110), (594, 0))],
-        ),
-      ),
-      (
-        5,
-        quad(
-          (645, 250),
-          [((660, 290), (490, 400)), (465, 300), ((540, 265), (575, 205))],
-        ),
-      ),
-      (
-        6,
-        quad(
-          (500, 390),
-          [((360, 430), (245, 390)), (285, 300), ((375, 335), (460, 300))],
-        ),
-      ),
-      (
-        7,
-        quad(
-          (250, 390),
-          [((160, 360), (100, 255)), (175, 205), ((215, 272), (285, 300))],
-        ),
-      ),
-      (
-        8,
-        quad(
-          (100, 255),
-          [((50, 145), (65, 0)), (155, 0), ((120, 110), (175, 205))],
-        ),
-      ),
-      (
-        1,
-        quad(
-          (265, 295),
-          [((90, 175), (155, 0)), (276, 0), ((203, 117), (315, 195))],
-        ),
-      ),
-      (
-        2,
-        quad(
-          (485, 295),
-          [((377, 340), (264, 295)), (315, 195), ((367, 220), (435, 195))],
-        ),
-      ),
-      (
-        3,
-        quad(
-          (594, 0),
-          [((660, 180), (485, 295)), (435, 195), ((545, 115), (472, 0))],
-        ),
-      ),
       (
         0,
         Path()..addOval(
-          Rect.fromLTWH((375 - 129) * sx, (80 - 129) * sy, 258 * sx, 258 * sy),
+          Rect.fromLTWH((375 - 125) * sx, (80 - 125) * sy, 250 * sx, 250 * sy),
         ),
       ),
     ];
@@ -10004,19 +9940,19 @@ class _HotMapPainter extends CustomPainter {
     );
     // 区域标注
     const labels = <(int, double, double, double)>[
-      (0, 375, 152, 11.5),
-      (1, 204, 92, 11),
-      (2, 375, 248, 11),
-      (3, 548, 92, 11),
-      (4, 646, 92, 10.5),
-      (5, 556, 296, 11),
-      (6, 375, 352, 11),
-      (7, 196, 296, 11),
-      (8, 104, 92, 10.5),
+      (0, 375, 150, 11.5),
+      (1, 219, 170, 11),
+      (2, 375, 262, 11),
+      (3, 531, 170, 11),
+      (4, 648, 169, 10.5),
+      (5, 544, 312, 11),
+      (6, 375, 367, 11),
+      (7, 206, 312, 11),
+      (8, 102, 169, 10.5),
       (9, 33, 56, 8.5),
       (10, 128, 495, 11.5),
-      (11, 375, 550, 11.5),
-      (12, 624, 495, 11.5),
+      (11, 375, 540, 11.5),
+      (12, 622, 495, 11.5),
       (13, 717, 56, 8.5),
     ];
     final scale = (size.width / 345).clamp(0.78, 1.12);
