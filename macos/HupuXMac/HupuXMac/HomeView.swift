@@ -59,14 +59,23 @@ struct HomeView: View {
     @StateObject private var store = HomeStore.shared
     @StateObject private var channelStore = HomeChannelStore.shared
     @State private var showChannelManage = false
+    /// 双击当前频道递增：三类列表（推荐/热榜、资讯、步行街）
+    /// 收到变化后滚回顶部锚点
+    @State private var scrollTopToken = 0
+    private let topAnchorID = "homeListTop"
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 HStack(spacing: 2) {
-                    HomeChannelBar(selection: $channelStore.channel) { channel in
-                        Task { await channelChanged(channel) }
-                    }
+                    HomeChannelBar(
+                        selection: $channelStore.channel,
+                        onSelect: { channel in
+                            Task { await channelChanged(channel) }
+                        },
+                        onDoubleTapCurrent: { _ in
+                            doubleTapCurrentChannel()
+                        })
                     Button { showChannelManage = true } label: {
                         Image(systemName: "slider.horizontal.3")
                             .frame(width: 28, height: 28)
@@ -143,6 +152,7 @@ struct HomeView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                Color.clear.frame(height: 1).id(topAnchorID)
                 if channelStore.channel == .recommend {
                     ForEach(Array(store.posts.enumerated()), id: \.element.tid) { index, post in
                         NavigationLink { PostDetailView(tid: post.tid) } label: {
@@ -164,9 +174,13 @@ struct HomeView: View {
             
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.top, 1)
+                .padding(.bottom, 12)
                 .buttonStyle(.plain)
             }
+            .refreshable { await refresh() }
+            .scrollToTopOnTokenChange(scrollTopToken,
+                                      anchorID: topAnchorID)
         }
     }
 
@@ -197,6 +211,7 @@ struct HomeView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                Color.clear.frame(height: 1).id(topAnchorID)
                 ForEach(Array(channelStore.newsItems.enumerated()), id: \.element.id) { index, item in
                     NavigationLink { PostDetailView(tid: item.tid) } label: {
                         HomeNewsRowView(item: item, alternate: index % 2 == 1)
@@ -211,9 +226,13 @@ struct HomeView: View {
             
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.top, 1)
+                .padding(.bottom, 12)
                 .buttonStyle(.plain)
             }
+            .refreshable { await refresh() }
+            .scrollToTopOnTokenChange(scrollTopToken,
+                                      anchorID: topAnchorID)
         }
     }
 
@@ -230,6 +249,7 @@ struct HomeView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
+                Color.clear.frame(height: 1).id(topAnchorID)
                 ForEach(Array(channelStore.walkingPosts.enumerated()), id: \.element.tid) { index, post in
                     NavigationLink { PostDetailView(tid: post.tid) } label: {
                         PostRowView(post: post, alternate: index % 2 == 1)
@@ -244,9 +264,13 @@ struct HomeView: View {
             
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.top, 1)
+                .padding(.bottom, 12)
                 .buttonStyle(.plain)
             }
+            .refreshable { await refresh() }
+            .scrollToTopOnTokenChange(scrollTopToken,
+                                      anchorID: topAnchorID)
         }
     }
 
@@ -283,6 +307,12 @@ struct HomeView: View {
         default:
             await channelStore.select(channel)
         }
+    }
+
+    /// 双击当前频道：先回顶部，再刷新（与刷新钮/⌘R 同一路径）。
+    private func doubleTapCurrentChannel() {
+        scrollTopToken += 1
+        Task { await refresh() }
     }
 
     private func refresh() async {
@@ -430,6 +460,7 @@ struct HotTopicView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                     }
+                    .refreshable { await loadInitial() }
                 }
             }
         }
@@ -768,6 +799,7 @@ struct ScheduleListView: View {
                     .frame(maxWidth: 860, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
+                .refreshable { await load() }
                 .onAppear {
                     // 只首次定位到今天，从比赛详情返回不重置滚动位置
                     guard !didInitialScroll else { return }
