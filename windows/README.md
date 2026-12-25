@@ -1,4 +1,4 @@
-# 虎扑 X Windows 版
+# HupuHub Windows 版
 
 Compose Multiplatform Desktop + 复用 KMP Shared 数据层，与 Mac 版功能对齐：
 六大板块（首页频道+赛程条 / 发现 / 评分 / 搜索 / 我的 / 设置）、帖子详情评论回复、
