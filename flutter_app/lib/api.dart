@@ -31,7 +31,7 @@ String stripHtml(String h) => h
 
 class Post {
   final String tid, title, img, author, time, label;
-  final int replies, lights;
+  final int replies, lights, recommend;
   final bool pinned;
   const Post(
     this.tid,
@@ -42,6 +42,7 @@ class Post {
     this.label = '',
     this.replies = 0,
     this.lights = 0,
+    this.recommend = 0,
     this.pinned = false,
   });
 }
@@ -102,9 +103,20 @@ class HupuApi {
   static final _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15);
 
-  static Future<String> get(String url, {bool app = false}) async {
+  static Future<String> get(
+    String url, {
+    bool app = false,
+    bool desktop = false,
+  }) async {
     final req = await _client.getUrl(Uri.parse(url));
-    req.headers.set('User-Agent', app ? _appUA : _mobileUA);
+    req.headers.set(
+      'User-Agent',
+      desktop
+          ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+          : app
+          ? _appUA
+          : _mobileUA,
+    );
     req.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
     req.headers.set('Referer', 'https://bbs.hupu.com/');
     if (cookie.isNotEmpty) req.headers.set('Cookie', cookie);
@@ -226,8 +238,8 @@ class HupuApi {
   }
 
   static Post? parseThread(Map<String, dynamic> o) {
-    final tid = s(o['tid']);
-    final title = s(o['title']).trim();
+    final tid = s(o['tid'] ?? o['id']);
+    final title = stripHtml(s(o['title'])).trim();
     if (tid.isEmpty || title.isEmpty) return null;
     var img = '';
     final pics = l(o['picList'] ?? o['pics'] ?? o['images']);
@@ -236,15 +248,20 @@ class HupuApi {
         pics.first is Map ? s(m(pics.first)['url']) : s(pics.first),
       );
     }
-    if (img.isEmpty) img = normUrl(s(o['img'] ?? o['pic']));
+    if (img.isEmpty) {
+      img = normUrl(s(o['img'] ?? o['picture'] ?? o['cover']));
+      if (img.isEmpty && o['pic'] is String) img = normUrl(s(o['pic']));
+    }
     return Post(
       tid,
       title,
       img: img,
       author: s(o['username'] ?? o['userName'] ?? m(o['author'])['puname']),
       time: s(o['time'] ?? o['createdAtFormat']),
+      label: s(o['forum_name'] ?? o['topicName']),
       replies: i(o['replies'] ?? o['replyNum']),
       lights: i(o['lights'] ?? o['lightNum']),
+      recommend: i(o['recommendNum'] ?? o['recNum']),
       pinned: o['isTop'] == true || s(o['top']) == '1',
     );
   }
@@ -334,7 +351,34 @@ class HupuApi {
   static Future<(Map<String, String>, List<Post>, String)> zonePosts(
     int topicId, {
     String cursor = '',
+    String sort = 'reply',
   }) async {
+    // 最新发布 / 24小时榜走桌面版（官方分类）：-postdate / -hot
+    if (sort == 'post' || sort == 'hot') {
+      final page = cursor.isEmpty ? 1 : i(cursor);
+      final suffix = sort == 'post' ? '-postdate' : '-hot';
+      final html = await get(
+        'https://bbs.hupu.com/$topicId$suffix${page > 1 ? '-$page' : ''}',
+        desktop: true,
+      );
+      final match = RegExp(
+        r'window\.\$\$data=(\{.*?\})</script>',
+        dotAll: true,
+      ).firstMatch(html);
+      if (match == null) return (<String, String>{}, <Post>[], '');
+      final root = m(jsonDecode(match.group(1)!));
+      final threads = m(m(root['topic'])['threads']);
+      final posts = l(threads['list'])
+          .map((e) => parseThread(m(e)))
+          .whereType<Post>()
+          .toList();
+      final total = i(threads['total']);
+      return (
+        <String, String>{},
+        posts,
+        (page < total && posts.isNotEmpty) ? '${page + 1}' : '',
+      );
+    }
     if (cursor.isNotEmpty) {
       final parts = cursor.split('|');
       final page = parts.first;
@@ -376,7 +420,11 @@ class HupuApi {
     );
     final root = m(jsonDecode(body));
     final data = m(root['data']);
-    final list = l(data['list'] ?? data['threads'] ?? root['result']);
+    // 实测结构：data.result.data（旧代码找 data.list 永远为空，搜索失效根源）
+    final result = m(data['result']);
+    final list = l(
+      result['data'] ?? data['list'] ?? data['threads'] ?? root['result'],
+    );
     final out = <Post>[];
     for (final e in list) {
       final o = m(e);
