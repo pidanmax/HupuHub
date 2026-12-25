@@ -13,12 +13,36 @@ import 'extra_api.dart';
 
 // ---------- 本地存储（窗口记忆/设置/收藏分组/签名/隐私/版本号） ----------
 class Store {
+  // 安卓必须存应用私有 filesDir（升级保留）；旧版落 systemTemp 缓存目录，
+  // 升级/清缓存即丢登录。main 启动时经原生通道注入持久目录并迁移旧数据。
+  static String? _baseDir;
   static File get _f {
-    final dir = Directory(
-      '${Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path}/.hupuhub',
-    );
+    final base =
+        _baseDir ??
+        Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'] ??
+        Directory.systemTemp.path;
+    final dir = Directory('$base/.hupuhub');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     return File('${dir.path}/store.json');
+  }
+
+  static Future<void> init() async {
+    if (Platform.isAndroid) {
+      try {
+        final dir = await nativeChannel.invokeMethod<String>('appDir');
+        if (dir != null && dir.isNotEmpty) {
+          final legacy = File('${Directory.systemTemp.path}/.hupuhub/store.json');
+          _baseDir = dir;
+          if (!_f.existsSync() && legacy.existsSync()) {
+            try {
+              legacy.copySync(_f.path);
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+    load();
   }
 
   static Map<String, dynamic> data = {};
@@ -47,9 +71,9 @@ final bottomStyle = ValueNotifier<String>('frosted');
 final tabSwipeProgress = ValueNotifier<double>(0);
 final bottomBarVisible = ValueNotifier<bool>(true); // 上滑隐藏底栏，下滑/停下恢复 // 左右滑切频道进度（下划线同步） // frosted 磨砂 / liquid 液态
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  Store.load();
+  await Store.init();
   bottomStyle.value = s(Store.data['bottomStyle']).isEmpty
       ? 'frosted'
       : s(Store.data['bottomStyle']);
@@ -80,6 +104,8 @@ class HupuHubApp extends StatelessWidget {
             onSurfaceVariant: Color(0xFF8A8F98),
             outline: Color(0xFFE9EAED),
             surfaceContainerHighest: Color(0xFFF0F1F3),
+            primaryContainer: Color(0xFFF0F1F3),
+            onPrimaryContainer: Color(0xFF8A8F98),
           ),
           scaffoldBackgroundColor: const Color(0xFFF4F5F7),
           dividerColor: const Color(0xFFE9EAED),
@@ -191,6 +217,8 @@ class HupuHubApp extends StatelessWidget {
             onSurfaceVariant: Color(0xFF9A9AA0),
             outline: Color(0xFF333338),
             surfaceContainerHighest: Color(0xFF2A2A2E),
+            primaryContainer: Color(0xFF2A2A2E),
+            onPrimaryContainer: Color(0xFF9A9AA0),
           ),
           scaffoldBackgroundColor: const Color(0xFF121212),
           dividerColor: const Color(0xFF2C2C30),
@@ -1613,6 +1641,23 @@ class _HomePageState extends State<HomePage> {
   List<(String, String, String)> get _chs => visibleChannels();
   List<Post> _posts = [];
   List<MatchItem> _matches = [];
+  String _matchDay = '';
+
+  /// 当天有比赛显示当天，没有显示下一个比赛日（接口从两周前排起，
+  /// 直接取前 12 场全是已结束旧比赛）。
+  (String, List<MatchItem>) _pickMatchDay(
+    List<(String, List<MatchItem>)> days,
+  ) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final (label, matches) in days) {
+      final d = DateTime.tryParse(matches.first.date);
+      if (d == null) continue;
+      final day = DateTime(d.year, d.month, d.day);
+      if (!day.isBefore(today)) return (label, matches);
+    }
+    return days.isEmpty ? ('', const []) : days.last;
+  }
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -1644,9 +1689,11 @@ class _HomePageState extends State<HomePage> {
       try {
         final days = await HupuApi.schedule(mt);
         if (mounted) {
-          setState(
-            () => _matches = days.expand((d) => d.$2).take(12).toList(),
-          );
+          final (label, matches) = _pickMatchDay(days);
+          setState(() {
+            _matchDay = label;
+            _matches = matches;
+          });
         }
       } catch (_) {}
     });
@@ -1724,11 +1771,12 @@ class _HomePageState extends State<HomePage> {
     try {
       final posts = await _fetchPage(id, tag, 0);
       var matches = <MatchItem>[];
+      var matchDay = '';
       final mt = _channelTag[id];
       if (mt != null) {
         try {
           final days = await HupuApi.schedule(mt);
-          matches = days.expand((d) => d.$2).take(12).toList();
+          (matchDay, matches) = _pickMatchDay(days);
         } catch (_) {}
       }
       if (!mounted || gen != _gen) return;
@@ -1741,6 +1789,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _posts = posts;
         _matches = matches;
+        _matchDay = matchDay;
         _loading = false;
       });
     } catch (e) {
@@ -1852,18 +1901,18 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               );
                             },
-                            child: const SizedBox(
-                              width: 52,
+                            child: SizedBox(
+                              width: 58,
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.calendar_month_outlined,
                                     color: Color(kRed),
-                                    size: 24,
+                                    size: 22,
                                   ),
-                                  SizedBox(height: 4),
-                                  Text(
+                                  const SizedBox(height: 2),
+                                  const Text(
                                     '赛程',
                                     style: TextStyle(
                                       fontSize: 13,
@@ -1871,6 +1920,16 @@ class _HomePageState extends State<HomePage> {
                                       color: Color(kRed),
                                     ),
                                   ),
+                                  if (_matchDay.isNotEmpty)
+                                    Text(
+                                      _matchDay.split(' ').first,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: Color(0xFF868D96),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -6983,10 +7042,27 @@ class _PostPageState extends State<PostPage> {
               ),
             ],
             const SizedBox(height: 8),
-            SelectableText(
-              c['content'] ?? '',
-              style: const TextStyle(fontSize: 15, height: 1.55),
-            ),
+            if ((c['content'] ?? '').isNotEmpty)
+              SelectableText(
+                c['content'] ?? '',
+                style: const TextStyle(fontSize: 15, height: 1.55),
+              ),
+            for (final img in (c['images'] ?? '')
+                .split('|')
+                .where((x) => x.isNotEmpty))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => ImagePage(img)),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: netImg(img),
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             Row(
               children: [

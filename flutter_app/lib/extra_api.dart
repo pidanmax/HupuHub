@@ -361,6 +361,12 @@ class ExtraApi {
       'uid': s(user['puid'] ?? user['uid']),
       'avatar': normUrl(s(user['header'])),
       'content': stripHtml(s(o['content'])),
+      'images': <String>[
+        ...RegExp(r'<img[^>]+(?:src|data-src)="([^"]+)"')
+            .allMatches(s(o['content']))
+            .map((x) => normUrl(x.group(1)!)),
+        ...l(o['images']).map((x) => normUrl(s(m(x)['url'] ?? x))),
+      ].where((x) => x.startsWith('http')).toSet().join('|'),
       'lights': s(
         o['allLightCount'] ?? o['lights'] ?? o['light'] ?? o['count'],
       ),

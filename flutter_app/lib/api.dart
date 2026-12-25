@@ -452,38 +452,53 @@ class HupuApi {
 
   static Future<Map<String, dynamic>> postDetail(String tid) async {
     final pp = nextData(await get('https://m.hupu.com/bbs/$tid.html'));
-    final td = m(m(pp['threadData'])['data']);
-    final modules = m(td['modules']);
-    final title = s(m(m(modules['title'])['moduleContent'])['title']);
-    final content = s(m(m(modules['content'])['moduleContent'])['content']);
-    final user = m(m(modules['user'])['moduleContent']);
+    // 接口结构已变更：旧 threadData.data.modules 不再存在，
+    // 正文/标题在 threadInfo.t_detail，作者在 threadInfo.t_author
+    //（实测 2026-12-25，旧解析导致正文与图片全空）。
+    final ti = m(pp['threadInfo']);
+    final detail = m(ti['t_detail']);
+    final author = m(ti['t_author']);
+    final basic = m(m(m(pp['threadData'])['data'])['basicInfo']);
+    final basicAuthor = m(basic['author']);
+    var title = s(detail['title']);
+    if (title.isEmpty) title = s(m(ti['t_desc'])['title']);
+    var content = s(detail['content']);
+    if (content.isEmpty) content = s(m(ti['t_desc'])['desc']);
     final repliesData = m(pp['initialRepliesData']);
     List<Map<String, String>> parseComments(dynamic arr) => l(arr)
         .map((e) {
           final o = m(e);
           final u = m(o['user']);
-          final quote = m(o['quote']);
+          final quote = m(o['quote'] ?? o['quote_info']);
+          final cImgs = <String>[
+            ...RegExp(r'<img[^>]+(?:src|data-src)="([^"]+)"')
+                .allMatches(s(o['content']))
+                .map((x) => normUrl(x.group(1)!)),
+            ...l(o['images']).map((x) => normUrl(s(m(x)['url'] ?? x))),
+          ].where((x) => x.startsWith('http')).toSet().join('|');
           return {
             'pid': s(o['pid']),
             'user': s(u['username']),
             'uid': s(u['puid'] ?? u['uid']),
             'avatar': normUrl(s(u['header'])),
             'content': stripHtml(s(o['content'])),
-            'lights': s(o['allLightCount'] ?? o['lights']),
+            'images': cImgs,
+            'lights': s(o['allLightCount'] ?? o['lights'] ?? o['light']),
             'replies': s(o['replies'] ?? o['replyNum']),
-            'time': s(u['createDt'] ?? o['createDt']),
+            'time': s(o['createDt'] ?? u['createDt']),
             'quoteUser': s(quote['username'] ?? m(quote['user'])['username']),
             'quoteContent': stripHtml(s(quote['content'])),
             'quotePid': s(quote['pid']),
             'isAuthor': (o['lz'] == true || i(o['is_lz']) == 1) ? '1' : '',
           };
         })
-        .where((c) => c['content']!.isNotEmpty)
+        .where(
+          (c) => c['content']!.isNotEmpty || (c['images'] ?? '').isNotEmpty,
+        )
         .toList();
-    final imgs = RegExp(r'<img[^>]+src="([^"]+)"')
-        .allMatches(content)
-        .map((x) => normUrl(x.group(1)!))
-        .toList();
+    final imgs = RegExp(
+      r'<img[^>]+(?:src|data-src|data-original)="([^"]+)"',
+    ).allMatches(content).map((x) => normUrl(x.group(1)!)).where((u) => u.startsWith('http')).toSet().toList();
     final links = RegExp(r'href="(https?://[^"]+)"')
         .allMatches(content)
         .map((x) => x.group(1)!)
@@ -494,10 +509,12 @@ class HupuApi {
     return {
       'title': title,
       'content': stripHtml(content),
-      'author': s(user['name']),
-      'authorUid': s(user['puid'] ?? user['uid']),
-      'avatar': normUrl(s(user['header'])),
-      'time': s(user['time']),
+      'author': s(author['username']).isEmpty
+          ? s(basicAuthor['name'])
+          : s(author['username']),
+      'authorUid': s(author['puid'] ?? basicAuthor['puid']),
+      'avatar': normUrl(s(author['header'])),
+      'time': s(detail['update']),
       'images': imgs,
       'links': links,
       'light': parseComments(repliesData['lightReplies']),
