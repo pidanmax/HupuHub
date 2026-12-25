@@ -226,6 +226,7 @@ struct ZoneDetailView: View {
                     .padding(.vertical, 12)
                     .buttonStyle(.plain)
                 }
+                .refreshable { await store.loadFirst() }
             }
         }
         .sheet(isPresented: $showNewPost) {
