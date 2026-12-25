@@ -1473,7 +1473,7 @@ class _RootPageState extends State<RootPage> {
             ? false
             : screenW >= 760;
     final rail = wide && screenW < 760;
-    final sidebarW = rail ? 72.0 : 196.0;
+    final sidebarW = rail ? 76.0 : 212.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final body = NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -1583,29 +1583,91 @@ class _RootPageState extends State<RootPage> {
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
-                                  vertical: 2,
+                                  vertical: 5,
                                 ),
                                 child: ListTile(
-                                  dense: true,
+                                  minTileHeight: 52,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  hoverColor: const Color(kRed)
+                                      .withValues(alpha: 0.07),
                                   leading: ValueListenableBuilder<int>(
                                     valueListenable: unread,
                                     builder: (_, v, __) => Badge(
                                       isLabelVisible: n == 4 && v > 0,
                                       label: Text(v > 99 ? '99+' : '$v'),
-                                      child: Icon(
-                                        _icons[n],
-                                        color: _index == n
-                                            ? const Color(kRed)
-                                            : null,
+                                      child: Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          gradient: _index == n
+                                              ? const LinearGradient(colors: [
+                                                  Color(0xFFFF3B47),
+                                                  Color(kRed),
+                                                ])
+                                              : LinearGradient(colors: dark
+                                                  ? const [
+                                                      Color(0xFF2A2A30),
+                                                      Color(0xFF1B1B20),
+                                                    ]
+                                                  : const [
+                                                      Color(0xFFF4F5F7),
+                                                      Color(0xFFE8EAEE),
+                                                    ]),
+                                          border: Border.all(
+                                            color: _index == n
+                                                ? const Color(kRed)
+                                                : (dark
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.10)
+                                                    : Colors.black
+                                                        .withValues(alpha: 0.06)),
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: _index == n
+                                                  ? const Color(kRed)
+                                                      .withValues(alpha: 0.28)
+                                                  : Colors.black
+                                                      .withValues(alpha: 0.06),
+                                              blurRadius: 6,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Icon(
+                                          _index == n
+                                              ? _iconsOn[n]
+                                              : _icons[n],
+                                          size: 21,
+                                          color: _index == n
+                                              ? Colors.white
+                                              : (dark
+                                                  ? const Color(0xFFC9CDD4)
+                                                  : const Color(0xFF4A5058)),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  title: rail ? null : Text(_labels[n]),
+                                  title: rail
+                                      ? null
+                                      : Text(_labels[n],
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: _index == n
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: _index == n
+                                                ? const Color(kRed)
+                                                : null,
+                                          )),
                                   selected: _index == n,
                                   selectedTileColor:
-                                      const Color(kRed).withValues(alpha: 0.08),
+                                      const Color(kRed).withValues(alpha: 0.20),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                                    borderRadius: BorderRadius.circular(13),
                                   ),
                                   onTap: () => _go(n),
                                 ),
@@ -1613,9 +1675,9 @@ class _RootPageState extends State<RootPage> {
                             // 选项间优雅分割：两端渐隐的发丝线
                             if (n < 5)
                               Container(
-                                height: 0.5,
+                                height: 1,
                                 margin: EdgeInsets.symmetric(
-                                    horizontal: rail ? 22 : 28, vertical: 1),
+                                    horizontal: rail ? 20 : 24, vertical: 1),
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(colors: [
                                     Colors.transparent,
@@ -3160,8 +3222,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 224,
-          mainAxisExtent: 108,
+          maxCrossAxisExtent: 260,
+          mainAxisExtent: 124,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
         ),
@@ -3186,31 +3248,19 @@ class _DiscoverPageState extends State<DiscoverPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // 封面降噪：去饱和 + 浅罩，图标不再花哨抢眼
-                  ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(<double>[
-                      0.55, 0.35, 0.10, 0, 0, //
-                      0.20, 0.70, 0.10, 0, 0, //
-                      0.20, 0.35, 0.45, 0, 0, //
-                      0, 0, 0, 1, 0,
-                    ]),
-                    child: netImg(z.logo, w: 420, h: 108),
-                  ),
-                  DecoratedBox(
+                  // 封面最初样式：原图铺满 + 底部渐变压暗
+                  netImg(z.logo, w: 520, h: 124),
+                  const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: Theme.of(context).brightness ==
-                                Brightness.dark
-                            ? const [
-                                Color(0x99000000),
-                                Color(0xCC000000),
-                              ]
-                            : const [
-                                Color(0xB3FFFFFF),
-                                Color(0xF2FFFFFF),
-                              ],
+                        colors: [
+                          Color(0x00000000),
+                          Color(0x66000000),
+                          Color(0xCC000000),
+                        ],
+                        stops: [0.35, 0.72, 1],
                       ),
                     ),
                   ),
@@ -3237,10 +3287,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).brightness ==
-                                          Brightness.dark
-                                      ? Colors.white
-                                      : const Color(0xFF191919),
+color: Colors.white,
                                 ),
                               ),
                               if (z.count.isNotEmpty)
@@ -3250,7 +3297,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 11,
-                                    color: Color(0xFF868D96),
+                                    color: Color(0xFFD6D9DE),
                                   ),
                                 ),
                             ],
@@ -4295,7 +4342,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 30,
                                         height: 1.15,
                                         fontWeight: FontWeight.w800,
-                                        color: win ? const Color(kRed) : null,
+                                        color: win ? Colors.white : const Color(0xFFA8B0BE),
                                       ),
                                     ),
                                   ],
