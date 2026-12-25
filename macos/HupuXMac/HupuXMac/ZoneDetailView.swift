@@ -26,8 +26,13 @@ final class ZoneDetailStore: ObservableObject {
     @Published var loadingMore = false
     @Published var errorMessage: String?
     @Published var isFollowed = false
+    @Published var notice: String?
+    @Published private(set) var togglingFollow = false
 
     private var cursor: String?
+    /// 切排序/刷新递增，作废在途旧排序请求；loading 中再请求则 pending 重拉
+    private var generation = 0
+    private var pendingReload = false
     let route: ZoneRoute
 
     init(route: ZoneRoute) { self.route = route }
@@ -35,42 +40,70 @@ final class ZoneDetailStore: ObservableObject {
     var hasMore: Bool { cursor != nil }
 
     func loadFirst() async {
-        guard !loading else { return }
-        loading = true
-        errorMessage = nil
-        defer { loading = false }
-        do {
-            let page = try await Deps.shared.zoneRepository.getZonePosts(
-                topicId: route.topicId, cursor: nil, sort: sort.zoneSort)
-            if sort == .reply {
-                detail = page.zoneDetail
-            }
-            var seen = Set<String>()
-            posts = page.posts.filter { seen.insert($0.tid).inserted }
-            cursor = page.nextCursor
-        } catch {
-            if posts.isEmpty { errorMessage = error.localizedDescription }
+        generation += 1
+        cursor = nil
+        guard !loading else {
+            // 在途的是旧排序：作废它，完成后按新排序重拉
+            pendingReload = true
+            return
         }
-        await loadFollowState()
+        loading = true
+        defer { loading = false }
+        repeat {
+            pendingReload = false
+            let gen = generation
+            let requestSort = sort
+            errorMessage = nil
+            do {
+                let page = try await Deps.shared.zoneRepository.getZonePosts(
+                    topicId: route.topicId, cursor: nil,
+                    sort: requestSort.zoneSort)
+                if gen == generation {
+                    if requestSort == .reply {
+                        detail = page.zoneDetail
+                    }
+                    var seen = Set<String>()
+                    posts = page.posts.filter { seen.insert($0.tid).inserted }
+                    cursor = page.nextCursor
+                }
+            } catch {
+                if gen == generation, posts.isEmpty {
+                    errorMessage = error.localizedDescription
+                }
+            }
+            if gen == generation {
+                await loadFollowState()
+            }
+        } while pendingReload
     }
 
     func loadMore() async {
-        guard !loadingMore, let current = cursor else { return }
+        guard !loading, !loadingMore, let current = cursor else { return }
+        let gen = generation
+        let requestSort = sort
         loadingMore = true
         defer { loadingMore = false }
         guard let page = try? await Deps.shared.zoneRepository.getZonePosts(
-            topicId: route.topicId, cursor: current, sort: sort.zoneSort) else { return }
+            topicId: route.topicId, cursor: current,
+            sort: requestSort.zoneSort),
+              gen == generation else { return }
         var seen = Set(posts.map(\.tid))
         posts += page.posts.filter { seen.insert($0.tid).inserted }
         cursor = page.nextCursor
     }
 
     func loadFollowState() async {
-        isFollowed = (try? await Deps.shared.followedZonesRepository
-            .isFollowed(topicId: route.topicId))?.boolValue ?? false
+        // 查询失败保留旧状态，不误报未关注
+        if let value = try? await Deps.shared.followedZonesRepository
+            .isFollowed(topicId: route.topicId) {
+            isFollowed = value.boolValue
+        }
     }
 
     func toggleFollow() async {
+        guard !togglingFollow else { return }
+        togglingFollow = true
+        defer { togglingFollow = false }
         let zone = Zone(
             topicId: route.topicId,
             topicName: detail?.name ?? route.name,
@@ -78,8 +111,13 @@ final class ZoneDetailStore: ObservableObject {
             count: "",
             cateId: 0
         )
-        try? await Deps.shared.followedZonesRepository.toggle(zone: zone)
-        await loadFollowState()
+        do {
+            try await Deps.shared.followedZonesRepository.toggle(zone: zone)
+            notice = nil
+            await loadFollowState()
+        } catch {
+            notice = "关注操作失败：\(error.localizedDescription)"
+        }
     }
 }
 
@@ -126,6 +164,7 @@ struct ZoneDetailView: View {
                     Task { await store.toggleFollow() }
                 }
                 .buttonStyle(.plain)
+                .disabled(store.togglingFollow)
                 Button { Task { await store.loadFirst() } } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -144,6 +183,13 @@ struct ZoneDetailView: View {
             .labelsHidden()
             .frame(maxWidth: 280)
             .padding(.vertical, 10)
+
+            if let notice = store.notice {
+                Text(notice)
+                    .scaledFont(12)
+                    .foregroundStyle(Color.hupuRed)
+                    .padding(.bottom, 8)
+            }
 
             if store.loading && store.posts.isEmpty {
                 Spacer()
