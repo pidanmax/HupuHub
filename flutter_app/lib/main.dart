@@ -1579,7 +1579,7 @@ class _RootPageState extends State<RootPage> {
                                 ],
                               ),
                             ),
-                            for (var n = 0; n < 6; n++)
+                            for (var n = 0; n < 6; n++) ...[
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -1610,6 +1610,22 @@ class _RootPageState extends State<RootPage> {
                                   onTap: () => _go(n),
                                 ),
                               ),
+                            // 选项间优雅分割：两端渐隐的发丝线
+                            if (n < 5)
+                              Container(
+                                height: 0.5,
+                                margin: EdgeInsets.symmetric(
+                                    horizontal: rail ? 22 : 28, vertical: 1),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(colors: [
+                                    Colors.transparent,
+                                    (dark ? Colors.white : Colors.black)
+                                        .withValues(alpha: 0.09),
+                                    Colors.transparent,
+                                  ]),
+                                ),
+                              ),
+                            ],
                             const Spacer(),
                             _SidebarAccountCard(
                               rail: rail,
@@ -1619,9 +1635,9 @@ class _RootPageState extends State<RootPage> {
                             if (!rail)
                               Padding(
                                 padding:
-                                    const EdgeInsets.fromLTRB(20, 8, 20, 2),
+                                    const EdgeInsets.fromLTRB(20, 10, 20, 0),
                                 child: Text(
-                                  '⌘/Ctrl + 1–6 切换板块 · Esc 返回',
+                                  '⌘1–6 切换 · Esc 返回',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: dark
@@ -1682,13 +1698,13 @@ class _SidebarAccountCard extends StatelessWidget {
               ? '未登录'
               : ((p['name'] ?? '').isEmpty ? '已登录' : p['name']!);
           final sub = !loggedIn
-              ? '点击登录虎扑账号'
+              ? '点击登录'
               : [
                   p['level'] ?? '',
                   if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
                 ].where((x) => x.isNotEmpty).join(' · ');
           final avatar = CircleAvatar(
-            radius: rail ? 18 : 20,
+            radius: rail ? 18 : 19,
             backgroundColor: const Color(kRed),
             backgroundImage: (p['avatar'] ?? '').isEmpty
                 ? null
@@ -1706,7 +1722,8 @@ class _SidebarAccountCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
                 onTap: onTap,
                 child: Container(
-                  padding: EdgeInsets.all(rail ? 8 : 12),
+                  padding: EdgeInsets.symmetric(
+                      horizontal: rail ? 8 : 11, vertical: rail ? 8 : 10),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
@@ -1737,7 +1754,7 @@ class _SidebarAccountCard extends StatelessWidget {
                                 child: avatar,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 9),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3059,8 +3076,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 260,
-          mainAxisExtent: 124,
+          maxCrossAxisExtent: 224,
+          mainAxisExtent: 108,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
         ),
@@ -3085,18 +3102,31 @@ class _DiscoverPageState extends State<DiscoverPage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  netImg(z.logo, w: 420, h: 124),
-                  const DecoratedBox(
+                  // 封面降噪：去饱和 + 浅罩，图标不再花哨抢眼
+                  ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(<double>[
+                      0.55, 0.35, 0.10, 0, 0, //
+                      0.20, 0.70, 0.10, 0, 0, //
+                      0.20, 0.35, 0.45, 0, 0, //
+                      0, 0, 0, 1, 0,
+                    ]),
+                    child: netImg(z.logo, w: 420, h: 108),
+                  ),
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Color(0x33000000),
-                          Color(0xCC000000),
-                        ],
-                        stops: [0.35, 0.65, 1],
+                        colors: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? const [
+                                Color(0x99000000),
+                                Color(0xCC000000),
+                              ]
+                            : const [
+                                Color(0xB3FFFFFF),
+                                Color(0xF2FFFFFF),
+                              ],
                       ),
                     ),
                   ),
@@ -3120,10 +3150,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                 z.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white
+                                      : const Color(0xFF191919),
                                 ),
                               ),
                               if (z.count.isNotEmpty)
@@ -3133,7 +3166,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 11,
-                                    color: Color(0xFFD8D8DC),
+                                    color: Color(0xFF868D96),
                                   ),
                                 ),
                             ],
