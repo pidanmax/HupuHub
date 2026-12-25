@@ -19,24 +19,28 @@ String normUrl(String u) {
   return u;
 }
 
-/// 球员照片高清版：接口 photo 常带小尺寸 OSS 缩略参数，放大到 w_800；
-/// 无参数的 hoopchina/aliyuncs 图补高清缩放参数取官方原图质量。
+/// 球员照片高清版。实测根源：photo 带 resize,m_lfit,h_88/crop,w_65
+/// 小裁切，big_photo 原图是 1920x1080 横版；旧 hdUrl 只替换 resize,w_
+/// 既去不掉 crop 小图，横版塞进 92x114 竖框 cover 后有效像素更少。
+/// 统一剥掉原 OSS 参数重新申请。
 String hdUrl(String u) {
   var url = normUrl(u);
   if (url.isEmpty) return url;
-  if (url.contains('x-oss-process')) {
-    url = url.replaceAll(RegExp(r'resize,w_\d+'), 'resize,w_800');
-    url = url.replaceAll(RegExp(r'resize,m_lfit,w_\d+'), 'resize,m_lfit,w_800');
-    if (!url.contains('resize')) {
-      url = url.replaceFirst(
-        'x-oss-process=image/',
-        'x-oss-process=image/resize,w_800/',
-      );
-    }
-    return url;
-  }
   if (url.contains('hoopchina.com.cn') || url.contains('aliyuncs.com')) {
-    return '$url${url.contains('?') ? '&' : '?'}x-oss-process=image/resize,w_800';
+    final base = url.split('?').first;
+    return '$base?x-oss-process=image/resize,m_lfit,w_800,h_800';
+  }
+  return url;
+}
+
+/// 球员详情竖版大图：按 92x114 显示框 6 倍申请居中竖裁，
+/// 保证 3x 屏 cover 后仍有富余像素。
+String portraitUrl(String u) {
+  var url = normUrl(u);
+  if (url.isEmpty) return url;
+  if (url.contains('hoopchina.com.cn') || url.contains('aliyuncs.com')) {
+    final base = url.split('?').first;
+    return '$base?x-oss-process=image/resize,m_lfit,h_684/crop,w_552,g_center';
   }
   return url;
 }
@@ -136,7 +140,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.34';
+const kAppVersion = '1.0.35';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -1693,7 +1697,7 @@ class HupuApi {
       'name': pick(['name']),
       'alias': pick(['alias', 'nick']),
       'engName': pick(['eng_name']),
-      'photo': hdUrl(pick(['big_photo', 'photo', 'bigPhoto'])),
+      'photo': portraitUrl(pick(['big_photo', 'photo', 'bigPhoto'])),
       'team': pick(['teamName']),
       'teamLogo': normUrl(pick(['teamLogoLink'])),
       'position': pick(['position']),

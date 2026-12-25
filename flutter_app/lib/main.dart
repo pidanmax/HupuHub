@@ -450,7 +450,7 @@ Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
   return Image(
     image: (w == null
             ? NetImageProvider(url)
-            : ResizeImage(NetImageProvider(url), width: (w * 2).toInt()))
+            : ResizeImage(NetImageProvider(url), width: (w * 3).toInt()))
         as ImageProvider<Object>,
     width: w,
     height: h,

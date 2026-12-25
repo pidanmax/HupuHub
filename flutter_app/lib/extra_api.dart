@@ -1776,10 +1776,10 @@ class ExtraApi {
           return {
             'id': s(o['playerId']),
             'name': s(o['player_name']),
-            'avatar': normUrl(
-              s(o['player_header']).isEmpty
-                  ? s(o['player_header_big'])
-                  : s(o['player_header']),
+            'avatar': hdUrl(
+              s(o['player_header_big']).isEmpty
+                  ? s(o['player_header'])
+                  : s(o['player_header_big']),
             ),
             'number': s(o['number']),
             'position': s(o['position']),
@@ -1854,7 +1854,7 @@ class ExtraApi {
             return {
               'id': s(o['playerId']),
               'name': s(o['playerName']),
-              'avatar': normUrl(s(o['playerAvatarUrl'])),
+              'avatar': hdUrl(s(o['playerAvatarUrl'])),
               'age': s(o['age']),
               'cells': l(o['seasonSalaryInfos']).map((c) {
                 final cell = m(c);
