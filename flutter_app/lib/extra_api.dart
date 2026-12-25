@@ -498,6 +498,30 @@ class ExtraApi {
     }
   }
 
+  /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
+  static Future<void> recommendThread(String tid, String fid, bool on) async {
+    if (!loggedIn) throw Exception('请先登录');
+    final root = m(
+      jsonDecode(
+        await _req(
+          'POST',
+          'https://bbs.hupu.com/pcmapi/pc/bbs/v1/thread/recommend',
+          jsonBody: {
+            'tid': int.tryParse(tid) ?? 0,
+            'fid': int.tryParse(fid) ?? 0,
+            'recommendStatus': on ? 1 : 0,
+          },
+          referer: 'https://bbs.hupu.com/$tid.html',
+          origin: 'https://bbs.hupu.com',
+        ),
+      ),
+    );
+    final code = i(root['code']);
+    if (code != 1 && code != 200) {
+      throw Exception(s(root['msg']).isEmpty ? '点赞失败' : s(root['msg']));
+    }
+  }
+
   // ---------- 联赛榜单（44 联赛，对齐 Mac LeagueFeeds/LeagueData） ----------
   // (id, 名称, 懂球帝 dataID, 分类)
   static const leagues = <(String, String, int, String)>[

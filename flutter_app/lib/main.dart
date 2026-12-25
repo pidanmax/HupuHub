@@ -2078,7 +2078,22 @@ class _SchedulePageState extends State<SchedulePage> {
                 child: Builder(
                   builder: (_) {
                     final rows = <Widget>[];
-                    for (final (label, matches) in _days) {
+                    // 优先当天比赛，当天没有显示下一个比赛日：
+                    // 接口从两周前排起，直接顺序排首组是旧比赛；
+                    // 轮转到目标比赛日打头，其后未来、再过去，全部仍可达。
+                    final now = DateTime.now();
+                    final today = DateTime(now.year, now.month, now.day);
+                    var start = _days.indexWhere((d) {
+                      final t = d.$2.first.startTime;
+                      if (t == null) return false;
+                      return !DateTime(t.year, t.month, t.day).isBefore(today);
+                    });
+                    if (start < 0) start = _days.isEmpty ? 0 : _days.length - 1;
+                    final ordered = [
+                      ..._days.skip(start),
+                      ..._days.take(start),
+                    ];
+                    for (final (label, matches) in ordered) {
                       rows.add(sectionTitle(label));
                       rows.addAll(matches.map((m) => MatchCard(m)));
                     }
@@ -6836,22 +6851,79 @@ class _PostPageState extends State<PostPage> {
   final Set<String> _expanded = {};
   final Set<String> _liked = {};
   final _replyCtrl = TextEditingController();
+  final _replyFocus = FocusNode();
   Map<String, String>? _replyTarget;
   bool _sending = false;
+  bool _postLiked = false;
+  bool _liking = false;
   String _fid = '';
   String _topicId = '';
+  // 回复栏上滑隐藏、停下显现（与悬浮底栏同一套逻辑）
+  final _barVisible = ValueNotifier<bool>(true);
+  Timer? _barTimer;
+
+  bool get _barPinned =>
+      _replyFocus.hasFocus ||
+      _replyCtrl.text.trim().isNotEmpty ||
+      _replyTarget != null;
+
+  void _showBar() {
+    _barTimer?.cancel();
+    _barVisible.value = true;
+  }
 
   @override
   void initState() {
     super.initState();
     recordHistory(widget.post);
+    _replyFocus.addListener(() {
+      if (_replyFocus.hasFocus) _showBar();
+    });
     _load();
   }
 
   @override
   void dispose() {
+    _barTimer?.cancel();
+    _barVisible.dispose();
+    _replyFocus.dispose();
     _replyCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _togglePostLike() async {
+    if (_liking) return;
+    if (!ExtraApi.loggedIn) {
+      snack(context, '请先登录');
+      return;
+    }
+    setState(() => _liking = true);
+    try {
+      await ExtraApi.recommendThread(widget.post.tid, _fid, !_postLiked);
+      if (!mounted) return;
+      setState(() {
+        _postLiked = !_postLiked;
+        _liking = false;
+      });
+      snack(context, _postLiked ? '已点赞' : '已取消点赞');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _liking = false);
+        snack(context, '点赞失败：$e');
+      }
+    }
+  }
+
+  Future<void> _sharePost() async {
+    final title = s(_detail?['title']).isEmpty
+        ? widget.post.title
+        : s(_detail?['title']);
+    await Clipboard.setData(
+      ClipboardData(
+        text: '$title\nhttps://bbs.hupu.com/${widget.post.tid}.html',
+      ),
+    );
+    if (mounted) snack(context, '链接已复制，可粘贴分享');
   }
 
   Future<void> _load() async {
@@ -7160,7 +7232,11 @@ class _PostPageState extends State<PostPage> {
                 ),
                 const SizedBox(width: 18),
                 InkWell(
-                  onTap: () => setState(() => _replyTarget = c),
+                  onTap: () {
+                    setState(() => _replyTarget = c);
+                    _showBar();
+                    _replyFocus.requestFocus();
+                  },
                   child: const Row(
                     children: [
                       Icon(
@@ -7238,19 +7314,8 @@ class _PostPageState extends State<PostPage> {
     }
     return SwipeBack(
       child: Scaffold(
-        appBar: topBar(
-          context,
-          '帖子',
-          actions: [
-            IconButton(
-              icon: Icon(
-                _faved ? Icons.star : Icons.star_border,
-                color: _faved ? const Color(kRed) : null,
-              ),
-              onPressed: _toggleFav,
-            ),
-          ],
-        ),
+        appBar: topBar(context, '帖子'),
+        extendBody: true,
         body: d == null
             ? (_error != null ? errorRetry(_error!, _load) : skeletonList())
             : RefreshIndicator(
@@ -7261,13 +7326,30 @@ class _PostPageState extends State<PostPage> {
                     if (n.metrics.pixels > n.metrics.maxScrollExtent - 600) {
                       _loadMoreComments();
                     }
+                    // 回复栏上滑隐藏、下滑恢复，滑动停下再次出现；
+                    // 输入中/已输入/回复某楼时钉住不藏。
+                    if (n.metrics.axis == Axis.vertical) {
+                      if (n is UserScrollNotification) {
+                        if (n.direction == ScrollDirection.reverse &&
+                            !_barPinned) {
+                          _barVisible.value = false;
+                        } else if (n.direction == ScrollDirection.forward) {
+                          _barVisible.value = true;
+                        }
+                      }
+                      _barTimer?.cancel();
+                      _barTimer = Timer(
+                        const Duration(milliseconds: 800),
+                        () => _barVisible.value = true,
+                      );
+                    }
                     return false;
                   },
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
                     ),
-                    padding: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.only(bottom: 112),
                     children: [
                       Card(
                         child: Padding(
@@ -7422,74 +7504,235 @@ class _PostPageState extends State<PostPage> {
                   ),
                 ),
               ),
-        bottomNavigationBar: SafeArea(
-          top: false,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border(
-                top: BorderSide(
-                  color: Theme.of(context).dividerColor,
-                  width: 0.5,
-                ),
+        bottomNavigationBar: _replyBar(),
+      ),
+    );
+  }
+
+  Widget _barAction(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    bool active = false,
+  }) {
+    final color = active
+        ? const Color(kRed)
+        : Theme.of(context).colorScheme.onSurface;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 23, color: color),
+            const SizedBox(height: 1),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.1,
+                color: color,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_replyTarget != null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '回复 @${_replyTarget!['user']}：${_replyTarget!['content']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF868D96),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 悬浮玻璃回复栏：与悬浮底栏同款磨砂/液态玻璃（跟随设置），
+  /// 写评胶囊 + 评论/点赞/收藏/分享，上滑隐藏、停下显现。
+  Widget _replyBar() {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ValueListenableBuilder<bool>(
+      valueListenable: _barVisible,
+      builder: (_, visible, child) => AnimatedSlide(
+        offset: visible ? Offset.zero : const Offset(0, 1.7),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: const Duration(milliseconds: 240),
+          child: IgnorePointer(ignoring: !visible, child: child),
+        ),
+      ),
+      child: ValueListenableBuilder<String>(
+        valueListenable: bottomStyle,
+        builder: (_, style, __) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: style == 'liquid' ? 28 : 18,
+                  sigmaY: style == 'liquid' ? 28 : 18,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+                  decoration: BoxDecoration(
+                    color: style == 'liquid'
+                        ? null
+                        : (dark ? Colors.black : Colors.white).withValues(
+                            alpha: 0.82,
                           ),
-                        ),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: Colors.white.withValues(
+                        alpha: style == 'liquid' ? 0.65 : 0.35,
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () => setState(() => _replyTarget = null),
+                      width: style == 'liquid' ? 1.2 : 1,
+                    ),
+                    gradient: style == 'liquid'
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withValues(alpha: 0.35),
+                              Colors.white.withValues(alpha: 0.05),
+                              const Color(kRed).withValues(alpha: 0.08),
+                            ],
+                          )
+                        : null,
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
                       ),
                     ],
                   ),
-                Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.emoji_emotions_outlined),
-                      tooltip: '虎扑表情',
-                      onPressed: () => showEmojiPicker(context, _replyCtrl),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: _replyCtrl,
-                        minLines: 1,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          hintText: _replyTarget == null
-                              ? '写回复…'
-                              : '回复 @${_replyTarget!['user']}…',
-                          isDense: true,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide.none,
-                          ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_replyTarget != null)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '回复 @${_replyTarget!['user']}：${_replyTarget!['content']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFF868D96),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close, size: 16),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () =>
+                                  setState(() => _replyTarget = null),
+                            ),
+                          ],
                         ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _replyCtrl,
+                        builder: (_, value, __) {
+                          final typing =
+                              value.text.trim().isNotEmpty ||
+                              _replyTarget != null;
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _replyCtrl,
+                                  focusNode: _replyFocus,
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  decoration: InputDecoration(
+                                    hintText: _replyTarget == null
+                                        ? '写评…'
+                                        : '回复 @${_replyTarget!['user']}…',
+                                    prefixIcon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    prefixIconConstraints:
+                                        const BoxConstraints(
+                                          minWidth: 36,
+                                          minHeight: 0,
+                                        ),
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: dark
+                                        ? Colors.white.withValues(alpha: 0.12)
+                                        : Colors.white.withValues(alpha: 0.75),
+                                    contentPadding:
+                                        const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 11,
+                                        ),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(999),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              if (typing) ...[
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.emoji_emotions_outlined,
+                                  ),
+                                  tooltip: '虎扑表情',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () =>
+                                      showEmojiPicker(context, _replyCtrl),
+                                ),
+                                FilledButton(
+                                  onPressed: _sending ? null : _sendReply,
+                                  child: Text(_sending ? '发送中' : '发送'),
+                                ),
+                              ] else ...[
+                                _barAction(
+                                  Icons.chat_bubble_outline,
+                                  '${widget.post.replies > 0 ? widget.post.replies : _comments.length}',
+                                  () {
+                                    _showBar();
+                                    _replyFocus.requestFocus();
+                                  },
+                                ),
+                                _barAction(
+                                  _postLiked
+                                      ? Icons.thumb_up
+                                      : Icons.thumb_up_outlined,
+                                  '${widget.post.recommend + (_postLiked ? 1 : 0)}',
+                                  _togglePostLike,
+                                  active: _postLiked,
+                                ),
+                                _barAction(
+                                  _faved ? Icons.star : Icons.star_border,
+                                  '收藏',
+                                  () {
+                                    _toggleFav();
+                                    snack(
+                                      context,
+                                      _faved ? '已收藏' : '已取消收藏',
+                                    );
+                                  },
+                                  active: _faved,
+                                ),
+                                _barAction(
+                                  Icons.share_outlined,
+                                  '分享',
+                                  _sharePost,
+                                ),
+                              ],
+                            ],
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _sending ? null : _sendReply,
-                      child: Text(_sending ? '发送中' : '发送'),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
         ),
