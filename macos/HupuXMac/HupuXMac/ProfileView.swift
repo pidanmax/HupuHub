@@ -21,12 +21,18 @@ final class ProfileStore: ObservableObject {
             profile = nil
             return
         }
+        let requestUid = Session.shared.uid
+        // 换账号后先清旧资料，避免短暂显示上一个账号
+        if profile?.uid != requestUid { profile = nil }
         loading = true
         errorMessage = nil
         defer { loading = false }
         do {
-            profile = try await Deps.shared.profileRepository.fetchProfile()
+            let fetched = try await Deps.shared.profileRepository.fetchProfile()
+            guard Session.shared.uid == requestUid else { return }
+            profile = fetched
         } catch {
+            guard Session.shared.uid == requestUid else { return }
             errorMessage = error.localizedDescription
         }
         await Session.shared.refreshUnreadCount()
@@ -56,7 +62,8 @@ struct ProfileView: View {
                 PostDetailView(tid: tid)
             }
         }
-        .task(id: session.isLoggedIn) { await store.load() }
+        // id 用 uid：A→B 换账号（isLoggedIn 不变）也会重新拉资料
+        .task(id: session.uid) { await store.load() }
         .sheet(isPresented: $showLogin) {
             VStack(spacing: 0) {
                 HStack {
@@ -94,7 +101,7 @@ struct ProfileView: View {
                         showCookieLogin = false
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!cookieDraft.contains("u="))
+                    .disabled(!Session.hasLoginCookieSegment(cookieDraft))
                 }
             }
             .padding(20)
@@ -131,6 +138,7 @@ struct ProfileView: View {
                 profileCard
                 if let uid = store.profile?.uid ?? session.uid {
                     menuCard(uid: uid)
+                        .id(uid)   // 换账号重建子列表入口，不带旧 uid
                 }
                 Button(role: .destructive) {
                     session.logout()
@@ -373,7 +381,9 @@ struct UserThreadListView: View {
         defer { loading = false }
         guard let page = try? await Deps.shared.desktopScraper
             .fetchThreadList(uid: uid, maxTime: reset ? 0 : maxTime) else { return }
-        items = reset ? page.threads : items + page.threads
+        var seen: Set<Int64> = Set(reset ? [] : items.map(\.tid))
+        let fresh = page.threads.filter { seen.insert($0.tid).inserted }
+        items = reset ? fresh : items + fresh
         maxTime = page.nextMaxTime
         hasMore = page.hasMore
     }
@@ -454,7 +464,9 @@ struct UserReplyListView: View {
         defer { loading = false }
         guard let page = try? await Deps.shared.desktopScraper
             .fetchReplyList(uid: uid, maxTime: reset ? 0 : maxTime) else { return }
-        items = reset ? page.replies : items + page.replies
+        var seen: Set<Int64> = Set(reset ? [] : items.map(\.pid))
+        let fresh = page.replies.filter { seen.insert($0.pid).inserted }
+        items = reset ? fresh : items + fresh
         maxTime = page.maxTime
         hasMore = page.hasMore
     }
@@ -511,7 +523,8 @@ struct UserRecommendListView: View {
         defer { loadingMore = false; loading = false }
         guard let list = try? await Deps.shared.desktopScraper
             .fetchRecommendList(uid: uid, page: page) else { return }
-        items += list
+        var seen = Set(items.map(\.tid))
+        items += list.filter { seen.insert($0.tid).inserted }
         hasMore = !list.isEmpty
         page += 1
     }
@@ -559,7 +572,9 @@ struct UserFavoriteListView: View {
         defer { loading = false }
         guard let page = try? await Deps.shared.profileRepository
             .fetchFavoriteList(maxTime: reset ? 0 : maxTime) else { return }
-        items = reset ? page.threads : items + page.threads
+        var seen: Set<Int64> = Set(reset ? [] : items.map(\.tid))
+        let fresh = page.threads.filter { seen.insert($0.tid).inserted }
+        items = reset ? fresh : items + fresh
         maxTime = page.nextMaxTime
         hasMore = page.hasMore
     }
@@ -583,6 +598,7 @@ struct MessageView: View {
     @State private var hasMore = false
     @State private var loading = true
     @State private var loadingMore = false
+    @State private var generation = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -686,25 +702,45 @@ struct MessageView: View {
         .padding(.vertical, 4)
     }
 
+    private static func messageKey(_ item: MessageItem) -> String {
+        "\(item.msgType)/\(item.tid)/\(item.pid)/\(item.updateTime)"
+    }
+
     private func reload() async {
+        generation += 1
+        let gen = generation
+        let tab = selected
         loading = true
         items = []
-        defer { loading = false }
+        hasMore = false
+        pageStr = nil
+        defer { if gen == generation { loading = false } }
         guard let page = try? await Deps.shared.messageRepository
-            .fetchMessages(tabKey: selected, pageStr: nil) else { return }
-        items = page.items
+            .fetchMessages(tabKey: tab, pageStr: nil),
+              gen == generation else { return }
+        var seen = Set<String>()
+        items = page.items.filter {
+            seen.insert(Self.messageKey($0)).inserted
+        }
         hasMore = page.hasNextPage
         pageStr = page.nextPageStr
         await Session.shared.refreshUnreadCount()
     }
 
     private func loadMore() async {
-        guard !loadingMore, hasMore, let current = pageStr else { return }
+        guard !loading, !loadingMore, hasMore,
+              let current = pageStr else { return }
+        let gen = generation
+        let tab = selected
         loadingMore = true
         defer { loadingMore = false }
         guard let page = try? await Deps.shared.messageRepository
-            .fetchMessages(tabKey: selected, pageStr: current) else { return }
-        items += page.items
+            .fetchMessages(tabKey: tab, pageStr: current),
+              gen == generation else { return }
+        var seen = Set(items.map(Self.messageKey))
+        items += page.items.filter {
+            seen.insert(Self.messageKey($0)).inserted
+        }
         hasMore = page.hasNextPage
         pageStr = page.nextPageStr
     }

@@ -28,6 +28,10 @@ final class PostDetailStore: ObservableObject {
     @Published var replyTarget: Comment?
     @Published var sendingReply = false
     @Published var notice: String?
+    /// 写操作 in-flight 标记，防连点/回车重复提交
+    @Published private(set) var collecting = false
+    @Published private(set) var recommending = false
+    @Published private(set) var likingPids: Set<String> = []
 
     private var commentPage = 1
     let tid: String
@@ -78,7 +82,10 @@ final class PostDetailStore: ObservableObject {
     var isLoggedIn: Bool { Deps.shared.cookieStorage.isLoggedIn }
 
     func toggleCollect() async {
-        guard requireLogin(), let tidValue = Int64(tid) else { return }
+        guard !collecting, requireLogin(),
+              let tidValue = Int64(tid) else { return }
+        collecting = true
+        defer { collecting = false }
         do {
             if isCollected {
                 try await Deps.shared.desktopScraper.uncollectThread(tid: tidValue)
@@ -93,6 +100,9 @@ final class PostDetailStore: ObservableObject {
     }
 
     func toggleRecommend() async {
+        guard !recommending else { return }
+        recommending = true
+        defer { recommending = false }
         guard requireLogin(), let tidValue = Int64(tid),
               let fidValue = Int64(detail?.fid ?? "") else {
             if isLoggedIn { notice = "缺少版块信息，无法推荐" }
@@ -110,7 +120,10 @@ final class PostDetailStore: ObservableObject {
     }
 
     func toggleLike(_ comment: Comment) async {
-        guard requireLogin(), let tidValue = Int64(tid) else { return }
+        guard !likingPids.contains(comment.pid),
+              requireLogin(), let tidValue = Int64(tid) else { return }
+        likingPids.insert(comment.pid)
+        defer { likingPids.remove(comment.pid) }
         let pid = Int64(comment.pid) ?? 0
         let puid = Int64(comment.authorPuid) ?? 0
         let fid = Int64(detail?.fid ?? "") ?? 0
@@ -130,6 +143,8 @@ final class PostDetailStore: ObservableObject {
     }
 
     func submitReply() async {
+        // 回车连按/连点按钮时只发一次
+        guard !sendingReply else { return }
         let content = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty, requireLogin(), let detail else { return }
         sendingReply = true
@@ -143,9 +158,16 @@ final class PostDetailStore: ObservableObject {
             replyDraft = ""
             replyTarget = nil
             notice = "回复已发布"
-            // 重新拉取让新回复出现在列表里
-            self.detail = nil
-            await load()
+            // 不整页重拉（会丢已加载分页/滚动位置）：只刷新详情元数据，
+            // 把首屏里没见过的新楼层并入现有列表；刷新失败保留旧 detail。
+            if let refreshed = try? await Deps.shared.hupuScraper
+                .fetchPost(tid: tid) {
+                self.detail = refreshed
+                isRecommended = refreshed.isRecommended
+                var seen = Set(comments.map(\.pid))
+                comments += refreshed.initialReplies
+                    .filter { seen.insert($0.pid).inserted }
+            }
         } catch {
             notice = "回复失败，草稿已保留：\(error.localizedDescription)"
         }
@@ -191,12 +213,14 @@ struct PostDetailView: View {
                     Image(systemName: store.isCollected ? "star.fill" : "star")
                 }
                 .buttonStyle(.plain)
+                .disabled(store.collecting)
                 .help(store.isCollected ? "取消收藏" : "收藏")
                 Button { Task { await store.toggleRecommend() } } label: {
                     Image(systemName: store.isRecommended
                           ? "hand.thumbsup.fill" : "hand.thumbsup")
                 }
                 .buttonStyle(.plain)
+                .disabled(store.recommending)
                 .help(store.isRecommended ? "取消推荐" : "推荐")
                 Button {
                     if let url = URL(string: "https://bbs.hupu.com/\(store.tid).html") {

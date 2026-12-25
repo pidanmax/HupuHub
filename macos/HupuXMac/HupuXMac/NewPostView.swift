@@ -93,6 +93,8 @@ struct NewPostView: View {
             }
         }
         .frame(width: 640, height: 560)
+        // 上传/发布中禁止滑动/点击外部误关丢草稿
+        .interactiveDismissDisabled(isBusy)
         .fileImporter(isPresented: $showImageImporter,
                       allowedContentTypes: [.image],
                       allowsMultipleSelection: true) { result in
@@ -136,7 +138,10 @@ struct NewPostView: View {
                             .frame(width: 110, height: 82)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             Button {
-                                imageUrls.remove(at: index)
+                                // 按值删首个匹配，避免列表变化后 index 越界/误删
+                                if let target = imageUrls.firstIndex(of: url) {
+                                    imageUrls.remove(at: target)
+                                }
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.white, .black.opacity(0.5))
@@ -207,6 +212,7 @@ struct NewPostView: View {
     }
 
     private func uploadImages(_ urls: [URL]) async {
+        guard !uploadingImages, !posting else { return }
         uploadingImages = true
         errorText = nil
         defer { uploadingImages = false }
@@ -224,6 +230,7 @@ struct NewPostView: View {
     }
 
     private func uploadVideo(_ url: URL) async {
+        guard !uploadingVideo, !posting else { return }
         uploadingVideo = true
         videoProgress = 0
         errorText = nil
@@ -247,6 +254,7 @@ struct NewPostView: View {
     }
 
     private func post() async {
+        guard !isBusy else { return }
         posting = true
         errorText = nil
         defer { posting = false }
