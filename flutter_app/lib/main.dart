@@ -2493,18 +2493,22 @@ class _ZonePageState extends State<ZonePage> {
                     ),
                     padding: const EdgeInsets.only(bottom: 96),
                     children: [
-                      // 专区官方头部
-                      Card(
+                      // 专区官方头部：白底通栏
+                      Container(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF1C1C1E)
+                            : Colors.white,
+                        margin: const EdgeInsets.only(bottom: 8),
                         child: Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
                           child: Row(
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(14),
                                 child: netImg(
                                   _info['logo'] ?? widget.zone.logo,
-                                  w: 60,
-                                  h: 60,
+                                  w: 64,
+                                  h: 64,
                                 ),
                               ),
                               const SizedBox(width: 14),
@@ -2529,9 +2533,13 @@ class _ZonePageState extends State<ZonePage> {
                                           color: Color(0xFF757B85),
                                         ),
                                       ),
+                                    const SizedBox(height: 4),
                                     Text(
                                       '关注 ${_info['followed'] ?? ''} · 帖子 ${_info['threads'] ?? ''}',
-                                      style: const TextStyle(fontSize: 12),
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: Color(0xFF757B85),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -2557,6 +2565,7 @@ class _ZonePageState extends State<ZonePage> {
                           ),
                         ),
                       ),
+                      sectionTitle('最新帖子'),
                       ..._posts.map((p) => PostCard(p)),
                       Padding(
                         padding: const EdgeInsets.all(20),
