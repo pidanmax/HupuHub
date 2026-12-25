@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,15 +18,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.hupux.data.model.HotItem
 import com.hupux.data.model.MatchItem
 import com.hupux.data.model.Post
@@ -40,6 +47,7 @@ import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,6 +100,13 @@ fun HomeScreen(
         HomeContentCache.channel = next
     }
 
+    // 刷新当前频道并回顶部（↻ 按钮与双击当前频道标签共用；
+    // 各频道内容收到 pendingRefresh 后自行 animateScrollToItem(0)）
+    fun refreshCurrent() {
+        HomeContentCache.pendingRefresh.add(channel.id)
+        reloadKey++
+    }
+
     // 当前频道被隐藏时切回 NBA（核心频道不可隐藏，NBA 始终可见）
     LaunchedEffect(visibleChannels) {
         if (channel !in visibleChannels) selectChannel(HomeChannel.NBA)
@@ -119,7 +134,8 @@ fun HomeScreen(
                 visibleChannels = visibleChannels,
                 selected = channel,
                 onSelect = { selectChannel(it) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                onReselect = { refreshCurrent() }
             )
             IconButton(
                 onClick = { showChannelManage = true },
@@ -128,10 +144,7 @@ fun HomeScreen(
                 Text("☰", fontSize = 15.sp, color = TextPrimary)
             }
             IconButton(
-                onClick = {
-                    HomeContentCache.pendingRefresh.add(channel.id)
-                    reloadKey++
-                },
+                onClick = { refreshCurrent() },
                 modifier = Modifier.size(28.dp)
             ) {
                 Text("↻", fontSize = 16.sp, color = TextPrimary)
@@ -157,8 +170,9 @@ fun HomeScreen(
         AnimatedContent(
             targetState = channel,
             transitionSpec = {
-                (fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 24 })
-                    .togetherWith(fadeOut(tween(160)))
+                // 只做短淡入淡出：整列滑动会对整个 LazyColumn 做图层变换，
+                // 且过渡期间新旧两列同时绘制，Windows 上切换频道明显掉帧
+                fadeIn(tween(150)).togetherWith(fadeOut(tween(100)))
             },
             label = "homeChannelContent",
             modifier = Modifier.weight(1f)
@@ -223,12 +237,14 @@ private fun LoadMoreEffect(
     val latestOnLoadMore by rememberUpdatedState(onLoadMore)
     LaunchedEffect(listState, hasMore, loadingMore) {
         if (!hasMore || loadingMore) return@LaunchedEffect
+        // distinctUntilChanged：滚动每帧 layoutInfo 都变，但只在末个可见项
+        // 下标变化时才处理，避免每帧分配 Pair + 走 collect
         snapshotFlow {
             val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            last to info.totalItemsCount
-        }.collect { (last, total) ->
-            if (total > 0 && last >= total - 3) latestOnLoadMore()
+            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+        }.distinctUntilChanged().collect { (last, total) ->
+            // 提前 8 项预取：快速滚动时在撞到底部（转圈+等网络）之前就把下一页拉回来
+            if (total > 0 && last >= total - 8) latestOnLoadMore()
         }
     }
 }
@@ -262,13 +278,17 @@ private fun RecommendContent(
     var posts by remember { mutableStateOf(HomeContentCache.recommendPosts) }
     var hasMore by remember { mutableStateOf(HomeContentCache.recommendHasMore) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     suspend fun load(reset: Boolean) {
-        if (reset) loading = posts.isEmpty() else loadingMore = true
+        if (reset) {
+            loading = posts.isEmpty()
+            refreshing = true
+        } else loadingMore = true
         error = null
         try {
             // 与 Mac 版一致：移动端推荐流，首次 3 批、翻页 2 批，失败自动网页兜底
@@ -285,22 +305,43 @@ private fun RecommendContent(
             HomeContentCache.recommendPosts = posts
             HomeContentCache.recommendHasMore = hasMore
             if (posts.isEmpty()) error = "暂时没有推荐内容"
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            refreshing = false
+            throw e
+        } catch (e: Exception) {
             if (posts.isEmpty()) error = e.message ?: "加载失败"
             hasMore = false
         }
         loading = false
         loadingMore = false
+        refreshing = false
     }
 
     LaunchedEffect(reloadKey) {
         val refresh = HomeContentCache.pendingRefresh.remove(HomeChannel.RECOMMEND.id)
-        if (posts.isEmpty() || refresh) load(reset = true)
+        if (posts.isEmpty() || refresh) {
+            if (refresh && posts.isNotEmpty()) {
+                scope.launch { runCatching { listState.animateScrollToItem(0) } }
+            }
+            load(reset = true)
+        }
     }
     LoadMoreEffect(listState, hasMore, loadingMore || loading) {
-        scope.launch { load(reset = false) }
+        // 同步置位再 launch：否则协程真正运行前 collect 多次触发会并发拉多页
+        if (!loadingMore && !loading) {
+            loadingMore = true
+            scope.launch { load(reset = false) }
+        }
     }
 
+    PullRefreshContainer(
+        refreshing = refreshing && posts.isNotEmpty(),
+        atTop = {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+        },
+        onRefresh = { if (!refreshing && !loading) scope.launch { load(reset = true) } }
+    ) {
     HomeListScaffold(
         loading = loading && posts.isEmpty(),
         error = if (posts.isEmpty()) error else null,
@@ -313,13 +354,14 @@ private fun RecommendContent(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(posts, key = { _, post -> post.tid }) { index, post ->
+            itemsIndexed(posts, key = { _, post -> post.tid }, contentType = { _, _ -> "post" }) { index, post ->
                 PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick)
             }
             if (hasMore) {
-                item(key = "load-more") { LoadMoreFooter() }
+                item(key = "load-more", contentType = "footer") { LoadMoreFooter() }
             }
         }
+    }
     }
 }
 
@@ -333,28 +375,48 @@ private fun HotContent(
 ) {
     var hotItems by remember { mutableStateOf(HomeContentCache.hotItems) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     suspend fun load() {
         loading = hotItems.isEmpty()
+        refreshing = true
         error = null
         try {
             val seen = mutableSetOf<Long>()
             hotItems = homeRepo.getHotItems().filter { seen.add(it.tagId) }
             HomeContentCache.hotItems = hotItems
             if (hotItems.isEmpty()) error = "暂时没有热榜内容"
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            refreshing = false
+            throw e
+        } catch (e: Exception) {
             if (hotItems.isEmpty()) error = e.message ?: "加载失败"
         }
         loading = false
+        refreshing = false
     }
 
     LaunchedEffect(reloadKey) {
         val refresh = HomeContentCache.pendingRefresh.remove(HomeChannel.HOT.id)
-        if (hotItems.isEmpty() || refresh) load()
+        if (hotItems.isEmpty() || refresh) {
+            if (refresh && hotItems.isNotEmpty()) {
+                scope.launch { runCatching { listState.animateScrollToItem(0) } }
+            }
+            load()
+        }
     }
 
+    PullRefreshContainer(
+        refreshing = refreshing && hotItems.isNotEmpty(),
+        atTop = {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+        },
+        onRefresh = { if (!refreshing && !loading) scope.launch { load() } }
+    ) {
     HomeListScaffold(
         loading = loading && hotItems.isEmpty(),
         error = if (hotItems.isEmpty()) error else null,
@@ -362,16 +424,18 @@ private fun HotContent(
         onRetry = { scope.launch { load() } }
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(hotItems, key = { _, item -> item.tagId }) { index, item ->
+            itemsIndexed(hotItems, key = { _, item -> item.tagId }, contentType = { _, _ -> "hot" }) { index, item ->
                 HotItemCard(item, alternate = index % 2 == 1) {
                     onTopicClick(item.tagId, item.tagName)
                 }
             }
         }
+    }
     }
 }
 
@@ -391,6 +455,7 @@ private fun NewsContent(
         mutableStateOf(HomeContentCache.newsHasMore[channel] ?: false)
     }
     var loading by remember(channel) { mutableStateOf(false) }
+    var refreshing by remember(channel) { mutableStateOf(false) }
     var loadingMore by remember(channel) { mutableStateOf(false) }
     var error by remember(channel) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -414,7 +479,10 @@ private fun NewsContent(
     }
 
     suspend fun load(reset: Boolean) {
-        if (reset) loading = items.isEmpty() else loadingMore = true
+        if (reset) {
+            loading = items.isEmpty()
+            refreshing = true
+        } else loadingMore = true
         error = null
         val tagCode = channel.newsTagCode
         try {
@@ -441,7 +509,10 @@ private fun NewsContent(
                 }
             }
             if (items.isEmpty()) error = "暂无资讯"
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            refreshing = false
+            throw e
+        } catch (e: Exception) {
             if (reset && items.isEmpty()) {
                 // 资讯接口失败：改走 shared 专区帖子兜底，兜底也失败才报错
                 runCatching { loadFromZone(reset = true) }
@@ -455,16 +526,34 @@ private fun NewsContent(
         }
         loading = false
         loadingMore = false
+        refreshing = false
     }
 
     LaunchedEffect(channel, reloadKey) {
         val refresh = HomeContentCache.pendingRefresh.remove(channel.id)
-        if (items.isEmpty() || refresh) load(reset = true)
+        if (items.isEmpty() || refresh) {
+            if (refresh && items.isNotEmpty()) {
+                scope.launch { runCatching { listState.animateScrollToItem(0) } }
+            }
+            load(reset = true)
+        }
     }
     LoadMoreEffect(listState, hasMore, loadingMore || loading) {
-        scope.launch { load(reset = false) }
+        // 同步置位再 launch：否则协程真正运行前 collect 多次触发会并发拉多页
+        if (!loadingMore && !loading) {
+            loadingMore = true
+            scope.launch { load(reset = false) }
+        }
     }
 
+    PullRefreshContainer(
+        refreshing = refreshing && items.isNotEmpty(),
+        atTop = {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+        },
+        onRefresh = { if (!refreshing && !loading) scope.launch { load(reset = true) } }
+    ) {
     HomeListScaffold(
         loading = loading && items.isEmpty(),
         error = if (items.isEmpty()) error else null,
@@ -477,13 +566,14 @@ private fun NewsContent(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(items, key = { _, item -> item.key }) { index, item ->
+            itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, _ -> "news" }) { index, item ->
                 HomeNewsCard(item, alternate = index % 2 == 1) { onPostClick(item.tid) }
             }
             if (hasMore) {
-                item(key = "load-more") { LoadMoreFooter() }
+                item(key = "load-more", contentType = "footer") { LoadMoreFooter() }
             }
         }
+    }
     }
 }
 
@@ -499,6 +589,7 @@ private fun WalkingContent(
     var posts by remember { mutableStateOf(HomeContentCache.walkingPosts) }
     var hasMore by remember { mutableStateOf(HomeContentCache.walkingHasMore) }
     var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -523,7 +614,10 @@ private fun WalkingContent(
     }
 
     suspend fun load(reset: Boolean) {
-        if (reset) loading = posts.isEmpty() else loadingMore = true
+        if (reset) {
+            loading = posts.isEmpty()
+            refreshing = true
+        } else loadingMore = true
         error = null
         try {
             if (!reset && HomeContentCache.walkingFromZone) {
@@ -547,7 +641,10 @@ private fun WalkingContent(
                 }
             }
             if (posts.isEmpty()) error = "暂无帖子"
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            refreshing = false
+            throw e
+        } catch (e: Exception) {
             if (reset && posts.isEmpty()) {
                 runCatching { loadFromZone(reset = true) }
                     .onFailure { error = e.message ?: "加载失败" }
@@ -560,16 +657,34 @@ private fun WalkingContent(
         }
         loading = false
         loadingMore = false
+        refreshing = false
     }
 
     LaunchedEffect(reloadKey) {
         val refresh = HomeContentCache.pendingRefresh.remove(HomeChannel.GAMBIA.id)
-        if (posts.isEmpty() || refresh) load(reset = true)
+        if (posts.isEmpty() || refresh) {
+            if (refresh && posts.isNotEmpty()) {
+                scope.launch { runCatching { listState.animateScrollToItem(0) } }
+            }
+            load(reset = true)
+        }
     }
     LoadMoreEffect(listState, hasMore, loadingMore || loading) {
-        scope.launch { load(reset = false) }
+        // 同步置位再 launch：否则协程真正运行前 collect 多次触发会并发拉多页
+        if (!loadingMore && !loading) {
+            loadingMore = true
+            scope.launch { load(reset = false) }
+        }
     }
 
+    PullRefreshContainer(
+        refreshing = refreshing && posts.isNotEmpty(),
+        atTop = {
+            listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+        },
+        onRefresh = { if (!refreshing && !loading) scope.launch { load(reset = true) } }
+    ) {
     HomeListScaffold(
         loading = loading && posts.isEmpty(),
         error = if (posts.isEmpty()) error else null,
@@ -582,13 +697,14 @@ private fun WalkingContent(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            itemsIndexed(posts, key = { _, post -> post.tid }) { index, post ->
+            itemsIndexed(posts, key = { _, post -> post.tid }, contentType = { _, _ -> "post" }) { index, post ->
                 PostCard(post, onPostClick, alternate = index % 2 == 1, onZoneClick = onZoneClick)
             }
             if (hasMore) {
-                item(key = "load-more") { LoadMoreFooter() }
+                item(key = "load-more", contentType = "footer") { LoadMoreFooter() }
             }
         }
+    }
     }
 }
 
@@ -648,40 +764,38 @@ fun PostCard(
                         fontSize = 12.sp,
                         color = HupuRed,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        // 不用 clip：clip 会给每张卡再建一个离屏图层，滚动时逐项合成
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
                             .clickable {
                                 onZoneClick(post.topicId.toString(), post.label)
                             }
                             .padding(horizontal = 2.dp, vertical = 1.dp)
                     )
                 }
-                if (post.username.isNotEmpty()) {
-                    Text(post.username, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
-                }
-                if (post.time.isNotEmpty()) {
-                    Text(post.time, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
-                }
-                Text("回复 ${post.replies}", fontSize = 12.sp, color = TextSecondary)
-                if (post.lights > 0) {
-                    Text("亮了 ${post.lights}", fontSize = 12.sp, color = TextSecondary)
-                }
-                if (post.isVideo) {
-                    Text("▶ 视频", fontSize = 12.sp, color = TextSecondary)
-                }
+                // 元信息合并成单个 Text：原来 4~5 个 Text 各做一次文本测量/布局，
+                // 新项进入视口时逐项累积；合并后每卡只测一次
+                Text(
+                    buildList {
+                        if (post.username.isNotEmpty()) add(post.username)
+                        if (post.time.isNotEmpty()) add(post.time)
+                        add("回复 ${post.replies}")
+                        if (post.lights > 0) add("亮了 ${post.lights}")
+                        if (post.isVideo) add("▶ 视频")
+                    }.joinToString("   "),
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         val image = post.images.firstOrNull()
         if (!image.isNullOrEmpty()) {
             Spacer(Modifier.width(12.dp))
-            AsyncImage(
-                model = image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 112.dp, height = 74.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-            )
+            FeedThumbnail(image, width = 112.dp, height = 74.dp)
         }
     }
 }
@@ -708,17 +822,19 @@ private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> 
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(HupuRed)
+                                .background(HupuRed, CircleShape)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
-                    item.badges.forEach { badge ->
+                    // 徽标最多展示 3 个，避免异常数据把卡片撑高/多测文本
+                    item.badges.take(3).forEach { badge ->
                         Text(
                             badge.name,
                             fontSize = 11.sp,
                             color = parseHexColor(badge.colorHex),
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -736,28 +852,24 @@ private fun HomeNewsCard(item: HomeNewsItem, alternate: Boolean, onClick: () -> 
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (item.publishTime.isNotEmpty()) {
-                    Text(item.publishTime, fontSize = 12.sp, color = TextSecondary, maxLines = 1)
-                }
-                Text("回复 ${item.replies}", fontSize = 12.sp, color = TextSecondary)
-                if (item.lights > 0) {
-                    Text("亮了 ${item.lights}", fontSize = 12.sp, color = TextSecondary)
-                }
-                if (item.isVideo) {
-                    Text("▶ 视频", fontSize = 12.sp, color = TextSecondary)
-                }
+                Text(
+                    buildList {
+                        if (item.publishTime.isNotEmpty()) add(item.publishTime)
+                        add("回复 ${item.replies}")
+                        if (item.lights > 0) add("亮了 ${item.lights}")
+                        if (item.isVideo) add("▶ 视频")
+                    }.joinToString("   "),
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         if (item.img.isNotEmpty()) {
             Spacer(Modifier.width(12.dp))
-            AsyncImage(
-                model = item.img,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 124.dp, height = 82.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-            )
+            FeedThumbnail(item.img, width = 124.dp, height = 82.dp)
         }
     }
 }
@@ -778,6 +890,8 @@ private fun HotItemCard(item: HotItem, alternate: Boolean, onClick: () -> Unit) 
             fontWeight = FontWeight.ExtraBold,
             color = if (item.rank <= 3) HupuRed else TextSecondary,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.width(32.dp)
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -791,20 +905,63 @@ private fun HotItemCard(item: HotItem, alternate: Boolean, onClick: () -> Unit) 
                 overflow = TextOverflow.Ellipsis
             )
             if (item.heat > 0) {
-                Text("热度 ${item.heat}", fontSize = 12.sp, color = TextSecondary)
+                Text("热度 ${item.heat}", fontSize = 12.sp, color = TextSecondary,
+                    maxLines = 1, softWrap = false)
             }
         }
         if (item.icon.isNotEmpty()) {
-            AsyncImage(
-                model = item.icon,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-            )
+            FeedThumbnail(item.icon, width = 48.dp, height = 48.dp, cornerRadius = 8.dp)
         }
     }
+}
+
+/**
+ * 信息流缩略图：请求时就把解码尺寸钉死为显示像素（dp × 当前密度，上限
+ * 2 倍），资讯原图常为上千像素宽，不按原图尺寸解码进内存缓存、滚动时
+ * 逐帧缩放大图。AsyncImage 传裸 URL 时虽也会按测量尺寸解码，但要等布局
+ * 量出尺寸才发请求，新项进视口多一帧占位+状态重组；显式 size() 在组合
+ * 期即可命中缓存/发请求，缓存键也稳定。磁盘缓存仍按 URL 共享原图字节。
+ * 占位为固定尺寸的圆角底色（background 带 shape 直接绘制），图片未到时
+ * 尺寸不变、列表不跳动；圆角用 draw 期 clipPath，不建离屏图层
+ *（Modifier.clip = graphicsLayer(clip=true)，每项一个图层是滚动合成大头）。
+ */
+@Composable
+private fun FeedThumbnail(
+    url: String,
+    width: Dp,
+    height: Dp,
+    cornerRadius: Dp = 10.dp
+) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current.density.coerceAtMost(2f)
+    val decodeWidthPx = (width.value * density).toInt().coerceAtLeast(1)
+    val decodeHeightPx = (height.value * density).toInt().coerceAtLeast(1)
+    val request = remember(url, decodeWidthPx, decodeHeightPx) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .size(decodeWidthPx, decodeHeightPx)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.size(width = width, height = height)
+            .background(
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
+                RoundedCornerShape(cornerRadius)
+            )
+            .roundedClip(cornerRadius)
+    )
+}
+
+/** draw 期圆角裁剪：clipPath 不分配离屏图层，替代 Modifier.clip。 */
+private fun Modifier.roundedClip(radius: Dp): Modifier = drawWithContent {
+    val r = radius.toPx()
+    val path = Path().apply {
+        addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+    }
+    clipPath(path) { drawContent() }
 }
 
 private fun parseHexColor(hex: String): Color {

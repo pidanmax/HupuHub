@@ -1,28 +1,34 @@
 package com.hupux.desktop.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -41,6 +47,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.net.URLEncoder
+import kotlin.math.roundToInt
 import java.util.Properties
 import java.util.concurrent.TimeUnit
 
@@ -500,6 +507,138 @@ fun rememberSuppressTap(): Pair<State<Boolean>, (Boolean) -> Unit> {
     return suppress to setter
 }
 
+// ── 下拉刷新（桌面端鼠标拖拽，官方风格指示器）──────────────────────────
+
+/**
+ * 列表顶部下拉刷新：Compose Desktop 鼠标拖拽不滚动 LazyColumn/LazyGrid，
+ * 故不用 material3 pullRefresh（依赖触摸 nested scroll，滚轮/鼠标都不可靠），
+ * 改为在容器上 detectVerticalDragGestures：仅当 [atTop] 且未在刷新时接管
+ * 向下拖拽，内容随拖拽下移（带阻尼），松手超过阈值触发 [onRefresh] 并停在
+ * 露出指示器的高度，[refreshing] 变 false 后回弹。指示器为官方风格白圆 +
+ * 红箭头（拉满翻转）/ 红转圈。点击不受影响：拖拽需过 touch slop 才接管，
+ * 接管后 consume 移动事件，卡片点击随之取消，不会误点。
+ * offset 只在 layout/draw 阶段读取（Modifier.offset lambda / graphicsLayer），
+ * 拖拽逐帧不重组内容列表。
+ */
+@Composable
+fun PullRefreshContainer(
+    refreshing: Boolean,
+    atTop: () -> Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { 64.dp.toPx() }
+    val maxPx = with(density) { 110.dp.toPx() }
+    val holdPx = with(density) { 52.dp.toPx() }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val latestAtTop by rememberUpdatedState(atTop)
+    val latestOnRefresh by rememberUpdatedState(onRefresh)
+    val latestRefreshing by rememberUpdatedState(refreshing)
+    // 拖拽累积量同步维护（snapTo 需协程，逐事件读 offset.value 会读到旧值）
+    val drag = remember {
+        object {
+            var active = false
+            var accumulated = 0f
+        }
+    }
+
+    LaunchedEffect(refreshing) {
+        offset.animateTo(if (refreshing) holdPx else 0f, tween(220))
+    }
+
+    Box(
+        modifier
+            .clipToBounds()
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        drag.active = latestAtTop() && !latestRefreshing
+                        drag.accumulated = offset.value
+                        if (drag.active) scope.launch { offset.stop() }
+                    },
+                    onDragEnd = {
+                        if (drag.active) {
+                            if (drag.accumulated >= thresholdPx) {
+                                latestOnRefresh()
+                                scope.launch {
+                                    offset.animateTo(holdPx, tween(180))
+                                    // 父级未真正进入刷新（如被 loading 守卫挡下）时自行回弹；
+                                    // 已进入刷新则由 LaunchedEffect(refreshing) 接管回弹
+                                    if (!latestRefreshing) {
+                                        offset.animateTo(0f, tween(220))
+                                    }
+                                }
+                            } else {
+                                scope.launch { offset.animateTo(0f, tween(220)) }
+                            }
+                        }
+                        drag.active = false
+                    },
+                    onDragCancel = {
+                        if (drag.active && !latestRefreshing) {
+                            scope.launch { offset.animateTo(0f, tween(220)) }
+                        }
+                        drag.active = false
+                    }
+                ) { change, dragAmount ->
+                    if (drag.active) {
+                        if (drag.accumulated <= 0f && dragAmount < 0f) {
+                            // 顶部向上拖是想往下翻列表：放行不 consume，
+                            // 交给列表自身的滚动手势（若平台支持鼠标拖拽滚动）
+                            drag.active = false
+                        } else {
+                            change.consume()
+                            drag.accumulated = (drag.accumulated + dragAmount * 0.55f)
+                                .coerceIn(0f, maxPx)
+                            val target = drag.accumulated
+                            scope.launch { offset.snapTo(target) }
+                        }
+                    }
+                }
+            }
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .offset { IntOffset(0, offset.value.roundToInt()) }
+        ) {
+            content()
+        }
+        // 官方风格指示器：白圆底 + 红箭头/红转圈，随下拉从顶部滑入
+        Box(
+            Modifier.align(Alignment.TopCenter)
+                .offset { IntOffset(0, (offset.value - 46.dp.toPx()).roundToInt()) }
+                .size(36.dp)
+                .graphicsLayer {
+                    alpha = (offset.value / thresholdPx).coerceIn(0f, 1f)
+                }
+                .background(Color.White, CircleShape)
+                .border(1.dp, Color.Black.copy(alpha = 0.08f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (refreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = HupuRed,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(
+                    "↓",
+                    color = HupuRed,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = (offset.value / thresholdPx).coerceIn(0f, 1f) * 180f
+                    }
+                )
+            }
+        }
+    }
+}
+
 // ── 频道胶囊栏 ──────────────────────────────────────────────────────────
 
 @Composable
@@ -507,10 +646,16 @@ fun HomeChannelBar(
     visibleChannels: List<HomeChannel>,
     selected: HomeChannel,
     onSelect: (HomeChannel) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 双击当前已选频道时回调（官方行为：刷新并回顶部） */
+    onReselect: (HomeChannel) -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val (suppressTap, setSuppressTap) = rememberSuppressTap()
+    // 双击判定手动计时：combinedClickable 会为等双击而延迟单击，切频道会变钝；
+    // 单击已选频道本来无动作，450ms 内第二次单击即视为双击
+    var lastSelectedClickAt by remember { mutableLongStateOf(0L) }
+    var lastSelectedClickChannel by remember { mutableStateOf<HomeChannel?>(null) }
 
     // 选中频道不在可视区时滚到它（首次布局不滚，避免隐藏热榜/推荐）
     LaunchedEffect(selected, visibleChannels) {
@@ -531,19 +676,34 @@ fun HomeChannelBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        items(visibleChannels, key = { it.id }) { channel ->
+        items(visibleChannels, key = { it.id }, contentType = { "channel" }) { channel ->
             val isSelected = channel == selected
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) HupuRed
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                label = "channelCapsule"
-            )
-            val fg by animateColorAsState(
-                targetValue = if (isSelected) Color.White else TextPrimary,
-                label = "channelCapsuleText"
-            )
+            // 不做颜色动画：切频道时 13 个胶囊 × 2 个 animateColorAsState 会在
+            // 列表切换的同一时段逐帧重组，与新列表首帧绘制抢主线程
+            val bg = if (isSelected) HupuRed
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+            val fg = if (isSelected) Color.White else TextPrimary
             Surface(
-                onClick = { if (!suppressTap.value) onSelect(channel) },
+                onClick = {
+                    if (!suppressTap.value) {
+                        if (channel == selected) {
+                            val now = System.currentTimeMillis()
+                            if (lastSelectedClickChannel == channel &&
+                                now - lastSelectedClickAt <= 450
+                            ) {
+                                lastSelectedClickAt = 0L
+                                lastSelectedClickChannel = null
+                                onReselect(channel)
+                            } else {
+                                lastSelectedClickAt = now
+                                lastSelectedClickChannel = channel
+                            }
+                        } else {
+                            lastSelectedClickChannel = null
+                            onSelect(channel)
+                        }
+                    }
+                },
                 shape = CircleShape,
                 color = bg,
                 modifier = Modifier.height(30.dp)
@@ -557,7 +717,8 @@ fun HomeChannelBar(
                         color = fg,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                         fontSize = 14.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -598,8 +759,11 @@ fun HomeChannelManageDialog(
                 }
                 HorizontalDivider(thickness = 0.5.dp)
                 LazyColumn(Modifier.fillMaxWidth()) {
-                    items(ordered, key = { it.id }) { channel ->
-                        val index = ordered.indexOf(channel)
+                    itemsIndexed(
+                        ordered,
+                        key = { _, channel -> channel.id },
+                        contentType = { _, _ -> "channelManage" }
+                    ) { index, channel ->
                         Row(
                             Modifier.fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -653,8 +817,8 @@ fun HomeStatusBadge(text: String, color: Color) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(CircleShape)
-            .background(color.copy(alpha = 0.12f))
+            // background 带 shape 直接画圆角，不用 clip 建离屏图层（赛程条每卡都有徽标）
+            .background(color.copy(alpha = 0.12f), CircleShape)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -665,13 +829,15 @@ fun HomeSectionHeader(title: String, subtitle: String = "") {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.width(4.dp).height(16.dp)
-                .clip(RoundedCornerShape(2.dp)).background(HupuRed)
+                .background(HupuRed, RoundedCornerShape(2.dp))
         )
         Spacer(Modifier.width(8.dp))
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary,
+            maxLines = 1, softWrap = false)
         if (subtitle.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
-            Text(subtitle, fontSize = 11.sp, color = TextSecondary)
+            Text(subtitle, fontSize = 11.sp, color = TextSecondary,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
     }
@@ -721,48 +887,57 @@ fun HomeSkeletonRows(modifier: Modifier = Modifier) {
         repeat(3) {
             Row(
                 Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    .background(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier.fillMaxWidth().height(14.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
+                            .background(
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                                RoundedCornerShape(5.dp)
+                            )
                     )
                     Box(
                         Modifier.width(180.dp).height(11.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f))
+                            .background(
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+                                RoundedCornerShape(5.dp)
+                            )
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Box(
                     Modifier.size(width = 112.dp, height = 62.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f))
+                        .background(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f),
+                            RoundedCornerShape(10.dp)
+                        )
                 )
             }
         }
     }
 }
 
-/** 资讯/帖子卡片外观：浅底 + 细描边 + 圆角，alternate 时底色略深 */
+private val HomeFeedCardShape = RoundedCornerShape(12.dp)
+
+/**
+ * 资讯/帖子卡片外观：浅底 + 细描边 + 圆角，alternate 时底色略深。
+ * 不用 Modifier.clip：clip = graphicsLayer(clip=true)，信息流每张卡一个
+ * 整卡宽的离屏图层，滚动时逐项分配/合成，是 Windows 滑动卡顿的主因之一。
+ * background(color, shape) 直接画圆角矩形、无图层（与 DesignSystem
+ * .feedCardStyle 一致）；代价仅点击水波纹四角不裁圆角，桌面端几乎不可见。
+ * 全程无 shadowElevation，阴影不是这里的开销。
+ */
 @Composable
 fun Modifier.homeFeedCard(alternate: Boolean): Modifier {
-    val bg = if (alternate) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
-    }
+    val base = MaterialTheme.colorScheme.onSurface
+    val bg = base.copy(alpha = if (alternate) 0.10f else 0.045f)
     return this
-        .clip(RoundedCornerShape(12.dp))
-        .background(bg)
-        .border(
-            1.dp,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f),
-            RoundedCornerShape(12.dp)
-        )
+        .background(bg, HomeFeedCardShape)
+        .border(1.dp, base.copy(alpha = 0.20f), HomeFeedCardShape)
 }
