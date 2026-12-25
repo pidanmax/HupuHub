@@ -892,6 +892,25 @@ Future<void> showEmojiPicker(
   );
 }
 
+// 页面保活：PageView 滑动过渡时各板块状态/滚动位置不丢
+class _KeepAlive extends StatefulWidget {
+  final Widget child;
+  const _KeepAlive({required this.child});
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 // ---------- 根（侧边栏/底部栏 + 快捷键 + 保活） ----------
 class RootPage extends StatefulWidget {
   const RootPage({super.key});
@@ -902,8 +921,22 @@ class RootPage extends StatefulWidget {
 class _RootPageState extends State<RootPage> {
   int _index = 0;
   Timer? _unreadTimer;
-  double _lensPos = -10; // 液态玻璃长按放大镜位置（板块坐标）
+  double _lensPos = -10; // 液态玻璃长按放大镜位置（板块坐标，连续跟随手指）
   bool _lensActive = false;
+  int _lensIndex = 0; // 长按拖动预览的板块，松手才切页
+  final _pageCtrl = PageController();
+
+  void _go(int n) {
+    if (n == _index) return;
+    _go(n);
+    if (_pageCtrl.hasClients) {
+      _pageCtrl.animateToPage(
+        n,
+        duration: const Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void initState() {
@@ -924,6 +957,7 @@ class _RootPageState extends State<RootPage> {
   @override
   void dispose() {
     _unreadTimer?.cancel();
+    _pageCtrl.dispose();
     super.dispose();
   }
 
@@ -956,7 +990,12 @@ class _RootPageState extends State<RootPage> {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 760;
-    final body = IndexedStack(index: _index, children: _pages);
+    final body = PageView.builder(
+      controller: _pageCtrl,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: _pages.length,
+      itemBuilder: (_, n) => _KeepAlive(child: _pages[n]),
+    );
     return CallbackShortcuts(
       bindings: {
         for (var n = 0; n < 6; n++)
@@ -964,13 +1003,13 @@ class _RootPageState extends State<RootPage> {
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             meta: true,
           ): () =>
-              setState(() => _index = n),
+              _go(n),
         for (var n = 0; n < 6; n++)
           SingleActivator(
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             control: true,
           ): () =>
-              setState(() => _index = n),
+              _go(n),
       },
       child: Focus(
         autofocus: true,
@@ -1039,7 +1078,7 @@ class _RootPageState extends State<RootPage> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              onTap: () => setState(() => _index = n),
+                              onTap: () => _go(n),
                             ),
                           const Spacer(),
                           Padding(
@@ -1116,25 +1155,24 @@ class _RootPageState extends State<RootPage> {
                             child: LayoutBuilder(
                               builder: (context, constraints) {
                                 void pick(double dx) {
-                                  final pos =
-                                      dx / (constraints.maxWidth / 6) - 0.5;
-                                  final n = (dx / (constraints.maxWidth / 6))
-                                      .floor()
-                                      .clamp(0, 5);
+                                  final itemW = constraints.maxWidth / 6;
+                                  final pos = dx / itemW - 0.5;
+                                  final n = (dx / itemW).floor().clamp(0, 5);
                                   setState(() {
-                                    _lensPos = pos;
+                                    _lensPos = pos.clamp(-0.5, 5.5);
                                     _lensActive = true;
-                                    if (n != _index) {
+                                    if (n != _lensIndex) {
                                       HapticFeedback.selectionClick();
-                                      _index = n;
+                                      _lensIndex = n;
                                     }
                                   });
                                 }
 
                                 void lensEnd() {
-                                  if (_lensActive) {
-                                    setState(() => _lensActive = false);
-                                  }
+                                  if (!_lensActive) return;
+                                  final target = _lensIndex;
+                                  setState(() => _lensActive = false);
+                                  _go(target); // 松手切页，页面滑动过渡
                                 }
 
                                 return GestureDetector(
@@ -1149,9 +1187,77 @@ class _RootPageState extends State<RootPage> {
                                       pick(d.localPosition.dx),
                                   onHorizontalDragEnd: (_) => lensEnd(),
                                   onHorizontalDragCancel: lensEnd,
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceAround,
+                                  child: Stack(
+                                    children: [
+                                      // 凸透镜胶囊：连续跟随手指，带液态滞后
+                                      AnimatedPositioned(
+                                        duration: const Duration(
+                                          milliseconds: 90,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        left:
+                                            (_lensPos + 0.5) *
+                                                (constraints.maxWidth / 6) -
+                                            (constraints.maxWidth / 6 - 6) / 2,
+                                        top: 5,
+                                        bottom: 5,
+                                        width: constraints.maxWidth / 6 - 6,
+                                        child: AnimatedOpacity(
+                                          duration: const Duration(
+                                            milliseconds: 180,
+                                          ),
+                                          opacity: _lensActive ? 1 : 0,
+                                          child: AnimatedScale(
+                                            duration: const Duration(
+                                              milliseconds: 220,
+                                            ),
+                                            curve: Curves.easeOutBack,
+                                            scale: _lensActive ? 1.12 : 0.8,
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(24),
+                                                gradient: RadialGradient(
+                                                  center: const Alignment(
+                                                    -0.45,
+                                                    -0.65,
+                                                  ),
+                                                  radius: 1.15,
+                                                  colors: [
+                                                    Colors.white.withValues(
+                                                      alpha: style == 'liquid'
+                                                          ? 0.85
+                                                          : 0.55,
+                                                    ),
+                                                    Colors.white.withValues(
+                                                      alpha: 0.22,
+                                                    ),
+                                                    const Color(kRed)
+                                                        .withValues(
+                                                          alpha: 0.12,
+                                                        ),
+                                                  ],
+                                                ),
+                                                border: Border.all(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.9),
+                                                  width: 1.2,
+                                                ),
+                                                boxShadow: const [
+                                                  BoxShadow(
+                                                    color: Colors.black26,
+                                                    blurRadius: 12,
+                                                    offset: Offset(0, 4),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceAround,
                                     children: [
                                       for (var n = 0; n < 6; n++)
                                         Expanded(
@@ -1160,7 +1266,7 @@ class _RootPageState extends State<RootPage> {
                                               24,
                                             ),
                                             onTap: () =>
-                                                setState(() => _index = n),
+                                                _go(n),
                                             child: Builder(
                                               builder: (_) {
                                                 // 液态玻璃放大镜：长按滑动时图标按距离放大 + 凸透镜高光
@@ -1169,76 +1275,44 @@ class _RootPageState extends State<RootPage> {
                                                 final lens =
                                                     style == 'liquid' &&
                                                     _lensActive;
+                                                final sel = _lensActive
+                                                    ? n == _lensIndex
+                                                    : n == _index;
                                                 final scale = lens
                                                     ? 1 +
-                                                          0.5 *
+                                                          0.55 *
                                                               math.exp(
                                                                 -dist *
                                                                     dist *
-                                                                    1.6,
+                                                                    1.7,
                                                               )
                                                     : 1.0;
-                                                return Transform.scale(
-                                                  scale: scale,
+                                                return TweenAnimationBuilder<
+                                                  double
+                                                >(
+                                                  tween: Tween(end: scale),
+                                                  duration: const Duration(
+                                                    milliseconds: 160,
+                                                  ),
+                                                  curve: Curves.easeOutCubic,
+                                                  builder: (_, sc, child) =>
+                                                      Transform.translate(
+                                                        offset: Offset(
+                                                          0,
+                                                          -(sc - 1) * 14,
+                                                        ),
+                                                        child: Transform.scale(
+                                                          scale: sc,
+                                                          child: child,
+                                                        ),
+                                                      ),
                                                   child: Container(
                                                     margin:
                                                         const EdgeInsets.symmetric(
                                                           horizontal: 4,
                                                           vertical: 5,
                                                         ),
-                                                    decoration:
-                                                        lens && dist < 0.7
-                                                        ? BoxDecoration(
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  22,
-                                                                ),
-                                                            gradient: RadialGradient(
-                                                              center:
-                                                                  const Alignment(
-                                                                    -0.4,
-                                                                    -0.6,
-                                                                  ),
-                                                              radius: 1.1,
-                                                              colors: [
-                                                                Colors.white
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.75,
-                                                                    ),
-                                                                Colors.white
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.18,
-                                                                    ),
-                                                                const Color(
-                                                                  kRed,
-                                                                ).withValues(
-                                                                  alpha: 0.10,
-                                                                ),
-                                                              ],
-                                                            ),
-                                                            border: Border.all(
-                                                              color: Colors
-                                                                  .white
-                                                                  .withValues(
-                                                                    alpha: 0.8,
-                                                                  ),
-                                                              width: 1.1,
-                                                            ),
-                                                            boxShadow: const [
-                                                              BoxShadow(
-                                                                color: Colors
-                                                                    .black26,
-                                                                blurRadius: 10,
-                                                                offset: Offset(
-                                                                  0,
-                                                                  3,
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          )
-                                                        : null,
+                                                    decoration: null,
                                                     child: Column(
                                                       mainAxisAlignment:
                                                           MainAxisAlignment
@@ -1265,11 +1339,11 @@ class _RootPageState extends State<RootPage> {
                                                                     ),
                                                               ),
                                                           child: Icon(
-                                                            _index == n
+                                                            sel
                                                                 ? _iconsOn[n]
                                                                 : _icons[n],
                                                             size: 23,
-                                                            color: _index == n
+                                                            color: sel
                                                                 ? const Color(
                                                                     kRed,
                                                                   )
@@ -1288,12 +1362,12 @@ class _RootPageState extends State<RootPage> {
                                                           style: TextStyle(
                                                             fontSize: 11,
                                                             fontWeight:
-                                                                _index == n
+                                                                sel
                                                                 ? FontWeight
                                                                       .w700
                                                                 : FontWeight
                                                                       .w400,
-                                                            color: _index == n
+                                                            color: sel
                                                                 ? const Color(
                                                                     kRed,
                                                                   )
@@ -1312,6 +1386,8 @@ class _RootPageState extends State<RootPage> {
                                             ),
                                           ),
                                         ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 );
