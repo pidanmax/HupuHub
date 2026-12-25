@@ -38,6 +38,8 @@ import com.hupux.desktop.ui.theme.HupuRed
 import com.hupux.desktop.ui.theme.TextPrimary
 import com.hupux.desktop.ui.theme.TextSecondary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +57,9 @@ import kotlin.math.roundToInt
 //   playerAllSeasonStats / playerCareerStats / playerAwardList /
 //   playerAllMatchStats / news/v3/playerNewsById / playerInjuryList
 // 请求头（iPhone UA + Referer offline-download.hupu.com）与 Swift 一致。
+// 赛季切换走 player/leagueSeason 拿可选赛季，数据/投篮/逐场三接口带
+// season 参数随赛季刷新（与 Mac 版 PlayerDetailStore 一致）；旧版只拉
+// 当前赛季，历史赛季数据在 Windows 上整块缺失。
 // 未移植（Mac 版同样未移植）：单项排名/获奖名单/同属性/选秀/薪资榜弹窗、梗标签。
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -228,7 +233,15 @@ internal data class MxHotMap(
     val season: String,
     val stage: String,
     val lastUpdate: String,
-    val zones: List<MxHotZone>
+    val zones: List<MxHotZone>,
+    val availableStages: List<String> = emptyList()
+)
+
+/** player/leagueSeason 返回的一组联赛可选赛季（新→旧）。 */
+internal data class MxLeagueSeasons(
+    val league: String,
+    val currentSeason: String,
+    val seasons: List<String>
 )
 
 internal data class MxStatsTable(
@@ -244,7 +257,8 @@ internal data class MxAllSeasons(
 internal data class MxGameLog(
     val season: String,
     val orderedStages: List<String>,
-    val tablesByStage: Map<String, MxStatsTable>
+    val tablesByStage: Map<String, MxStatsTable>,
+    val anchorStage: String = "REGULAR"
 )
 
 internal data class MxAward(
@@ -310,16 +324,44 @@ internal object MxPlayerService {
         return parseProfile(res, playerId)
     }
 
-    fun fetchSeasonStats(playerId: String, league: String): MxSeasonStats {
+    /** 可选赛季列表；失败返回空（界面退回只显示当前赛季，不阻断整页）。 */
+    fun fetchLeagueSeasons(playerId: String, league: String): List<MxLeagueSeasons> {
         val lg = league.uppercase()
-        val json = request(
-            "playerSeasonStats",
-            mapOf(
-                "competitionLeagueType" to lg,
-                "competitionType" to lg,
-                "playerId" to playerId
+        val json = runCatching {
+            request(
+                "player/leagueSeason",
+                mapOf("playerId" to playerId, "leagueType" to lg)
             )
+        }.getOrNull() ?: return emptyList()
+        return json.mxChild("result").mxObjects("leagueSeasonList").mapNotNull { item ->
+            val leagueName = item.mxStr("league")
+            if (leagueName.isEmpty()) return@mapNotNull null
+            val seasons = item.get("switchSeasonList")?.let { el ->
+                el.mxArr()?.mapNotNull { v ->
+                    if (v.isJsonPrimitive) v.asString.trim().ifEmpty { null } else null
+                }
+            } ?: emptyList()
+            MxLeagueSeasons(
+                league = leagueName,
+                currentSeason = item.mxStr("currentSeason", seasons.firstOrNull() ?: ""),
+                seasons = seasons
+            )
+        }
+    }
+
+    fun fetchSeasonStats(
+        playerId: String,
+        league: String,
+        season: String? = null
+    ): MxSeasonStats {
+        val lg = league.uppercase()
+        val query = mutableMapOf(
+            "competitionLeagueType" to lg,
+            "competitionType" to lg,
+            "playerId" to playerId
         )
+        if (!season.isNullOrEmpty()) query["season"] = season
+        val json = request("playerSeasonStats", query)
         val res = json.mxChild("result")
         val anchor = res.mxStr("anchorCompetitionStageType", "REGULAR")
         val (dimensions, stages) = parseDimensions(
@@ -334,7 +376,9 @@ internal object MxPlayerService {
             ordered.contains("REGULAR") -> "REGULAR"
             else -> ordered.firstOrNull() ?: "REGULAR"
         }
-        return MxSeasonStats(res.mxStr("season"), resolved, dimensions, ordered)
+        return MxSeasonStats(
+            res.mxStr("season", season ?: ""), resolved, dimensions, ordered
+        )
     }
 
     fun fetchCareerStats(playerId: String, league: String): MxCareerStats {
@@ -363,16 +407,21 @@ internal object MxPlayerService {
         return MxCareerStats(resolved, dimensions, ordered)
     }
 
-    fun fetchShootHotMap(playerId: String, league: String): MxHotMap {
+    fun fetchShootHotMap(
+        playerId: String,
+        league: String,
+        season: String? = null,
+        stage: String? = null
+    ): MxHotMap {
         val lg = league.uppercase()
-        val json = request(
-            "shootHotMap",
-            mapOf(
-                "playerId" to playerId,
-                "competitionType" to lg,
-                "competitionLeagueType" to lg
-            )
+        val query = mutableMapOf(
+            "playerId" to playerId,
+            "competitionType" to lg,
+            "competitionLeagueType" to lg
         )
+        if (!season.isNullOrEmpty()) query["season"] = season
+        if (!stage.isNullOrEmpty()) query["competitionStageType"] = stage
+        val json = request("shootHotMap", query)
         val res = json.mxChild("result")
         val zones = res.mxObjects("shootAreaDTOList").mapIndexed { index, area ->
             val areaId = area.mxStr("areaId", "${index + 1}")
@@ -386,11 +435,22 @@ internal object MxPlayerService {
         }.sortedBy { it.areaIndex }
         val stageObj = res.mxChild("competitionSeasonStageType")
         val seasonObj = stageObj.mxChild("competitionSeasonType")
+        val resolvedStage = stageObj.mxStr(
+            "competitionStageTypeName", stage ?: "REGULAR"
+        )
+        var stages = res.mxObjects("competitionSeasonStageTypeList")
+            .map { it.mxStr("competitionStageTypeName") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (stages.isEmpty() && resolvedStage.isNotEmpty()) {
+            stages = listOf(resolvedStage)
+        }
         return MxHotMap(
-            season = seasonObj.mxStr("season"),
-            stage = stageObj.mxStr("competitionStageTypeName", "REGULAR"),
+            season = seasonObj.mxStr("season", season ?: ""),
+            stage = resolvedStage,
             lastUpdate = res.mxStr("last_update"),
-            zones = zones
+            zones = zones,
+            availableStages = stages
         )
     }
 
@@ -457,16 +517,19 @@ internal object MxPlayerService {
         )
     }
 
-    fun fetchGameLog(playerId: String, league: String): MxGameLog {
+    fun fetchGameLog(
+        playerId: String,
+        league: String,
+        season: String? = null
+    ): MxGameLog {
         val lg = league.uppercase()
-        val json = request(
-            "playerAllMatchStats",
-            mapOf(
-                "playerId" to playerId,
-                "competitionType" to lg,
-                "competitionLeagueType" to lg
-            )
+        val query = mutableMapOf(
+            "playerId" to playerId,
+            "competitionType" to lg,
+            "competitionLeagueType" to lg
         )
+        if (!season.isNullOrEmpty()) query["season"] = season
+        val json = request("playerAllMatchStats", query)
         val res = json.mxChild("result")
         val tables = mutableMapOf<String, MxStatsTable>()
         val stages = mutableListOf<String>()
@@ -479,7 +542,15 @@ internal object MxPlayerService {
                 if (!stages.contains(classify)) stages.add(classify)
             }
         }
-        return MxGameLog(res.mxStr("season"), stages, tables)
+        val anchor = res.mxStr("anchorClassify", "REGULAR")
+        val resolvedAnchor = if (stages.contains(anchor)) anchor
+        else stages.firstOrNull() ?: "REGULAR"
+        return MxGameLog(
+            season = res.mxStr("season", season ?: ""),
+            orderedStages = stages,
+            tablesByStage = tables,
+            anchorStage = resolvedAnchor
+        )
     }
 
     fun fetchNews(playerId: String, page: Int): Pair<List<MxPlayerNews>, Int> {
@@ -684,6 +755,18 @@ internal object MxPlayerService {
 
 // ── 球员详情页：数据 / 投篮 / 生涯 / 比赛 / 动态 / 资料 ──────────────────────
 
+/** 从 leagueSeason 结果里取本页联赛的可选赛季（CUBA/CUBAL 互认）。 */
+private fun mxAvailableSeasons(
+    leagueSeasons: List<MxLeagueSeasons>,
+    leagueCode: String
+): List<String> {
+    val aliases = if (leagueCode == "CUBA") setOf("CUBA", "CUBAL")
+    else setOf(leagueCode)
+    return leagueSeasons.firstOrNull {
+        it.league.uppercase() in aliases && it.seasons.isNotEmpty()
+    }?.seasons ?: leagueSeasons.firstOrNull()?.seasons ?: emptyList()
+}
+
 @Composable
 fun PlayerDetailScreen(
     playerId: String,
@@ -694,7 +777,15 @@ fun PlayerDetailScreen(
     onTeamClick: (String) -> Unit = {},
     onClose: (() -> Unit)? = null
 ) {
-    val leagueCode = league.ifEmpty { "NBA" }.uppercase()
+    // 调用方传的联赛标识不统一：联赛榜传 label（CUBAL / 男篮亚洲杯）、
+    // BoxScore 传代码、球队页传小写 id。归一成 basketballapi 的 leagueType，
+    // 否则请求带着中文/别名，赛季数据整页为空。
+    val leagueCode = when (league.trim().uppercase()) {
+        "", "NBA" -> "NBA"
+        "CUBAL", "CUBA" -> "CUBA"
+        "男篮亚洲杯", "ASIACUP" -> "ASIACUP"
+        else -> league.trim().uppercase()
+    }
     val tabs = listOf("数据", "投篮", "生涯", "比赛", "动态", "资料")
     var tab by remember(playerId, leagueCode) { mutableStateOf(0) }
     var head by remember(playerId, leagueCode) { mutableStateOf<MxPlayerHead?>(null) }
@@ -716,27 +807,63 @@ fun PlayerDetailScreen(
     var loadingMoreNews by remember(playerId, leagueCode) { mutableStateOf(false) }
     var injuries by remember(playerId, leagueCode) { mutableStateOf<List<MxInjury>>(emptyList()) }
     var infoProfile by remember(playerId, leagueCode) { mutableStateOf<MxPlayerProfile?>(null) }
+    // 赛季切换（Mac 版 PlayerDetailStore.leagueSeasons / selectedSeason）
+    var leagueSeasons by remember(playerId, leagueCode) {
+        mutableStateOf<List<MxLeagueSeasons>>(emptyList())
+    }
+    var selectedSeason by remember(playerId, leagueCode) { mutableStateOf("") }
+    var seasonSwitching by remember(playerId, leagueCode) { mutableStateOf(false) }
+    var seasonError by remember(playerId, leagueCode) { mutableStateOf<String?>(null) }
+    var shotStage by remember(playerId, leagueCode) { mutableStateOf("") }
+    var gamesStage by remember(playerId, leagueCode) { mutableStateOf("REGULAR") }
     val scope = rememberCoroutineScope()
+
+    // 接口可能同时返回多个联赛（如 CBA 球员带 NBA 历史），只取本页联赛那组；
+    // CUBA/CUBAL 互认。没有则退回第一组（Mac 版 availableSeasons）。
+    val availableSeasons: List<String> =
+        mxAvailableSeasons(leagueSeasons, leagueCode)
+    val displaySeason: String = selectedSeason.ifEmpty {
+        seasonStats?.season?.ifEmpty { null }
+            ?: gameLog?.season?.ifEmpty { null }
+            ?: hotMap?.season?.ifEmpty { null }
+            ?: availableSeasons.firstOrNull() ?: ""
+    }
 
     suspend fun loadTab(index: Int) {
         if (loadedTabs.contains(index)) return
-        loadedTabs.add(index)
         tabLoading = true
+        // 只有拿到数据才记为已加载：旧版先标记再拉取，网络失败一次后
+        // 该标签整页会话内永远是空的，切回来也不会重试。
+        var loaded = false
         try {
             withContext(Dispatchers.IO) {
                 when (index) {
                     0 -> {
                         val stats = runCatching {
-                            MxPlayerService.fetchSeasonStats(playerId, leagueCode)
+                            MxPlayerService.fetchSeasonStats(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
                         }.getOrNull()
-                        seasonStats = stats
-                        if (stats != null && stats.anchorStage.isNotEmpty()) {
-                            dataStage = stats.anchorStage
+                        if (stats != null) {
+                            seasonStats = stats
+                            loaded = true
+                            if (stats.anchorStage.isNotEmpty()) {
+                                dataStage = stats.anchorStage
+                            }
                         }
                     }
-                    1 -> hotMap = runCatching {
-                        MxPlayerService.fetchShootHotMap(playerId, leagueCode)
-                    }.getOrNull()
+                    1 -> {
+                        val map = runCatching {
+                            MxPlayerService.fetchShootHotMap(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
+                        }.getOrNull()
+                        if (map != null) {
+                            hotMap = map
+                            shotStage = map.stage
+                            loaded = true
+                        }
+                    }
                     2 -> {
                         allSeasons = runCatching {
                             MxPlayerService.fetchAllSeasonStats(playerId, leagueCode)
@@ -745,10 +872,23 @@ fun PlayerDetailScreen(
                             MxPlayerService.fetchCareerStats(playerId, leagueCode)
                         }.getOrNull()
                         awards = MxPlayerService.fetchAwards(playerId, leagueCode)
+                        loaded = allSeasons != null || careerStats != null ||
+                            awards.isNotEmpty()
                     }
-                    3 -> gameLog = runCatching {
-                        MxPlayerService.fetchGameLog(playerId, leagueCode)
-                    }.getOrNull()
+                    3 -> {
+                        val log = runCatching {
+                            MxPlayerService.fetchGameLog(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
+                        }.getOrNull()
+                        if (log != null) {
+                            gameLog = log
+                            if (!log.orderedStages.contains(gamesStage)) {
+                                gamesStage = log.anchorStage
+                            }
+                            loaded = true
+                        }
+                    }
                     4 -> {
                         val page = runCatching {
                             MxPlayerService.fetchNews(playerId, 1)
@@ -756,6 +896,7 @@ fun PlayerDetailScreen(
                         if (page != null) {
                             news = page.first
                             newsPage = if (page.first.isEmpty()) 0 else page.second
+                            loaded = true
                         }
                     }
                     else -> {
@@ -764,13 +905,97 @@ fun PlayerDetailScreen(
                         infoProfile = runCatching {
                             MxPlayerService.fetchPlayerInfo(playerId, leagueCode)
                         }.getOrNull()
+                        loaded = true
                     }
                 }
             }
+            if (loaded) loadedTabs.add(index)
         } catch (e: CancellationException) {
             throw e
         } finally {
             tabLoading = false
+        }
+    }
+
+    /** 切赛季：数据/投篮/逐场三处随赛季刷新；全失败保留目标赛季可重试（Mac 同）。 */
+    suspend fun reloadSeasonTabs() {
+        seasonSwitching = true
+        seasonError = null
+        try {
+            val (stats, map, log) = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val statsDeferred = async {
+                        runCatching {
+                            MxPlayerService.fetchSeasonStats(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
+                        }.getOrNull()
+                    }
+                    val mapDeferred = async {
+                        runCatching {
+                            MxPlayerService.fetchShootHotMap(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
+                        }.getOrNull()
+                    }
+                    val logDeferred = async {
+                        runCatching {
+                            MxPlayerService.fetchGameLog(
+                                playerId, leagueCode, selectedSeason.ifEmpty { null }
+                            )
+                        }.getOrNull()
+                    }
+                    Triple(statsDeferred.await(), mapDeferred.await(), logDeferred.await())
+                }
+            }
+            if (stats == null && map == null && log == null) {
+                seasonError = "该赛季数据加载失败，请重试"
+                return
+            }
+            seasonStats = stats
+            hotMap = map
+            gameLog = log
+            loadedTabs.addAll(listOf(0, 1, 3))
+            if (stats != null && !stats.availableStages.contains(dataStage)) {
+                dataStage = stats.anchorStage
+            }
+            if (map != null) shotStage = map.stage
+            if (log != null && !log.orderedStages.contains(gamesStage)) {
+                gamesStage = log.anchorStage
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            seasonSwitching = false
+        }
+    }
+
+    fun selectSeason(season: String) {
+        if (season == selectedSeason || seasonSwitching) return
+        selectedSeason = season
+        scope.launch { reloadSeasonTabs() }
+    }
+
+    fun loadShotStage(stage: String) {
+        if (stage == shotStage || seasonSwitching) return
+        shotStage = stage
+        scope.launch {
+            tabLoading = true
+            try {
+                val map = withContext(Dispatchers.IO) {
+                    runCatching {
+                        MxPlayerService.fetchShootHotMap(
+                            playerId, leagueCode, selectedSeason.ifEmpty { null }, stage
+                        )
+                    }.getOrNull()
+                }
+                if (map != null) {
+                    hotMap = map
+                    shotStage = map.stage
+                }
+            } finally {
+                tabLoading = false
+            }
         }
     }
 
@@ -780,6 +1005,15 @@ fun PlayerDetailScreen(
         try {
             head = withContext(Dispatchers.IO) {
                 MxPlayerService.fetchHead(playerId, leagueCode)
+            }
+            val fetchedSeasons = withContext(Dispatchers.IO) {
+                MxPlayerService.fetchLeagueSeasons(playerId, leagueCode)
+            }
+            leagueSeasons = fetchedSeasons
+            if (selectedSeason.isEmpty()) {
+                // 不能用组合期捕获的 availableSeasons（此时还是旧值），现算
+                selectedSeason = mxAvailableSeasons(fetchedSeasons, leagueCode)
+                    .firstOrNull() ?: ""
             }
             loadTab(0)
         } catch (e: CancellationException) {
@@ -825,6 +1059,33 @@ fun PlayerDetailScreen(
                             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                         ) { tab = it }
                     }
+                    if (seasonSwitching || seasonError != null) {
+                        item(key = "season-status") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (seasonSwitching) {
+                                    CircularProgressIndicator(
+                                        color = HupuRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        "切换赛季中…", fontSize = 12.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                seasonError?.let { message ->
+                                    Text(message, fontSize = 12.sp, color = HupuRed)
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch { reloadSeasonTabs() }
+                                        }
+                                    ) { Text("重试") }
+                                }
+                            }
+                        }
+                    }
                     if (tabLoading) {
                         item(key = "tab-loading") {
                             Box(
@@ -842,14 +1103,39 @@ fun PlayerDetailScreen(
                             0 -> MxPlayerDataTab(
                                 stats = seasonStats,
                                 stage = dataStage,
-                                tabLoading = tabLoading,
+                                tabLoading = tabLoading || seasonSwitching,
+                                seasons = availableSeasons,
+                                displaySeason = displaySeason,
+                                onSeason = { selectSeason(it) },
                                 onStage = { dataStage = it }
                             )
-                            1 -> MxPlayerShotTab(hotMap, tabLoading)
-                            2 -> MxPlayerCareerTab(
-                                awards, careerStats, allSeasons, tabLoading
+                            1 -> MxPlayerShotTab(
+                                hotMap = hotMap,
+                                tabLoading = tabLoading || seasonSwitching,
+                                seasons = availableSeasons,
+                                displaySeason = displaySeason,
+                                shotStage = shotStage,
+                                onSeason = { selectSeason(it) },
+                                onStage = { loadShotStage(it) }
                             )
-                            3 -> MxPlayerGamesTab(gameLog, tabLoading)
+                            2 -> MxPlayerCareerTab(
+                                awards, careerStats, allSeasons, tabLoading,
+                                onSeasonRow = { season ->
+                                    if (availableSeasons.contains(season)) {
+                                        tab = 0
+                                        selectSeason(season)
+                                    }
+                                }
+                            )
+                            3 -> MxPlayerGamesTab(
+                                gameLog = gameLog,
+                                tabLoading = tabLoading || seasonSwitching,
+                                seasons = availableSeasons,
+                                displaySeason = displaySeason,
+                                stage = gamesStage,
+                                onSeason = { selectSeason(it) },
+                                onStage = { gamesStage = it }
+                            )
                             4 -> MxPlayerNewsTab(
                                 news = news,
                                 tabLoading = tabLoading,
@@ -985,6 +1271,57 @@ private fun MxPlayerHeader(head: MxPlayerHead, onTeamClick: (String) -> Unit) {
     }
 }
 
+
+/** 赛季选择器（Mac 版 seasonPicker）：多赛季时红框下拉，单赛季只显示文字。 */
+@Composable
+private fun MxSeasonPicker(
+    seasons: List<String>,
+    displaySeason: String,
+    onSeason: (String) -> Unit
+) {
+    if (seasons.size > 1) {
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            Row(
+                Modifier.clip(RoundedCornerShape(50))
+                    .background(HupuRed.copy(alpha = 0.08f))
+                    .border(1.dp, HupuRed.copy(alpha = 0.35f), RoundedCornerShape(50))
+                    .clickable { expanded = true }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    "$displaySeason 赛季", fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, color = HupuRed
+                )
+                Text("▾", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = HupuRed)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                seasons.forEach { season ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (season == displaySeason) "✓ $season 赛季"
+                                else "$season 赛季"
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onSeason(season)
+                        }
+                    )
+                }
+            }
+        }
+    } else if (displaySeason.isNotEmpty()) {
+        Text(
+            "$displaySeason 赛季", fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold, color = TextPrimary
+        )
+    }
+}
+
 // ── 数据 ─────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -992,28 +1329,30 @@ private fun MxPlayerDataTab(
     stats: MxSeasonStats?,
     stage: String,
     tabLoading: Boolean,
+    seasons: List<String>,
+    displaySeason: String,
+    onSeason: (String) -> Unit,
     onStage: (String) -> Unit
 ) {
-    if (stats == null) {
-        if (!tabLoading) Text("暂无赛季数据", fontSize = 13.sp, color = TextSecondary)
-        return
-    }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "${stats.season} 赛季", fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold, color = TextPrimary
-            )
-            if (stats.availableStages.size > 1) {
+            MxSeasonPicker(seasons, displaySeason, onSeason)
+            if (stats != null && stats.availableStages.size > 1) {
                 MxSegmented(
                     labels = stats.availableStages.map { mxStageLabel(it) },
                     selected = stats.availableStages.indexOf(stage).coerceAtLeast(0),
                     modifier = Modifier.width(320.dp)
                 ) { onStage(stats.availableStages[it]) }
             }
+        }
+        if (stats == null || stats.dimensions.isEmpty()) {
+            if (!tabLoading) {
+                Text("该赛季暂无数据", fontSize = 13.sp, color = TextSecondary)
+            }
+            return@Column
         }
         var shownAny = false
         stats.dimensions.forEach { dimension ->
@@ -1030,7 +1369,7 @@ private fun MxPlayerDataTab(
             }
         }
         if (!shownAny && !tabLoading) {
-            Text("暂无赛季数据", fontSize = 13.sp, color = TextSecondary)
+            Text("该赛季暂无数据", fontSize = 13.sp, color = TextSecondary)
         }
     }
 }
@@ -1081,12 +1420,36 @@ internal fun MxMetricGrid(metrics: List<MxStatMetric>, columns: Int = 4) {
 // ── 投篮热图 ─────────────────────────────────────────────────────────────────
 
 @Composable
-private fun MxPlayerShotTab(hotMap: MxHotMap?, tabLoading: Boolean) {
-    if (hotMap == null || hotMap.zones.isEmpty()) {
-        if (!tabLoading) Text("暂无投篮数据", fontSize = 13.sp, color = TextSecondary)
-        return
-    }
+private fun MxPlayerShotTab(
+    hotMap: MxHotMap?,
+    tabLoading: Boolean,
+    seasons: List<String>,
+    displaySeason: String,
+    shotStage: String,
+    onSeason: (String) -> Unit,
+    onStage: (String) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MxSeasonPicker(seasons, displaySeason, onSeason)
+            if (hotMap != null && hotMap.availableStages.size > 1) {
+                MxSegmented(
+                    labels = hotMap.availableStages.map { mxStageLabel(it) },
+                    selected = hotMap.availableStages.indexOf(shotStage)
+                        .coerceAtLeast(0),
+                    modifier = Modifier.width(320.dp)
+                ) { onStage(hotMap.availableStages[it]) }
+            }
+        }
+        if (hotMap == null || hotMap.zones.isEmpty()) {
+            if (!tabLoading) {
+                Text("该赛季暂无投篮数据", fontSize = 13.sp, color = TextSecondary)
+            }
+            return@Column
+        }
         Text(
             "${hotMap.season} · ${mxStageLabel(hotMap.stage)} 投篮分布",
             fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary
@@ -1390,8 +1753,21 @@ private fun MxPlayerCareerTab(
     awards: List<MxAward>,
     careerStats: MxCareerStats?,
     allSeasons: MxAllSeasons?,
-    tabLoading: Boolean
+    tabLoading: Boolean,
+    onSeasonRow: (String) -> Unit = {}
 ) {
+    // 生涯阶段（常规赛/季后赛…）与历年表口径（场均/总计）都可切换：
+    // 旧版只展示 anchorStage + AVG，接口已返回的其余数据整块看不到。
+    var careerStage by remember(careerStats) {
+        mutableStateOf(careerStats?.anchorStage ?: "REGULAR")
+    }
+    var classify by remember(allSeasons) { mutableStateOf("AVG") }
+    val classifyKeys = remember(allSeasons) {
+        allSeasons?.stages?.values
+            ?.flatMap { it.keys }?.distinct()
+            ?.sortedWith(compareBy({ if (it == "AVG") 0 else 1 }, { it }))
+            ?: emptyList()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (awards.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1404,7 +1780,6 @@ private fun MxPlayerCareerTab(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Mac 版显示 awardName（英文代码），桌面显示中文 awardDesc
                         Text(
                             award.awardDesc.ifEmpty { award.awardName },
                             fontSize = 13.sp, fontWeight = FontWeight.Medium,
@@ -1417,16 +1792,26 @@ private fun MxPlayerCareerTab(
                         }
                         Text(
                             award.seasons.joinToString("、"), fontSize = 12.sp,
-                            color = TextSecondary, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = TextSecondary, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
         }
         if (careerStats != null) {
+            if (careerStats.availableStages.size > 1) {
+                MxSegmented(
+                    labels = careerStats.availableStages.map { mxStageLabel(it) },
+                    selected = careerStats.availableStages.indexOf(careerStage)
+                        .coerceAtLeast(0),
+                    modifier = Modifier.width(320.dp)
+                ) { careerStage = careerStats.availableStages[it] }
+            }
             careerStats.dimensions.forEach { dimension ->
-                val metrics = dimension.stageMetrics[careerStats.anchorStage]
+                val metrics = dimension.stageMetrics[careerStage]
+                    ?: dimension.stageMetrics[careerStats.anchorStage]
                 if (!metrics.isNullOrEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -1439,16 +1824,43 @@ private fun MxPlayerCareerTab(
             }
         }
         if (allSeasons != null) {
+            if (classifyKeys.size > 1) {
+                MxSegmented(
+                    labels = classifyKeys.map {
+                        when (it.uppercase()) {
+                            "AVG" -> "场均"
+                            "SUM" -> "总计"
+                            else -> it
+                        }
+                    },
+                    selected = classifyKeys.indexOf(classify).coerceAtLeast(0),
+                    modifier = Modifier.width(200.dp)
+                ) { classify = classifyKeys[it] }
+            }
             allSeasons.orderedStages.forEach { stage ->
-                val table = allSeasons.stages[stage]?.get("AVG")
+                val table = allSeasons.stages[stage]?.get(classify)
+                    ?: allSeasons.stages[stage]?.get("AVG")
                 if (table != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "历年赛季 · ${mxStageLabel(stage)}（场均）",
+                            "历年赛季 · ${mxStageLabel(stage)}" +
+                                "（${if (classify.uppercase() == "SUM") "总计" else "场均"}）" +
+                                " · 点赛季查看该季数据",
                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
-                        MxStatsTableView(table)
+                        MxStatsTableView(table, onRowClick = { row ->
+                            // 首列形如「26-27」→ 2026-2027（Mac 版 openSeasonRow）
+                            val first = row.firstOrNull() ?: return@MxStatsTableView
+                            val parts = first.split("-")
+                            if (parts.size == 2 && parts[0].length == 2) {
+                                val startYear = parts[0].toIntOrNull()
+                                val endYear = parts[1].toIntOrNull()
+                                if (startYear != null && endYear != null) {
+                                    onSeasonRow("${2000 + startYear}-${2000 + endYear}")
+                                }
+                            }
+                        })
                     }
                 }
             }
@@ -1460,31 +1872,38 @@ private fun MxPlayerCareerTab(
 }
 
 @Composable
-private fun MxPlayerGamesTab(gameLog: MxGameLog?, tabLoading: Boolean) {
-    if (gameLog == null) {
-        if (!tabLoading) Text("暂无比赛记录", fontSize = 13.sp, color = TextSecondary)
-        return
-    }
+private fun MxPlayerGamesTab(
+    gameLog: MxGameLog?,
+    tabLoading: Boolean,
+    seasons: List<String>,
+    displaySeason: String,
+    stage: String,
+    onSeason: (String) -> Unit,
+    onStage: (String) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            "${gameLog.season} 赛季逐场", fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold, color = TextPrimary
-        )
-        gameLog.orderedStages.forEach { stage ->
-            val table = gameLog.tablesByStage[stage]
-            if (table != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        mxStageLabel(stage), fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold, color = TextPrimary
-                    )
-                    MxStatsTableView(table)
-                }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MxSeasonPicker(seasons, displaySeason, onSeason)
+            if (gameLog != null && gameLog.orderedStages.size > 1) {
+                MxSegmented(
+                    labels = gameLog.orderedStages.map { mxStageLabel(it) },
+                    selected = gameLog.orderedStages.indexOf(stage).coerceAtLeast(0),
+                    modifier = Modifier.width(320.dp)
+                ) { onStage(gameLog.orderedStages[it]) }
             }
         }
-        if (gameLog.tablesByStage.isEmpty() && !tabLoading) {
-            Text("暂无比赛记录", fontSize = 13.sp, color = TextSecondary)
+        val table = gameLog?.tablesByStage?.get(stage)
+            ?: gameLog?.tablesByStage?.get(gameLog.anchorStage)
+        if (table == null) {
+            if (!tabLoading) {
+                Text("该赛季暂无比赛记录", fontSize = 13.sp, color = TextSecondary)
+            }
+            return@Column
         }
+        MxStatsTableView(table)
     }
 }
 
