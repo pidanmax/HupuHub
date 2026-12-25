@@ -426,6 +426,7 @@ class _OfficialTabs extends StatefulWidget {
 class _OfficialTabsState extends State<_OfficialTabs> {
   final _scroll = ScrollController();
   bool _showTop = false;
+  Timer? _liveTimer;
 
   @override
   void dispose() {
@@ -1574,6 +1575,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -1583,6 +1585,20 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     final idx = _chs.indexWhere((c) => c.$1 == 'nba');
     if (idx >= 0) _ch = idx;
+    _liveTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+      if (!_matches.any((m) => m.live)) return;
+      final (id, _, _) = _chs[_ch.clamp(0, _chs.length - 1)];
+      final mt = _channelTag[id];
+      if (mt == null) return;
+      try {
+        final days = await HupuApi.schedule(mt);
+        if (mounted) {
+          setState(
+            () => _matches = days.expand((d) => d.$2).take(12).toList(),
+          );
+        }
+      } catch (_) {}
+    });
     _scroll.addListener(() {
       final show = _scroll.hasClients && _scroll.offset > 1200;
       if (show != _showTop && mounted) setState(() => _showTop = show);
@@ -3411,9 +3427,9 @@ class _MatchPageState extends State<MatchPage> {
                           ),
                         ],
                         if (_maps(_d['events']).isNotEmpty) ...[
-                          sectionTitle('比赛事件'),
+                          sectionTitle(match.live ? '文字直播' : '比赛事件'),
                           ..._maps(_d['events']).reversed
-                              .take(40)
+                              .take(200)
                               .map(
                                 (e) => Card(
                                   child: ListTile(
