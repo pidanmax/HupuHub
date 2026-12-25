@@ -1,0 +1,44 @@
+name: Flutter iOS Unsigned
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/flutter-ios.yml']
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Scaffold iOS shell
+        working-directory: flutter_app
+        run: |
+          set -euo pipefail
+          cp -R lib /tmp/hupuhub-lib-backup
+          cp pubspec.yaml /tmp/hupuhub-pubspec.yaml
+          flutter create --platforms=ios --project-name hupuhub --org com.hupuhub .
+          rm -rf lib && cp -R /tmp/hupuhub-lib-backup lib
+          cp /tmp/hupuhub-pubspec.yaml pubspec.yaml
+          cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png || true
+          for s in 20 29 40 58 60 76 80 87 120 152 167 180 1024; do sips -z $s $s assets/icon.png --out ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-$s.png >/dev/null || true; done
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName HupuHub" ios/Runner/Info.plist || true
+          grep "^version:" pubspec.yaml
+      - name: Build iOS unsigned
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP=$(find flutter_app/build/ios/iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "$APP"; ls -la "$APP"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -r HupuHub-iOS-unsigned.ipa Payload >/dev/null
+          ls -lh HupuHub-iOS-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HupuHub-iOS-Unsigned
+          path: HupuHub-iOS-unsigned.ipa
+          compression-level: 0
