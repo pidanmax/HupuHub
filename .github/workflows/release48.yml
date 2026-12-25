@@ -1,0 +1,51 @@
+name: Release v1.0.48 Package
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release48.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Android
+          path: dl/android
+          run-id: 51819627368
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Windows-Flutter
+          path: dl/windows
+          run-id: 51819627368
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Flutter-Mac-Private
+          path: dl/mac
+          run-id: 51821035689
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-iOS-Unsigned
+          path: dl/ios
+          run-id: 51820908232
+          github-token: ${{ github.token }}
+      - name: Repackage and upload to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eux
+          find dl -type f | sort
+          mkdir -p out
+          cp "$(find dl/android -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.48.apk
+          (cd dl/windows && zip -r ../../out/HupuHub-Windows-v1.0.48.zip .)
+          cp "$(find dl/mac -name '*.zip' | head -1)" out/HupuHub-Mac-v1.0.48.zip
+          cp "$(find dl/ios -name '*.ipa' | head -1)" out/HupuHub-iOS-v1.0.48.ipa
+          ls -lh out
+          gh release upload v1.0.48 out/* --clobber
+          gh release view v1.0.48
