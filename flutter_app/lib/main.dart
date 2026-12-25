@@ -88,8 +88,15 @@ class HupuHubApp extends StatelessWidget {
             side: BorderSide.none,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15)),
-            labelStyle:
-                const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF33373D)),
+            secondaryLabelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white),
+            checkmarkColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           ),
           listTileTheme: const ListTileThemeData(
@@ -107,12 +114,20 @@ class HupuHubApp extends StatelessWidget {
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               side: WidgetStateProperty.all(
                   const BorderSide(color: Color(0xFFE0E1E5))),
+              backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.selected)
+                      ? const Color(kRed)
+                      : Colors.white),
+              foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.selected)
+                      ? Colors.white
+                      : const Color(0xFF33373D)),
             ),
           ),
           inputDecorationTheme: InputDecorationTheme(
             filled: true,
             fillColor: const Color(0xFFF0F1F3),
-            hintStyle: const TextStyle(color: Color(0xFF9AA0A8), fontSize: 14),
+            hintStyle: const TextStyle(color: Color(0xFF757B85), fontSize: 14),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             border: OutlineInputBorder(
@@ -165,8 +180,15 @@ class HupuHubApp extends StatelessWidget {
             side: BorderSide.none,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(15)),
-            labelStyle:
-                const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF33373D)),
+            secondaryLabelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white),
+            checkmarkColor: Colors.white,
           ),
           listTileTheme: const ListTileThemeData(
               contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -413,22 +435,22 @@ class PostCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 12, color: Color(0xFF9AA0A8))),
+                                  fontSize: 12, color: Color(0xFF757B85))),
                         ),
                       const Spacer(),
                       const Icon(Icons.mode_comment_outlined,
-                          size: 13, color: Color(0xFFB0B5BD)),
+                          size: 13, color: Color(0xFF8A9099)),
                       const SizedBox(width: 3),
                       Text('${post.replies}',
                           style: const TextStyle(
-                              fontSize: 12, color: Color(0xFF9AA0A8))),
+                              fontSize: 12, color: Color(0xFF757B85))),
                       const SizedBox(width: 12),
                       const Icon(Icons.thumb_up_outlined,
-                          size: 13, color: Color(0xFFB0B5BD)),
+                          size: 13, color: Color(0xFF8A9099)),
                       const SizedBox(width: 3),
                       Text('${post.lights}',
                           style: const TextStyle(
-                              fontSize: 12, color: Color(0xFF9AA0A8))),
+                              fontSize: 12, color: Color(0xFF757B85))),
                     ]),
                   ]),
             ),
@@ -594,7 +616,7 @@ class _RootPageState extends State<RootPage> {
                                         fontWeight: FontWeight.w800)),
                                 Text('Flutter 版',
                                     style: TextStyle(
-                                        fontSize: 11, color: Colors.grey)),
+                                        fontSize: 11, color: Color(0xFF757B85))),
                               ]),
                         ]),
                       ),
@@ -625,7 +647,7 @@ class _RootPageState extends State<RootPage> {
                         padding: const EdgeInsets.all(16),
                         child: Text('v${Store.version}',
                             style: const TextStyle(
-                                fontSize: 11, color: Colors.grey)),
+                                fontSize: 11, color: Color(0xFF757B85))),
                       ),
                     ]),
                   ),
@@ -976,7 +998,7 @@ class MatchCard extends StatelessWidget {
               padding: const EdgeInsets.only(right: 8),
               child: Text('系列赛 ${side['seriesScore']}',
                   style: const TextStyle(
-                      fontSize: 11, color: Color(0xFF9AA0A8))),
+                      fontSize: 11, color: Color(0xFF757B85))),
             ),
           SizedBox(
             width: compact ? 34 : null,
@@ -1025,7 +1047,7 @@ class MatchCard extends StatelessWidget {
                                 match.live ? FontWeight.w700 : FontWeight.w400,
                             color: match.live
                                 ? const Color(kRed)
-                                : const Color(0xFF9AA0A8)),
+                                : const Color(0xFF757B85)),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis),
                   ),
@@ -1041,7 +1063,7 @@ class MatchCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 5),
                     child: Text(match.scoreCountText,
                         style: const TextStyle(
-                            fontSize: 12, color: Color(0xFF9AA0A8))),
+                            fontSize: 12, color: Color(0xFF757B85))),
                   ),
                 if (match.topName.isNotEmpty && !compact)
                   Padding(
@@ -1173,7 +1195,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                         if (z.count.isNotEmpty)
                           Text(z.count,
                               style: const TextStyle(
-                                  fontSize: 11, color: Colors.grey)),
+                                  fontSize: 11, color: Color(0xFF757B85))),
                       ])),
                 ]),
               ),
@@ -1316,7 +1338,7 @@ class _ZonePageState extends State<ZonePage> {
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                               fontSize: 12,
-                                              color: Colors.grey)),
+                                              color: Color(0xFF757B85))),
                                     Text(
                                         '关注 ${_info['followed'] ?? ''} · 帖子 ${_info['threads'] ?? ''}',
                                         style: const TextStyle(fontSize: 12)),
@@ -1674,7 +1696,7 @@ class _MatchPageState extends State<MatchPage> {
                               '${it['commentCount']}评论',
                           ].join(' · '),
                           style: const TextStyle(
-                              fontSize: 11.5, color: Color(0xFF9AA0A8))),
+                              fontSize: 11.5, color: Color(0xFF757B85))),
                     ]),
               ),
               const SizedBox(width: 10),
@@ -1840,7 +1862,7 @@ class _MatchPageState extends State<MatchPage> {
                                 const SizedBox(height: 10),
                                 Text(s(_d['meta']),
                                     style: const TextStyle(
-                                        fontSize: 12, color: Colors.grey)),
+                                        fontSize: 12, color: Color(0xFF757B85))),
                               ],
                               if (s(_d['raterText']).isNotEmpty)
                                 Text(s(_d['raterText']),
@@ -1957,7 +1979,7 @@ class _MatchPageState extends State<MatchPage> {
                                             Text(st['name'] ?? '',
                                                 style: const TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.grey)),
+                                                    color: Color(0xFF757B85))),
                                             const SizedBox(height: 3),
                                             Row(children: [
                                               Expanded(
@@ -1976,7 +1998,7 @@ class _MatchPageState extends State<MatchPage> {
                                                         ? 0.5
                                                         : a / total;
                                                   }(),
-                                                  color: Colors.grey,
+                                                  color: Color(0xFF757B85),
                                                   backgroundColor:
                                                       const Color(kRed)
                                                           .withValues(alpha: .7),
@@ -2188,7 +2210,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                 color: Color(kRed))),
                         Text(
                             '${d['scoreCount'] ?? ''}人评分 · ${d['commentCount'] ?? ''}评论',
-                            style: const TextStyle(color: Colors.grey)),
+                            style: const TextStyle(color: Color(0xFF757B85))),
                         const SizedBox(height: 12),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -2207,7 +2229,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                           ],
                         ),
                         Text(_myScore > 0 ? '我的评分 $_myScore 分（再点取消）' : '点星打分',
-                            style: const TextStyle(color: Colors.grey)),
+                            style: const TextStyle(color: Color(0xFF757B85))),
                         if (widget.isBasketball &&
                             (d['itemId'] ?? '').isNotEmpty)
                           Padding(
@@ -2285,7 +2307,7 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                     ),
                                   Text(c['date'] ?? '',
                                       style: const TextStyle(
-                                          fontSize: 11, color: Colors.grey)),
+                                          fontSize: 11, color: Color(0xFF757B85))),
                                 ]),
                             trailing: TextButton.icon(
                               icon: Icon(
@@ -2464,11 +2486,11 @@ class _PlayerPageState extends State<PlayerPage> {
                                       if (s(_d['engName']).isNotEmpty)
                                         Text(s(_d['engName']),
                                             style: const TextStyle(
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                       if (s(_d['alias']).isNotEmpty)
                                         Text('别名 ${s(_d['alias'])}',
                                             style: const TextStyle(
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                       Text([
                                         s(_d['team']),
                                         if (s(_d['number']).isNotEmpty)
@@ -2483,15 +2505,15 @@ class _PlayerPageState extends State<PlayerPage> {
                                         s(_d['country']),
                                       ].where((e) => e.isNotEmpty).join(' · '),
                                           style: const TextStyle(
-                                              color: Colors.grey)),
+                                              color: Color(0xFF757B85))),
                                       if (s(_d['draft']).isNotEmpty)
                                         Text('选秀 ${s(_d['draft'])}',
                                             style: const TextStyle(
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                       if (s(_d['college']).isNotEmpty)
                                         Text(s(_d['college']),
                                             style: const TextStyle(
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                     ]),
                               ),
                               if (s(_d['teamLogo']).isNotEmpty)
@@ -2552,7 +2574,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                                   style: const TextStyle(
                                                       fontSize: 11.5,
                                                       color:
-                                                          Color(0xFF9AA0A8))),
+                                                          Color(0xFF757B85))),
                                             ]),
                                       ),
                                   ],
@@ -2646,7 +2668,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                               Text(x['name'] ?? '',
                                                   style: const TextStyle(
                                                       fontSize: 12,
-                                                      color: Colors.grey)),
+                                                      color: Color(0xFF757B85))),
                                               if ((x['rank'] ?? '')
                                                   .isNotEmpty)
                                                 Text(x['rank']!,
@@ -2689,7 +2711,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                       Text('${z['fgm']}/${z['fgs']}',
                                           style: const TextStyle(
                                               fontSize: 11,
-                                              color: Colors.grey)),
+                                              color: Color(0xFF757B85))),
                                     ]),
                                   ),
                               ]),
@@ -2841,7 +2863,7 @@ class _UserPageState extends State<UserPage> {
             Text(value.isEmpty ? '0' : value,
                 style: const TextStyle(fontWeight: FontWeight.w800)),
             Text(label,
-                style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                style: const TextStyle(fontSize: 11, color: Color(0xFF757B85))),
           ]),
         );
     return SwipeBack(
@@ -2917,14 +2939,14 @@ class _UserPageState extends State<UserPage> {
                                         Text('ID ${widget.uid}',
                                             style: const TextStyle(
                                                 fontSize: 12,
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                         Text([
                                           p['location'] ?? '',
                                           p['reg'] ?? '',
                                         ].where((e) => e.isNotEmpty).join(' · '),
                                             style: const TextStyle(
                                                 fontSize: 12,
-                                                color: Colors.grey)),
+                                                color: Color(0xFF757B85))),
                                       ]),
                                 ),
                               ]),
@@ -3325,7 +3347,7 @@ class _SearchPageState extends State<SearchPage> {
                                         fontWeight: FontWeight.w800,
                                         color: n < 3
                                             ? const Color(kRed)
-                                            : const Color(0xFFB0B5BD))),
+                                            : const Color(0xFF8A9099))),
                               ),
                               title: Text(_hot[n],
                                   maxLines: 1,
@@ -3472,7 +3494,7 @@ class _PostPageState extends State<PostPage> {
                                 const SizedBox(width: 8),
                                 Text(s(d['time']),
                                     style: const TextStyle(
-                                        fontSize: 12, color: Colors.grey)),
+                                        fontSize: 12, color: Color(0xFF757B85))),
                               ]),
                               const SizedBox(height: 14),
                               SelectableText(s(d['content']),
@@ -3637,7 +3659,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.w800)),
                   const Text('HupuHub · 无广告',
-                      style: TextStyle(color: Colors.grey)),
+                      style: TextStyle(color: Color(0xFF757B85))),
                 ]),
               ]),
             ),
