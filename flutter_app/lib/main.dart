@@ -425,8 +425,6 @@ class _OfficialTabs extends StatefulWidget {
 
 class _OfficialTabsState extends State<_OfficialTabs> {
   final _scroll = ScrollController();
-  bool _showTop = false;
-  Timer? _liveTimer;
 
   @override
   void dispose() {
@@ -1572,6 +1570,8 @@ class _HomePageState extends State<HomePage> {
   Object? _error;
   int _gen = 0;
   final _scroll = ScrollController();
+  bool _showTop = false;
+  Timer? _liveTimer;
 
   @override
   void dispose() {
