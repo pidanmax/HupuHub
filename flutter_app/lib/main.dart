@@ -1719,19 +1719,87 @@ class _HomePageState extends State<HomePage> {
             onTap: _switchChannel,
           ),
           if (_matches.isNotEmpty)
-            Container(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? const Color(0xFF1C1C1E)
-                  : Colors.white,
-              padding: const EdgeInsets.only(top: 6, bottom: 2),
-              child: SizedBox(
-                height: 96,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: _matches.length,
-                  itemBuilder: (_, n) => MatchCard(_matches[n], compact: true),
+            // 上滑隐藏赛程栏合理利用空间，下滑/停下恢复（与底栏同步）
+            ValueListenableBuilder<bool>(
+              valueListenable: bottomBarVisible,
+              builder: (_, visible, __) => AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                height: visible ? 104 : 0,
+                clipBehavior: Clip.hardEdge,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF1C1C1E)
+                      : Colors.white,
+                ),
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight: 104,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 2),
+                    child: SizedBox(
+                      height: 96,
+                      child: Row(
+                        children: [
+                          // 左侧赛程按钮：点进全部赛程
+                          InkWell(
+                            onTap: () {
+                              final (id, name, _) =
+                                  _chs[_ch.clamp(0, _chs.length - 1)];
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => SchedulePage(
+                                    _channelTag[id] ?? 'nba',
+                                    title: '$name赛程',
+                                  ),
+                                ),
+                              );
+                            },
+                            child: const SizedBox(
+                              width: 52,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.calendar_month_outlined,
+                                    color: Color(kRed),
+                                    size: 24,
+                                  ),
+                                  SizedBox(height: 4),
+                                  Text(
+                                    '赛程',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(kRed),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 0.5,
+                            margin: const EdgeInsets.symmetric(vertical: 10),
+                            color: const Color(0xFFE9EAED),
+                          ),
+                          Expanded(
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              itemCount: _matches.length,
+                              itemBuilder: (_, n) =>
+                                  MatchCard(_matches[n], compact: true),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1777,6 +1845,92 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 全部赛程（赛程条左侧按钮点进，按日期分组）
+class SchedulePage extends StatefulWidget {
+  final String tag;
+  final String title;
+  const SchedulePage(this.tag, {super.key, this.title = '全部赛程'});
+  @override
+  State<SchedulePage> createState() => _SchedulePageState();
+}
+
+class _SchedulePageState extends State<SchedulePage> {
+  List<(String, List<MatchItem>)> _days = [];
+  bool _loading = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final days = await HupuApi.schedule(widget.tag);
+      if (mounted) {
+        setState(() {
+          _days = days;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwipeBack(
+      child: Scaffold(
+        appBar: topBar(context, widget.title),
+        body: _loading
+            ? skeletonList()
+            : _error != null
+            ? errorRetry(_error!, _load)
+            : RefreshIndicator(
+                onRefresh: _load,
+                color: const Color(kRed),
+                child: Builder(
+                  builder: (_) {
+                    final rows = <Widget>[];
+                    for (final (label, matches) in _days) {
+                      rows.add(sectionTitle(label));
+                      rows.addAll(matches.map((m) => MatchCard(m)));
+                    }
+                    if (rows.isEmpty) {
+                      rows.add(
+                        const Padding(
+                          padding: EdgeInsets.all(32),
+                          child: Center(child: Text('暂无赛程')),
+                        ),
+                      );
+                    }
+                    return ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
+                      padding: const EdgeInsets.only(bottom: 40),
+                      itemCount: rows.length,
+                      itemBuilder: (_, n) => rows[n],
+                    );
+                  },
+                ),
+              ),
       ),
     );
   }
