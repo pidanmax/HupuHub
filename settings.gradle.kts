@@ -13,7 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HupuX"
-include(":app")
+rootProject.name = "HupuHub"
 include(":shared")
-include(":desktopApp")
