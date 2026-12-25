@@ -432,8 +432,12 @@ extension View {
 }
 
 /// 小号返回按钮：chevron +「返回」，替代系统巨大圆形返回钮。
+/// 同时是左边缘右滑返回的注册点：一切被 push 的详情页都带
+/// 本按钮（直接用或经 DetailTopBar），板块根页没有，故根页
+/// 右滑无动作、不会误退。见 EdgeSwipeBackCoordinator。
 struct SmallBackButton: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sectionIsActive) private var sectionIsActive
 
     var body: some View {
         Button { dismiss() } label: {
@@ -449,8 +453,293 @@ struct SmallBackButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("返回")
+        .help("返回（或从左边缘右滑）")
+        // 探针只占返回钮的 frame 提供窗口内坐标与生命周期，
+        // hitTest 恒 nil，不拦截任何点击。
+        .background(EdgeSwipeBackProbe(isActive: sectionIsActive) {
+            dismiss()
+        })
         .systemBackButtonHidden()
+    }
+}
+
+// MARK: - 左边缘右滑返回
+
+/// 当前板块是否正显示。六板块常驻 ZStack 只换显隐（RootView），
+/// 隐藏板块的详情页仍活着，其返回钮必须靠此标记排除，
+/// 否则右滑可能退掉看不见的那个栈。RootView 逐板块注入；
+/// sheet 继承呈现页的值（恒为当前板块），默认值 true 兜底。
+private struct SectionIsActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var sectionIsActive: Bool {
+        get { self[SectionIsActiveKey.self] }
+        set { self[SectionIsActiveKey.self] = newValue }
+    }
+}
+
+/// 左边缘右滑返回协调器。
+///
+/// 为什么不用 SwiftUI DragGesture：各板块 NavigationStack 没有
+/// path 绑定，RootView 无法程序化 pop；只有被 push 页内的
+/// Environment dismiss 能退一页（与返回钮完全一致）。而顶栏
+/// 组件的 frame 只覆盖顶部一条，挂手势只能在顶栏高度内触发。
+/// 故由 SmallBackButton 把自己的 dismiss 注册到这里，协调器
+/// 用一个本地事件监听统一识别手势，再调最上层注册者的
+/// dismiss。注册顺序即 push 顺序，取序号最大者为栈顶；
+/// 隐藏板块靠 sectionIsActive 排除，sheet 靠事件窗口匹配
+/// 排除主窗口的注册者（sheet 内 push 的页则在 sheet 窗口内
+/// 正常右滑返回，sheet 根页无返回钮、右滑不关 sheet）。
+///
+/// 保守原则：监听永不吞事件（原样返回），列表滚动、赛程条
+/// 等横向拖动、文本选择照常；只有起始点落在详情列左边缘
+/// 约 24pt 窄条内、方向以向右为主、位移过阈值才触发。
+/// 赛程条等 DraggableHBar 都在板块根页（无注册者），不受影响；
+/// 详情页内的横向 ScrollView 仅最左 24pt 起手会被右滑接管，
+/// 与 iOS 边缘返回一致，其余区域照常横滚。
+@MainActor
+final class EdgeSwipeBackCoordinator {
+    static let shared = EdgeSwipeBackCoordinator()
+
+    private struct Entry {
+        weak var probe: NSView?
+        var isActive: Bool
+        /// 注册序号：同窗口同板块内最大者即导航栈顶。
+        var sequence: Int
+        var dismiss: () -> Void
+    }
+
+    private var entries: [ObjectIdentifier: Entry] = [:]
+    private var nextSequence = 0
+    private var monitor: Any?
+    /// 触发后冷却：同一次滑动的余势/惯性不连退两页。
+    private var lastTriggerAt = Date.distantPast
+
+    // 触控板双指滚动累计（一次手势 phase 内）
+    private var scrollTracking = false
+    private var scrollAccumX: CGFloat = 0
+    private var scrollAccumY: CGFloat = 0
+    private var lastScrollAt = Date.distantPast
+
+    // 鼠标左键拖拽
+    private var dragStart: NSPoint?
+    private weak var dragWindow: NSWindow?
+    private var dragTriggered = false
+
+    private init() {}
+
+    func register(probe: NSView, isActive: Bool,
+                  dismiss: @escaping () -> Void) {
+        let key = ObjectIdentifier(probe)
+        if var entry = entries[key] {
+            entry.isActive = isActive
+            entry.dismiss = dismiss
+            entries[key] = entry
+        } else {
+            nextSequence += 1
+            entries[key] = Entry(probe: probe, isActive: isActive,
+                                 sequence: nextSequence, dismiss: dismiss)
+        }
+        installMonitorIfNeeded()
+    }
+
+    func unregister(probe: NSView) {
+        entries[ObjectIdentifier(probe)] = nil
+    }
+
+    // MARK: 事件监听
+
+    private func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.scrollWheel, .leftMouseDown,
+                       .leftMouseDragged, .leftMouseUp]
+        ) { [weak self] event in
+            // 本地监听恒在主线程派发
+            MainActor.assumeIsolated { self?.handle(event) }
+            return event
+        }
+    }
+
+    private func handle(_ event: NSEvent) {
+        switch event.type {
+        case .scrollWheel:
+            handleScroll(event)
+        case .leftMouseDown:
+            dragStart = nil
+            dragWindow = nil
+            dragTriggered = false
+            guard isInContentArea(event), let window = event.window,
+                  let entry = topEntry(for: window),
+                  isInEdgeStrip(event.locationInWindow, entry: entry)
+            else { return }
+            dragStart = event.locationInWindow
+            dragWindow = window
+        case .leftMouseDragged:
+            guard let start = dragStart, !dragTriggered,
+                  event.window === dragWindow else { return }
+            let dx = event.locationInWindow.x - start.x
+            let dy = event.locationInWindow.y - start.y
+            if dx >= 80, abs(dy) <= max(48, dx * 0.6) {
+                dragTriggered = true
+                trigger(for: dragWindow)
+            } else if dx < -24 || (abs(dy) > 72 && abs(dy) > abs(dx) * 2) {
+                // 明显左拖/纵向拖（滚动、选文本）：放弃本次
+                dragStart = nil
+            }
+        case .leftMouseUp:
+            dragStart = nil
+            dragWindow = nil
+            dragTriggered = false
+        default:
+            break
+        }
+    }
+
+    /// 触控板双指右滑：光标须在左边缘窄条内起手。
+    /// 只认精确滚动（触控板/Magic Mouse），普通滚轮横滚不参与，
+    /// 鼠标用户走左键拖拽。惯性阶段（手指已离板）不累计，
+    /// 免得退一页后动量把上一页也退掉。
+    private func handleScroll(_ event: NSEvent) {
+        guard event.momentumPhase.isEmpty else {
+            scrollTracking = false
+            return
+        }
+        guard event.hasPreciseScrollingDeltas else { return }
+
+        if event.phase.contains(.began) {
+            beginScrollTracking(event)
+        } else if event.phase.contains(.changed) {
+            guard scrollTracking else { return }
+            accumulateScroll(event)
+        } else if event.phase.contains(.ended)
+                    || event.phase.contains(.cancelled) {
+            scrollTracking = false
+            return
+        } else {
+            // 无 phase 的精确滚动：以 0.6s 时间窗切分手势
+            if !scrollTracking
+                || Date().timeIntervalSince(lastScrollAt) > 0.6 {
+                beginScrollTracking(event)
+            } else {
+                accumulateScroll(event)
+            }
+        }
+        lastScrollAt = Date()
+
+        guard scrollTracking else { return }
+        if scrollAccumX >= 56,
+           scrollAccumX > abs(scrollAccumY) * 1.5 {
+            scrollTracking = false
+            trigger(for: event.window)
+        } else if abs(scrollAccumY) > 40,
+                  abs(scrollAccumY) > abs(scrollAccumX) * 2 {
+            // 纵向滚动起手：放弃本次，免得中途横移误触发
+            scrollTracking = false
+        }
+    }
+
+    private func beginScrollTracking(_ event: NSEvent) {
+        scrollTracking = false
+        scrollAccumX = 0
+        scrollAccumY = 0
+        guard isInContentArea(event), let window = event.window,
+              let entry = topEntry(for: window),
+              isInEdgeStrip(event.locationInWindow, entry: entry)
+        else { return }
+        scrollTracking = true
+        accumulateScroll(event)
+    }
+
+    private func accumulateScroll(_ event: NSEvent) {
+        // 归一化为「手指右移为正」：自然滚动开时右移 deltaX 为正，
+        // 关时为负，isDirectionInvertedFromDevice 正好区分。
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        scrollAccumX += event.scrollingDeltaX * sign
+        scrollAccumY += event.scrollingDeltaY * sign
+    }
+
+    // MARK: 触发与判定
+
+    private func trigger(for window: NSWindow?) {
+        guard let window,
+              Date().timeIntervalSince(lastTriggerAt) > 0.5,
+              let entry = topEntry(for: window) else { return }
+        lastTriggerAt = Date()
+        entry.dismiss()
+    }
+
+    /// 该窗口内当前可退的最上层注册者：板块正显示、探针仍在
+    /// 该窗口且未被隐藏（导航栈下层页若被系统隐藏亦排除）。
+    private func topEntry(for window: NSWindow) -> Entry? {
+        entries = entries.filter { $0.value.probe != nil }
+        return entries.values
+            .filter { entry in
+                entry.isActive
+                    && entry.probe?.window === window
+                    && !(entry.probe?.isHiddenOrHasHiddenAncestor ?? true)
+            }
+            .max { $0.sequence < $1.sequence }
+    }
+
+    /// 起始点是否在详情列左边缘窄条内。返回钮距详情列左缘
+    /// 约 12pt（各页顶栏水平内边距），故以其窗口坐标 minX
+    /// 为锚：[minX-16, minX+12] 即左缘起约 24pt，且不含
+    /// 侧边栏区域；竖屏无侧边栏时即窗口左缘 0~24pt。
+    /// 锚点每次现算，窗口缩放/横竖屏切换后自动跟随。
+    private func isInEdgeStrip(_ location: NSPoint, entry: Entry) -> Bool {
+        guard let probe = entry.probe else { return false }
+        let buttonMinX = probe.convert(probe.bounds, to: nil).minX
+        return location.x >= buttonMinX - 16
+            && location.x <= buttonMinX + 12
+    }
+
+    /// 只认内容区内的手势：标题栏（红绿灯/拖窗区）不参与，
+    /// 且窗口须为 key window，背景窗口上的滚动不退页。
+    private func isInContentArea(_ event: NSEvent) -> Bool {
+        guard let window = event.window, window.isKeyWindow,
+              let content = window.contentView else { return false }
+        return event.locationInWindow.y <= content.frame.maxY
+    }
+}
+
+/// 返回钮背后的探针视图：提供窗口坐标与注册生命周期，
+/// 本身透明且不拦截点击。
+private final class EdgeSwipeBackProbeView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private struct EdgeSwipeBackProbe: NSViewRepresentable {
+    let isActive: Bool
+    let dismiss: () -> Void
+
+    func makeNSView(context: Context) -> EdgeSwipeBackProbeView {
+        let view = EdgeSwipeBackProbeView()
+        EdgeSwipeBackCoordinator.shared.register(
+            probe: view, isActive: isActive, dismiss: dismiss)
+        return view
+    }
+
+    func updateNSView(_ nsView: EdgeSwipeBackProbeView, context: Context) {
+        // 板块显隐切换、dismiss 变化都经此刷新注册信息，
+        // 序号不变，栈顶判定不受影响。
+        EdgeSwipeBackCoordinator.shared.register(
+            probe: nsView, isActive: isActive, dismiss: dismiss)
+    }
+
+    static func dismantleNSView(_ nsView: EdgeSwipeBackProbeView,
+                                coordinator: ()) {
+        EdgeSwipeBackCoordinator.shared.unregister(probe: nsView)
+    }
+
+    /// 探针必须铺满返回钮 frame，边缘窄条以其 minX 为锚；
+    /// 默认尺寸若为零并居中，锚点会右移半个按钮宽。
+    func sizeThatFits(_ proposal: ProposedViewSize,
+                      nsView: EdgeSwipeBackProbeView,
+                      context: Context) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
     }
 }
 
