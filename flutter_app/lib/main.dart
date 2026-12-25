@@ -448,11 +448,13 @@ Widget netImg(String url, {double? w, double? h, BoxFit fit = BoxFit.cover}) {
   if (url.isEmpty)
     return (w == null && h == null) ? const SizedBox.shrink() : placeholder();
   return Image(
-    image: NetImageProvider(url),
+    image: (w == null
+            ? NetImageProvider(url)
+            : ResizeImage(NetImageProvider(url), width: (w * 2).toInt()))
+        as ImageProvider<Object>,
     width: w,
     height: h,
     fit: fit,
-    cacheWidth: w == null ? null : (w * 2).toInt(),
     loadingBuilder: (_, child, progress) =>
         progress == null ? child : placeholder(),
     frameBuilder: (_, child, frame, sync) => sync || frame != null
