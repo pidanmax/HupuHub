@@ -246,6 +246,11 @@ struct RootView: View {
             ForEach(MacSection.allCases) { section in
                 if visited.contains(section) {
                     sectionView(section)
+                        // 左边缘右滑返回只认正显示板块的详情页，
+                        // 隐藏板块常驻的导航栈不被误退（见
+                        // DesignSystem 的 EdgeSwipeBackCoordinator）
+                        .environment(\.sectionIsActive,
+                                     selection == section)
                         .opacity(selection == section ? 1 : 0)
                         .allowsHitTesting(selection == section)
                         .accessibilityHidden(selection != section)
