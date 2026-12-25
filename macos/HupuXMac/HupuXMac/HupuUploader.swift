@@ -201,7 +201,7 @@ struct HupuUploader {
     }
 
     private func initiateMultipart(cred: OssCred) async throws -> String {
-        var req = ossRequest(cred: cred, verb: "POST", sub: "?uploads", contentType: "")
+        var req = try ossRequest(cred: cred, verb: "POST", sub: "?uploads", contentType: "")
         req.httpBody = Data()
         let (data, resp) = try await URLSession.shared.data(for: req)
         let text = String(data: data, encoding: .utf8) ?? ""
@@ -214,7 +214,7 @@ struct HupuUploader {
 
     private func uploadPart(cred: OssCred, uploadId: String, part: Int, body: Data) async throws -> String {
         let sub = "?partNumber=\(part)&uploadId=\(uploadId)"
-        let req = ossRequest(cred: cred, verb: "PUT", sub: sub, contentType: "")
+        let req = try ossRequest(cred: cred, verb: "PUT", sub: sub, contentType: "")
         let (respData, resp) = try await URLSession.shared.upload(for: req, from: body)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -233,7 +233,7 @@ struct HupuUploader {
         }
         xml += "</CompleteMultipartUpload>"
 
-        var req = ossRequest(cred: cred, verb: "POST", sub: "?uploadId=\(uploadId)", contentType: "application/xml")
+        var req = try ossRequest(cred: cred, verb: "POST", sub: "?uploadId=\(uploadId)", contentType: "application/xml")
         req.setValue("application/xml", forHTTPHeaderField: "Content-Type")
         req.httpBody = xml.data(using: .utf8)
         let (data, _) = try await URLSession.shared.data(for: req)
@@ -278,7 +278,7 @@ struct HupuUploader {
     // MARK: - 单次 PUT
 
     private func putObject(cred: OssCred, body: Data, contentType: String) async throws {
-        var req = ossRequest(cred: cred, verb: "PUT", sub: "", contentType: contentType)
+        var req = try ossRequest(cred: cred, verb: "PUT", sub: "", contentType: contentType)
         req.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (respData, resp) = try await URLSession.shared.upload(for: req, from: body)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -297,7 +297,10 @@ struct HupuUploader {
             "module": module, "path": path, "timestamp": timestamp
         ])
 
-        var comps = URLComponents(string: "\(Self.base)/app/file/credentials")!
+        guard var comps = URLComponents(
+            string: "\(Self.base)/app/file/credentials") else {
+            throw UploadError.cred("凭证地址无效")
+        }
         var items: [URLQueryItem] = [
             .init(name: "action", value: "1"),
             .init(name: "appId", value: Self.appId),
@@ -315,7 +318,10 @@ struct HupuUploader {
         }
         comps.queryItems = items
 
-        var req = URLRequest(url: comps.url!)
+        guard let credUrl = comps.url else {
+            throw UploadError.cred("凭证地址无效")
+        }
+        var req = URLRequest(url: credUrl)
         applyHupuHeaders(&req)
         let (data, _) = try await URLSession.shared.data(for: req)
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -341,7 +347,10 @@ struct HupuUploader {
     }
 
     private func uploadStatus(_ md5: String) async throws -> String {
-        var req = URLRequest(url: URL(string: "\(Self.base)/uploadStatus")!)
+        guard let statusUrl = URL(string: "\(Self.base)/uploadStatus") else {
+            throw UploadError.status("状态地址无效")
+        }
+        var req = URLRequest(url: statusUrl)
         req.httpMethod = "POST"
         applyHupuHeaders(&req)
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -363,12 +372,15 @@ struct HupuUploader {
     }
 
     /// OSS V1 手签：VERB\n\nContent-Type\nDate\nCanonicalizedOSSHeaders\nCanonicalizedResource
-    private func ossRequest(cred: OssCred, verb: String, sub: String, contentType: String) -> URLRequest {
+    private func ossRequest(cred: OssCred, verb: String, sub: String, contentType: String) throws -> URLRequest {
         let date = Self.gmtDate()
         let stringToSign = "\(verb)\n\n\(contentType)\n\(date)\n"
             + "x-oss-security-token:\(cred.token)\n"
             + "/\(cred.bucket)/\(cred.objectKey)\(sub)"
-        var req = URLRequest(url: URL(string: "\(cred.host)/\(cred.objectKey)\(sub)")!)
+        guard let ossUrl = URL(string: "\(cred.host)/\(cred.objectKey)\(sub)") else {
+            throw UploadError.oss("OSS 地址无效")
+        }
+        var req = URLRequest(url: ossUrl)
         req.httpMethod = verb
         req.setValue(date, forHTTPHeaderField: "Date")
         req.setValue(cred.token, forHTTPHeaderField: "x-oss-security-token")

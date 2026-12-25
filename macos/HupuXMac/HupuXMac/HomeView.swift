@@ -69,10 +69,14 @@ struct HomeView: View {
                     }
                     Button { showChannelManage = true } label: {
                         Image(systemName: "slider.horizontal.3")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("频道管理")
                     Button { Task { await refresh() } } label: {
                         Image(systemName: "arrow.clockwise")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut("r", modifiers: .command)
@@ -89,8 +93,16 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showChannelManage) {
                 HomeChannelManageView()
+                    .windowToolbarHidden()
             }
-            .task { await channelChanged(channelStore.channel) }
+            .onChange(of: showChannelManage) { _, shown in
+                // 频道管理里即使开启了 AI工坊，关闭后也重新隐藏
+                if !shown { hideAIChannel() }
+            }
+            .task {
+                hideAIChannel()
+                await channelChanged(channelStore.channel)
+            }
             .navigationDestination(for: String.self) { tid in
                 PostDetailView(tid: tid)
             }
@@ -105,11 +117,13 @@ struct HomeView: View {
         case .gambia:
             walkingContent
         case .ai:
-            VStack(spacing: 10) {
-                Image(systemName: "cpu").scaledFont(26).foregroundStyle(.secondary)
-                Text("AI工坊频道暂未移植").foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // AI工坊频道已隐藏（见 hideAIChannel），此处仅兜底重定向
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task {
+                    hideAIChannel()
+                    await channelChanged(channelStore.channel)
+                }
         default:
             newsContent
         }
@@ -138,8 +152,14 @@ struct HomeView: View {
                                             }
                 } else {
                     ForEach(Array(store.hotItems.enumerated()), id: \.element.tagId) { index, item in
-                        HotRowView(item: item, alternate: index % 2 == 1)
-                                                }
+                        NavigationLink {
+                            HotTopicView(tagId: item.tagId, name: item.tagName)
+                        } label: {
+                            HotRowView(item: item, alternate: index % 2 == 1)
+                        }
+                        .buttonStyle(.plain)
+                        .help("查看话题帖子")
+                    }
                 }
             
                 }
@@ -238,7 +258,21 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// AI工坊频道未移植，直接隐藏：从频道栏移除，
+    /// 若当前正停在该频道则切回 NBA，避免落到占位页。
+    private func hideAIChannel() {
+        HomeChannelPreferences.shared.setEnabled(.ai, enabled: false)
+        if channelStore.channel == .ai {
+            channelStore.channel = .nba
+        }
+    }
+
     private func channelChanged(_ channel: HomeChannel) async {
+        if channel == .ai {
+            hideAIChannel()
+            await channelChanged(channelStore.channel)
+            return
+        }
         switch channel {
         case .recommend:
             store.tab = .recommend
@@ -351,6 +385,88 @@ private struct HotRowView: View {
 }
 
 
+/// 热榜话题页：点热榜行进入，话题下帖子列表 + 分页
+/// （对应 iOS TopicDetailView，复用 getTopicThreads）。
+struct HotTopicView: View {
+    let tagId: Int64
+    let name: String
+    @State private var posts: [Post] = []
+    @State private var nextPage: Int32?
+    @State private var loading = true
+    @State private var loadingMore = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DetailTopBar(title: name)
+            Group {
+                if loading && posts.isEmpty {
+                    LoadingErrorView()
+                } else if let errorMessage, posts.isEmpty {
+                    LoadingErrorView(error: errorMessage) {
+                        Task { await loadInitial() }
+                    }
+                } else if posts.isEmpty {
+                    LoadingErrorView(error: "这个话题暂时没有帖子")
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(Array(posts.enumerated()),
+                                    id: \.element.tid) { index, post in
+                                NavigationLink {
+                                    PostDetailView(tid: post.tid)
+                                } label: {
+                                    PostRowView(post: post,
+                                                alternate: index % 2 == 1)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if nextPage != nil {
+                                LoadMoreSentinel(isLoading: loadingMore) {
+                                    Task { await loadMore() }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                    }
+                }
+            }
+        }
+        .task { if posts.isEmpty { await loadInitial() } }
+    }
+
+    private func loadInitial() async {
+        if posts.isEmpty { loading = true }
+        errorMessage = nil
+        defer { loading = false }
+        do {
+            let page = try await Deps.shared.homeRepository
+                .getTopicThreads(tagId: tagId, page: 1)
+            var seen = Set<String>()
+            posts = page.posts.filter { seen.insert($0.tid).inserted }
+            nextPage = page.nextPage?.int32Value
+        } catch {
+            if posts.isEmpty { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private func loadMore() async {
+        guard !loadingMore, let page = nextPage else { return }
+        loadingMore = true
+        defer { loadingMore = false }
+        do {
+            let result = try await Deps.shared.homeRepository
+                .getTopicThreads(tagId: tagId, page: page)
+            var seen = Set(posts.map(\.tid))
+            posts += result.posts.filter { seen.insert($0.tid).inserted }
+            nextPage = result.nextPage?.int32Value
+        } catch {
+            // 加载更多失败不清空已有列表，继续下滑可重试
+        }
+    }
+}
+
 /// 首页频道顶部赛程条：今天起未来几天比赛横向滑动，标题点进完整赛程。
 struct HomeScheduleStrip: View {
     let tag: MatchTag
@@ -365,7 +481,9 @@ struct HomeScheduleStrip: View {
     @State private var suppressTapUntil = Date.distantPast
     @State private var selectedMatch: MatchItem?
     @State private var containerWidth: CGFloat = 0
-    @State private var contentHeight: CGFloat = 104
+    @State private var contentHeight: CGFloat = 116
+    @State private var loaded = false
+    @State private var isHovering = false
     /// 赛程缓存：切回首页直接用缓存渲染，后台再刷新，不闪空不卡
     private static var cache: [String: [MatchDay]] = [:]
 
@@ -375,7 +493,9 @@ struct HomeScheduleStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !days.isEmpty {
+            // 加载中先占位（骨架卡），数据到达时下方列表不下跳；
+            // 加载完确无赛程才整条隐藏
+            if !days.isEmpty || !loaded {
                 HStack(spacing: 6) {
                     NavigationLink {
                         ScheduleListView(tag: tag)
@@ -398,15 +518,21 @@ struct HomeScheduleStrip: View {
                         Image(systemName: "chevron.left.circle.fill")
                             .scaledFont(16)
                             .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(days.isEmpty)
                     .help("向左滑动")
                     Button { scroll(by: 3) } label: {
                         Image(systemName: "chevron.right.circle.fill")
                             .scaledFont(16)
                             .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(days.isEmpty)
                     .help("向右滑动")
                 }
                 .padding(.horizontal, 16)
@@ -415,6 +541,15 @@ struct HomeScheduleStrip: View {
                 // 绝不把理想宽度（数千 pt）报给父布局撑爆窗口/侧边栏。
                 GeometryReader { geo in
                     HStack(spacing: 10) {
+                        if flatMatches.isEmpty {
+                            // 占位骨架：与真实卡片同宽同高
+                            ForEach(0..<3, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.secondary.opacity(0.08))
+                                    .frame(width: 220,
+                                           height: contentHeight - 20)
+                            }
+                        }
                         ForEach(flatMatches, id: \.match.matchId) { entry in
                             Button {
                                 // 拖动过的按压 / 松手后 300ms 内的点击全部作废
@@ -469,8 +604,16 @@ struct HomeScheduleStrip: View {
                             }
                     )
                     .onHover { hovering in
+                        isHovering = hovering
                         if hovering { NSCursor.openHand.push() }
                         else { NSCursor.pop() }
+                    }
+                    .onDisappear {
+                        if isHovering {
+                            NSCursor.pop()
+                            isHovering = false
+                        }
+                        NSCursor.arrow.set()
                     }
                     .onAppear { containerWidth = geo.size.width }
                     .onChange(of: geo.size.width) { _, w in
@@ -569,6 +712,7 @@ struct HomeScheduleStrip: View {
             }
         }
         let allDays = byDate.values.sorted { $0.date < $1.date }
+        loaded = true
         guard !allDays.isEmpty else { return }
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd"
@@ -587,6 +731,7 @@ struct ScheduleListView: View {
     @State private var days: [MatchDay] = []
     @State private var loading = true
     @State private var errorMessage: String?
+    @State private var didInitialScroll = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -624,6 +769,9 @@ struct ScheduleListView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .onAppear {
+                    // 只首次定位到今天，从比赛详情返回不重置滚动位置
+                    guard !didInitialScroll else { return }
+                    didInitialScroll = true
                     let fmt = DateFormatter()
                     fmt.dateFormat = "yyyy-MM-dd"
                     let today = fmt.string(from: Date())
