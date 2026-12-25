@@ -42,7 +42,8 @@ class Store {
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 final fontScale = ValueNotifier<double>(1.0);
 final unread = ValueNotifier<int>(0);
-final bottomStyle = ValueNotifier<String>('frosted'); // frosted 磨砂 / liquid 液态
+final bottomStyle = ValueNotifier<String>('frosted');
+final tabSwipeProgress = ValueNotifier<double>(0); // 左右滑切频道进度（下划线同步） // frosted 磨砂 / liquid 液态
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -383,8 +384,10 @@ Widget officialTabs({
   VoidCallback? onDoubleTapSelected,
   bool expand = false,
 }) {
-  Widget tab(int n) {
-    final sel = n == selected;
+  Widget tab(int n, double prog) {
+    final eff = (selected + prog).round().clamp(0, labels.length - 1);
+    final sel = n == eff;
+    final d = (selected + prog) - n; // 与滑动位置的距离，下划线同步滑动
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onDoubleTap: sel ? onDoubleTapSelected : null,
@@ -406,12 +409,15 @@ Widget officialTabs({
               ),
             ),
             const SizedBox(height: 7),
-            Container(
-              width: sel ? 22 : 0,
+            Transform.translate(
+              offset: Offset(d * 14, 0),
+              child: Container(
+              width: 22 * (1 - d.abs()).clamp(0.0, 1.0),
               height: 3,
               decoration: BoxDecoration(
                 color: const Color(kRed),
                 borderRadius: BorderRadius.circular(2),
+              ),
               ),
             ),
             const SizedBox(height: 4),
@@ -421,7 +427,9 @@ Widget officialTabs({
     );
   }
 
-  return Builder(
+  return ValueListenableBuilder<double>(
+    valueListenable: tabSwipeProgress,
+    builder: (_, prog, __) => Builder(
     builder: (context) {
       final dark = Theme.of(context).brightness == Brightness.dark;
       return Container(
@@ -439,7 +447,7 @@ Widget officialTabs({
             ? Row(
                 children: [
                   for (var n = 0; n < labels.length; n++)
-                    Expanded(child: tab(n)),
+                    Expanded(child: tab(n, prog)),
                 ],
               )
             : ListView.builder(
@@ -447,10 +455,11 @@ Widget officialTabs({
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 itemCount: labels.length,
-                itemBuilder: (_, n) => tab(n),
+                itemBuilder: (_, n) => tab(n, prog),
               ),
       );
     },
+    ),
   );
 }
 
@@ -669,6 +678,7 @@ class TabSwipe extends StatefulWidget {
 class _TabSwipeState extends State<TabSwipe>
     with SingleTickerProviderStateMixin {
   double _offset = 0;
+  bool _settling = false; // 切页后新页滑入阶段，下划线已吸附不再跟随
   late final AnimationController _anim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 230),
@@ -685,7 +695,12 @@ class _TabSwipeState extends State<TabSwipe>
     _tween = Tween<double>(begin: _offset, end: target).animate(
       CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic),
     )..addListener(() {
-        if (mounted) setState(() => _offset = _tween!.value);
+        if (!mounted) return;
+        setState(() => _offset = _tween!.value);
+        if (!_settling) {
+          final w = MediaQuery.of(context).size.width;
+          tabSwipeProgress.value = (-_offset / (w * 0.45)).clamp(-1.0, 1.0);
+        }
       });
     _anim.forward(from: 0).whenComplete(() {
       if (mounted) done?.call();
@@ -700,7 +715,9 @@ class _TabSwipeState extends State<TabSwipe>
         (next < 0 && widget.onNext == null)) {
       next = _offset + d.delta.dx * 0.35;
     }
-    setState(() => _offset = next.clamp(-220.0, 220.0));
+    final w = MediaQuery.of(context).size.width;
+    setState(() => _offset = next.clamp(-w * 0.6, w * 0.6));
+    tabSwipeProgress.value = (-_offset / (w * 0.45)).clamp(-1.0, 1.0);
   }
 
   void _onEnd(DragEndDetails d) {
@@ -712,15 +729,17 @@ class _TabSwipeState extends State<TabSwipe>
       _animateTo(0);
       return;
     }
-    // 当前页滑出 → 切换标签 → 新页从对侧滑入
-    _animateTo(goNext ? -width * 0.32 : width * 0.32, done: () {
+    // 当前页跟随滑出、下划线同步滑到目标标签 → 松手吸附切页 → 新页滑入
+    _animateTo(goNext ? -width * 0.45 : width * 0.45, done: () {
       if (goNext) {
         widget.onNext!.call();
       } else {
         widget.onPrev!.call();
       }
-      setState(() => _offset = goNext ? width * 0.32 : -width * 0.32);
-      _animateTo(0);
+      tabSwipeProgress.value = 0; // 下划线吸附到新标签
+      _settling = true;
+      setState(() => _offset = goNext ? width * 0.45 : -width * 0.45);
+      _animateTo(0, done: () => _settling = false);
     });
   }
 
