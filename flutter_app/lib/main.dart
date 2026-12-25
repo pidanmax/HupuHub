@@ -2927,14 +2927,31 @@ class _MatchPageState extends State<MatchPage> {
                           padding: const EdgeInsets.all(20),
                           child: Column(
                             children: [
-                              Text(
-                                s(_d['statusDesc']),
-                                style: TextStyle(
-                                  color: match.live
-                                      ? const Color(kRed)
-                                      : Colors.grey,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (match.live) ...[
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: const BoxDecoration(
+                                        color: Color(kRed),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    s(_d['statusDesc']),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: match.live
+                                          ? const Color(kRed)
+                                          : const Color(0xFF757B85),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 12),
                               Row(
@@ -2973,10 +2990,26 @@ class _MatchPageState extends State<MatchPage> {
                                           ),
                                           Text(
                                             s(_d[side.$3]),
-                                            style: const TextStyle(
-                                              fontSize: 34,
+                                            style: TextStyle(
+                                              fontSize: 36,
                                               height: 1.15,
                                               fontWeight: FontWeight.w800,
+                                              color:
+                                                  (int.tryParse(
+                                                            s(_d[side.$3]),
+                                                          ) ??
+                                                          0) >
+                                                      (int.tryParse(
+                                                            s(
+                                                              _d[side.$3 ==
+                                                                      'awayScore'
+                                                                  ? 'homeScore'
+                                                                  : 'awayScore'],
+                                                            ),
+                                                          ) ??
+                                                          0)
+                                                  ? const Color(kRed)
+                                                  : null,
                                             ),
                                           ),
                                         ],
@@ -3060,7 +3093,7 @@ class _MatchPageState extends State<MatchPage> {
                                   const SizedBox(height: 8),
                                   Text(
                                     s(_d['report']),
-                                    style: const TextStyle(height: 1.6),
+                                    style: const TextStyle(fontSize: 15, height: 1.7),
                                   ),
                                 ],
                               ),
@@ -3075,7 +3108,7 @@ class _MatchPageState extends State<MatchPage> {
                                 (e) => Card(
                                   child: ListTile(
                                     dense: true,
-                                    leading: Text(e['quarter'] ?? ''),
+                                    leading: officialBadge(e['quarter'] ?? ''),
                                     title: Text(e['event'] ?? ''),
                                     trailing: Text(
                                       e['score'] ?? '',
