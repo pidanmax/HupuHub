@@ -37,10 +37,14 @@ class Store {
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 final fontScale = ValueNotifier<double>(1.0);
 final unread = ValueNotifier<int>(0);
+final bottomStyle = ValueNotifier<String>('frosted'); // frosted 磨砂 / liquid 液态
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   Store.load();
+  bottomStyle.value = s(Store.data['bottomStyle']).isEmpty
+      ? 'frosted'
+      : s(Store.data['bottomStyle']);
   HupuApi.cookie = s(Store.data['cookie']);
   // 图片缓存上限 256MB
   PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
@@ -658,25 +662,45 @@ class _RootPageState extends State<RootPage> {
           extendBody: !wide,
           bottomNavigationBar: wide
               ? null
-              : SafeArea(
+              : ValueListenableBuilder<String>(
+                  valueListenable: bottomStyle,
+                  builder: (_, style, __) => SafeArea(
                   top: false,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(28),
                       child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                        filter: ImageFilter.blur(
+                            sigmaX: style == 'liquid' ? 28 : 18,
+                            sigmaY: style == 'liquid' ? 28 : 18),
                         child: Container(
                           height: 64,
                           decoration: BoxDecoration(
-                            color: (Theme.of(context).brightness ==
-                                        Brightness.dark
-                                    ? Colors.black
-                                    : Colors.white)
-                                .withValues(alpha: 0.82),
+                            color: style == 'liquid'
+                                ? null
+                                : (Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? Colors.black
+                                        : Colors.white)
+                                    .withValues(alpha: 0.82),
                             borderRadius: BorderRadius.circular(28),
                             border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.35)),
+                                color: Colors.white.withValues(
+                                    alpha: style == 'liquid' ? 0.65 : 0.35),
+                                width: style == 'liquid' ? 1.2 : 1),
+                            gradient: style == 'liquid'
+                                ? LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Colors.white.withValues(alpha: 0.35),
+                                      Colors.white.withValues(alpha: 0.05),
+                                      const Color(kRed)
+                                          .withValues(alpha: 0.08),
+                                    ],
+                                  )
+                                : null,
                             boxShadow: const [
                               BoxShadow(
                                   color: Colors.black26,
@@ -759,6 +783,7 @@ class _RootPageState extends State<RootPage> {
                       ),
                     ),
                   ),
+                ),
                 ),
         ),
       ),
@@ -3830,6 +3855,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 selected: {fontScale.value},
                 onSelectionChanged: (v) =>
                     setState(() => fontScale.value = v.first),
+              ),
+            ),
+          ]),
+          _section('底栏样式', [
+            ListTile(
+              title: const Text('底栏玻璃'),
+              subtitle: const Text('磨砂玻璃 / 液态玻璃，本地保存'),
+              trailing: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'frosted', label: Text('磨砂')),
+                  ButtonSegment(value: 'liquid', label: Text('液态')),
+                ],
+                selected: {bottomStyle.value},
+                onSelectionChanged: (v) => setState(() {
+                  bottomStyle.value = v.first;
+                  Store.data['bottomStyle'] = v.first;
+                  Store.save();
+                }),
               ),
             ),
           ]),
