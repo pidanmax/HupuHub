@@ -2921,7 +2921,9 @@ class MatchCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: win ? const Color(kRed) : null,
+                color: win
+                                            ? Colors.white
+                                            : const Color(0xFF9AA3B2),
               ),
             ),
           ],
@@ -3711,7 +3713,7 @@ class _ScorePageState extends State<ScorePage> {
                                 rows.add(
                                   LayoutBuilder(
                                     builder: (_, c) {
-                                      final cols = feedCols(c.maxWidth);
+                                      final cols = c.maxWidth >= 820 ? 2 : 1;
                                       if (cols == 1) {
                                         return Column(
                                           children: matches
@@ -4115,25 +4117,47 @@ class _MatchPageState extends State<MatchPage> {
       );
     }
 
+    // 宽屏评分双列，窄屏单列
+    Widget tiles(List<Map<String, String>> list) => LayoutBuilder(
+          builder: (_, c) {
+            if (c.maxWidth < 820) {
+              return Column(children: list.map(tile).toList());
+            }
+            return Column(
+              children: [
+                for (var i = 0; i < list.length; i += 2)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: tile(list[i])),
+                      const SizedBox(width: 4),
+                      if (i + 1 < list.length)
+                        Expanded(child: tile(list[i + 1]))
+                      else
+                        const Spacer(),
+                    ],
+                  ),
+              ],
+            );
+          },
+        );
     final grouped = groups
         .where((g) => items.any((it) => it['teamId'] == g['teamId']))
         .toList();
-    if (grouped.length < 2) {
-      return Column(children: items.map(tile).toList());
-    }
+    if (grouped.length < 2) return tiles(items);
     final used = <String>{};
     return Column(
       children: [
         for (final g in grouped) ...[
           sectionTitle(g['name'] ?? ''),
-          ...items.where((it) => it['teamId'] == g['teamId']).map((it) {
+          tiles(items.where((it) => it['teamId'] == g['teamId']).map((it) {
             used.add(it['bizNo'] ?? '');
-            return tile(it);
-          }),
+            return it;
+          }).toList()),
         ],
         if (items.any((it) => !used.contains(it['bizNo']))) ...[
           sectionTitle('其他'),
-          ...items.where((it) => !used.contains(it['bizNo'])).map(tile),
+          tiles(items.where((it) => !used.contains(it['bizNo'])).toList()),
         ],
       ],
     );
@@ -4260,7 +4284,8 @@ class _MatchPageState extends State<MatchPage> {
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w700),
+                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white),
                                     ),
                                     Text(
                                       s(_d[scoreK]).isEmpty
@@ -4284,25 +4309,16 @@ class _MatchPageState extends State<MatchPage> {
                             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
-                              gradient: LinearGradient(
+                              // 官方比分牌背景：深海军蓝渐变
+                              gradient: const LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
-                                colors: dark
-                                    ? const [
-                                        Color(0xFF26262A),
-                                        Color(0xFF050505)
-                                      ]
-                                    : const [
-                                        Color(0xFFFFF1F2),
-                                        Colors.white,
-                                        Color(0xFFF4F6FB)
-                                      ],
-                              ),
-                              border: Border.all(
-                                color: dark
-                                    ? const Color(0xFF333338)
-                                    : const Color(0xFFF0E2E3),
-                                width: 0.7,
+                                colors: [
+                                  Color(0xFF232838),
+                                  Color(0xFF12151F),
+                                  Color(0xFF0B0D14),
+                                ],
+                                stops: [0, 0.55, 1],
                               ),
                             ),
                             child: Column(
@@ -4327,7 +4343,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 12.5,
                                         color: match.live
                                             ? const Color(kRed)
-                                            : const Color(0xFF868D96),
+                                             : const Color(0xFFB8BFCB),
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -4357,11 +4373,9 @@ class _MatchPageState extends State<MatchPage> {
                                 if (s(_d['meta']).isNotEmpty ||
                                     s(_d['raterText']).isNotEmpty) ...[
                                   const SizedBox(height: 6),
-                                  Divider(
+                                  const Divider(
                                     height: 1,
-                                    color: dark
-                                        ? const Color(0xFF333338)
-                                        : const Color(0xFFF0E2E3),
+                                    color: Color(0x26FFFFFF),
                                   ),
                                   const SizedBox(height: 7),
                                   Text(
@@ -4373,7 +4387,7 @@ class _MatchPageState extends State<MatchPage> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontSize: 11.5,
-                                        color: Color(0xFF868D96)),
+                                        color: Color(0xFF9AA3B2)),
                                   ),
                                 ],
                               ],
