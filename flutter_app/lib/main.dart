@@ -678,12 +678,19 @@ class TabSwipe extends StatefulWidget {
 class _TabSwipeState extends State<TabSwipe>
     with SingleTickerProviderStateMixin {
   double _offset = 0;
-  bool _settling = false; // 切页后新页滑入阶段，下划线已吸附不再跟随
-  late final AnimationController _anim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 230),
-  );
-  Animation<double>? _tween;
+  double _from = 0;
+  double _to = 0;
+  bool _followTabs = true; // 切页后下划线已到新标签，不再跟随位移
+  late final AnimationController _anim = AnimationController(vsync: this)
+    ..addListener(() {
+      if (!mounted) return;
+      final t = Curves.easeOutCubic.transform(_anim.value);
+      setState(() => _offset = _from + (_to - _from) * t);
+      if (_followTabs) {
+        final w = MediaQuery.of(context).size.width;
+        tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
+      }
+    });
 
   @override
   void dispose() {
@@ -691,61 +698,56 @@ class _TabSwipeState extends State<TabSwipe>
     super.dispose();
   }
 
-  void _animateTo(double target, {VoidCallback? done}) {
-    _tween = Tween<double>(begin: _offset, end: target).animate(
-      CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic),
-    )..addListener(() {
-        if (!mounted) return;
-        setState(() => _offset = _tween!.value);
-        if (!_settling) {
-          final w = MediaQuery.of(context).size.width;
-          tabSwipeProgress.value = (-_offset / (w * 0.45)).clamp(-1.0, 1.0);
-        }
-      });
-    _anim.forward(from: 0).whenComplete(() {
-      if (mounted) done?.call();
-    });
+  // 单段连续动画：时长按剩余距离/速度算，无停顿、无吸附等待
+  void _animateTo(double target, {double velocity = 0}) {
+    _from = _offset;
+    _to = target;
+    final dist = (target - _offset).abs();
+    final speed = velocity.abs() > 900 ? velocity.abs() : 1600.0;
+    final ms = (dist / speed * 1000).clamp(120.0, 280.0).round();
+    _anim.duration = Duration(milliseconds: ms);
+    _anim.forward(from: 0);
   }
 
   void _onUpdate(DragUpdateDetails d) {
     _anim.stop();
-    var next = _offset + d.delta.dx;
-    // 到边（无上一/下一标签）加阻尼，松手回弹
+    _followTabs = true;
+    var next = _offset + d.delta.dx; // 1:1 跟随手指，不封顶
     if ((next > 0 && widget.onPrev == null) ||
         (next < 0 && widget.onNext == null)) {
-      next = _offset + d.delta.dx * 0.35;
+      next = _offset + d.delta.dx * 0.35; // 到边阻尼
     }
     final w = MediaQuery.of(context).size.width;
-    setState(() => _offset = next.clamp(-w * 0.6, w * 0.6));
-    tabSwipeProgress.value = (-_offset / (w * 0.45)).clamp(-1.0, 1.0);
+    setState(() => _offset = next.clamp(-w, w));
+    tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
   }
 
   void _onEnd(DragEndDetails d) {
     final v = d.primaryVelocity ?? 0;
     final width = MediaQuery.of(context).size.width;
-    final goNext = (_offset < -64 || v < -320) && widget.onNext != null;
-    final goPrev = (_offset > 64 || v > 320) && widget.onPrev != null;
+    final goNext = (_offset < -48 || v < -260) && widget.onNext != null;
+    final goPrev = (_offset > 48 || v > 260) && widget.onPrev != null;
     if (!goNext && !goPrev) {
-      _animateTo(0);
+      _animateTo(0, velocity: v);
       return;
     }
-    // 当前页跟随滑出、下划线同步滑到目标标签 → 松手吸附切页 → 新页滑入
-    _animateTo(goNext ? -width * 0.45 : width * 0.45, done: () {
-      if (goNext) {
-        widget.onNext!.call();
-      } else {
-        widget.onPrev!.call();
-      }
-      tabSwipeProgress.value = 0; // 下划线吸附到新标签
-      _settling = true;
-      setState(() => _offset = goNext ? width * 0.45 : -width * 0.45);
-      _animateTo(0, done: () => _settling = false);
-    });
+    // 松手立即切页：新页从对侧同方向连续滑入，
+    // 起点保留当前位移量，整段手势+动画一气呵成，不停顿
+    if (goNext) {
+      widget.onNext!.call();
+      _offset = width + _offset; // _offset 为负，新页已滑入相应距离
+    } else {
+      widget.onPrev!.call();
+      _offset = -width + _offset;
+    }
+    tabSwipeProgress.value = 0;
+    _followTabs = false;
+    setState(() {});
+    _animateTo(0, velocity: v);
   }
 
   @override
   Widget build(BuildContext context) {
-    final fade = (1 - _offset.abs() / 900).clamp(0.72, 1.0);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragUpdate: _onUpdate,
@@ -753,7 +755,7 @@ class _TabSwipeState extends State<TabSwipe>
       onHorizontalDragCancel: () => _animateTo(0),
       child: Transform.translate(
         offset: Offset(_offset, 0),
-        child: Opacity(opacity: fade, child: widget.child),
+        child: widget.child,
       ),
     );
   }
@@ -947,11 +949,11 @@ class _RootPageState extends State<RootPage> {
 
   void _go(int n) {
     if (n == _index) return;
-    _go(n);
+    setState(() => _index = n);
     if (_pageCtrl.hasClients) {
       _pageCtrl.animateToPage(
         n,
-        duration: const Duration(milliseconds: 340),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
       );
     }
@@ -1187,11 +1189,25 @@ class _RootPageState extends State<RootPage> {
                                   });
                                 }
 
-                                void lensEnd() {
+                                // 滑到哪里松手，就切到哪个界面：
+                                // 以松手时手指最终位置定目标，不用预览缓存
+                                void lensEnd([double? dx]) {
                                   if (!_lensActive) return;
-                                  final target = _lensIndex;
+                                  final itemW = constraints.maxWidth / 6;
+                                  final target = dx == null
+                                      ? _lensIndex
+                                      : (dx / itemW).floor().clamp(0, 5);
+                                  setState(() {
+                                    _lensActive = false;
+                                    _lensIndex = target;
+                                    _lensPos = target.toDouble();
+                                  });
+                                  _go(target);
+                                }
+
+                                void lensCancel() {
+                                  if (!_lensActive) return;
                                   setState(() => _lensActive = false);
-                                  _go(target); // 松手切页，页面滑动过渡
                                 }
 
                                 return GestureDetector(
@@ -1200,12 +1216,14 @@ class _RootPageState extends State<RootPage> {
                                       pick(d.localPosition.dx),
                                   onLongPressMoveUpdate: (d) =>
                                       pick(d.localPosition.dx),
-                                  onLongPressEnd: (_) => lensEnd(),
-                                  onLongPressCancel: lensEnd,
+                                  onLongPressEnd: (d) => lensEnd(d.localPosition.dx),
+                                  onLongPressCancel: lensCancel,
+                                  onHorizontalDragStart: (d) =>
+                                      pick(d.localPosition.dx),
                                   onHorizontalDragUpdate: (d) =>
                                       pick(d.localPosition.dx),
                                   onHorizontalDragEnd: (_) => lensEnd(),
-                                  onHorizontalDragCancel: lensEnd,
+                                  onHorizontalDragCancel: lensCancel,
                                   child: Stack(
                                     children: [
                                       // 凸透镜胶囊：连续跟随手指，带液态滞后
