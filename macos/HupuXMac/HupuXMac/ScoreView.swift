@@ -45,6 +45,9 @@ struct ScoreView: View {
     @StateObject private var store = ScoreStore()
     /// 已定位过的分区：每分区只首次 scrollTo 到今天锚点
     @State private var scrolledTagId: String?
+    @State private var doubleTap = CurrentTabDoubleTap()
+    /// 双击当前分区递增：滚回今天锚点（本页的顶部定位点）
+    @State private var scrollTopToken = 0
 
     var body: some View {
         NavigationStack {
@@ -94,6 +97,13 @@ struct ScoreView: View {
                     let selected = tag.businessId == store.tag.businessId
                     Button {
                         guard !suppressTap else { return }
+                        if doubleTap.register(id: tag.businessId,
+                                              isCurrent: selected) {
+                            // 双击当前分区：回今天锚点 + 刷新
+                            scrollTopToken += 1
+                            Task { await store.load(refresh: true) }
+                            return
+                        }
                         store.tag = tag
                     } label: {
                         Text(tag.label)
@@ -116,6 +126,7 @@ struct ScoreView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .help(selected ? "双击刷新并回到今天" : tag.label)
                 }
             }
             .padding(.horizontal, 16)
@@ -171,6 +182,14 @@ struct ScoreView: View {
                     .padding(16)
                     .frame(maxWidth: 980, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                }
+                .refreshable { await store.load(refresh: true) }
+                .onChange(of: scrollTopToken) { _, _ in
+                    if let date = anchorDate(schedule) {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(date, anchor: .top)
+                        }
+                    }
                 }
                 .onAppear {
                     // 每分区只首次定位到今天锚点：从比赛详情返回、
