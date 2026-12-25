@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,7 +57,13 @@ import kotlinx.coroutines.delay
  *   改底部悬浮胶囊菜单，并为内容预留底部空间不遮挡回复栏等底栏；
  * - 顶行统一 44dp（见 ui/DesignSystem.kt 的 TopBarHeight），
  *   侧边栏头部与详情页顶栏同高、分隔线对齐；
- * - 普通动画：push 时新页右滑淡入、被覆盖页淡出，板块切换瞬间替换无动画。
+ * - 板块切换瞬间替换无动画；
+ * - 切换性能：selection/visited 只以 State 形式下传，各板块用
+ *   derivedStateOf 只订阅自己的显隐，父层不读 selection/visited/登录态，
+ *   故切换只重组侧边栏与新旧两个板块的浅层外壳；回调全部 remember 稳定，
+ *   未切换的保活板块因参数不变被跳过重组（其内部读 Cookie/文件/图片的
+ *   组合代码不会在切换时重跑）；隐藏板块与被覆盖层不测量、不放置，
+ *   只保留组合状态，避免六个 Lazy 列表在每次切换时全量 measure。
  */
 
 private enum class Section(val label: String, val glyph: String) {
@@ -88,6 +95,12 @@ private sealed class Route {
     data class ScheduleList(val tagLabel: String, val businessId: String) : Route()
 }
 
+/**
+ * 依赖在外壳生命周期内永不更换。标 @Immutable 后 SectionRoot/RouteContent
+ * 的 deps 参数按结构相等判定可跳过重组；否则每次父层重组都会连带
+ * 重组全部保活板块（内部含同步读 prefs/文件与图片组合）。
+ */
+@Immutable
 private class ShellDeps(
     val homeRepo: HomeRepository,
     val zoneRepo: ZoneRepository,
@@ -124,92 +137,170 @@ fun App(
             updateChecker, matchScraper)
     }
 
-    // 登录态/未读数：绑定 Session，并周期同步设置页写入的 Cookie 与外观 prefs，
-    // 使侧边栏底部状态、主题、显示模式改完即时生效。
+    // 登录态/未读数：绑定 Session，并周期同步设置页/我的页直接写入 prefs 的
+    // Cookie（绕过 snapshot state，只能轮询发现），使侧边栏底部状态即时生效。
+    // 外观/字体/显示模式由设置页经 DesktopPrefs 的 state 直接写入、已即时
+    // 生效，不再每 5 秒 prefs.sync() 读 Windows 注册表做无谓同步。
+    // 轮询与未读数网络请求全走 IO 线程，值未变时不写 state、不触发重组，
+    // 因此轮询本身不会在切换帧抢 UI 线程。
     remember { DesktopSession.bind(cookieStorage, profileRepo) }
     LaunchedEffect(Unit) {
-        DesktopSession.refreshUnreadCount()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            DesktopSession.refreshUnreadCount()
+        }
         while (true) {
             delay(5000)
-            // prefs.sync() 在 Windows 上读注册表，绝不能堵 UI 线程
             val loginChanged = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                DesktopPrefs.refresh()
                 DesktopSession.refreshLoginState()
             }
-            if (loginChanged) DesktopSession.refreshUnreadCount()
+            if (loginChanged) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    DesktopSession.refreshUnreadCount()
+                }
+            }
         }
     }
 
-    // 显示模式变化时通知窗口层（首次组合不触发，与 Mac onChange 一致）
-    val displayMode = DesktopPrefs.displayMode
-    var previousDisplayMode by remember { mutableStateOf<DisplayModeSetting?>(null) }
-    LaunchedEffect(displayMode) {
-        val previous = previousDisplayMode
-        if (previous != null && previous != displayMode) {
-            onDisplayModeChange?.invoke(displayMode)
-        }
-        previousDisplayMode = displayMode
-    }
-
-    var selection by remember { mutableStateOf(Section.Home) }
+    // selection/visited 只以 State 对象下传：App 与内容容器不读其值，
+    // 切换时不会使整棵外壳重组；各板块/侧边栏在自己的作用域里读，
+    // 板块再用 derivedStateOf 收窄到「自己是否选中/已访问」布尔。
+    val selectionState = remember { mutableStateOf(Section.Home) }
     // 已访问过的板块常驻保活（Mac visited 集合）
-    var visited by remember { mutableStateOf(setOf(Section.Home)) }
+    val visitedState = remember { mutableStateOf(setOf(Section.Home)) }
     // 每板块独立导航栈：空栈 = 停在根页面
     val stacks = remember {
         Section.values().associateWith { mutableStateListOf<Route>() }
     }
+    // 返回钮显隐只订阅布尔结果：切换到同为「有/无详情栈」的板块时
+    // 侧边栏/悬浮返回钮不因 selection 变化而重组。
+    val canBackState = remember {
+        derivedStateOf { stacks.getValue(selectionState.value).isNotEmpty() }
+    }
     val focusManager = LocalFocusManager.current
-
-    fun select(section: Section) {
-        if (section == selection) return
-        // 先加入常驻集合再切换，避免首帧选中尚未插入的板块出现空白
-        visited = visited + section
-        selection = section
-        // 隐藏板块的文本框不能继续抢焦点/快捷键
-        focusManager.clearFocus()
-    }
-
-    fun back() {
-        val stack = stacks.getValue(selection)
-        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
-    }
-
     val rootFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocusRequester.requestFocus() } }
 
-    HupuXTheme {
-        BoxWithConstraints(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .focusRequester(rootFocusRequester)
-                .focusable()
-                .onPreviewKeyEvent { event ->
-                    val isBackKey = event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Escape ||
-                            (event.isAltPressed && event.key == Key.DirectionLeft))
-                    if (isBackKey && stacks.getValue(selection).isNotEmpty()) {
-                        back()
-                        true
-                    } else false
-                }
-        ) {
-            val detectedPortrait = maxWidth < 760.dp || maxWidth < maxHeight
-            val isPortrait = when (displayMode) {
-                DisplayModeSetting.AUTO -> detectedPortrait
-                DisplayModeSetting.PORTRAIT -> true
-                DisplayModeSetting.LANDSCAPE -> false
+    // 回调只捕获稳定的 State/栈对象并 remember 住：身份不变，
+    // 子板块才能凭参数相等跳过重组（此前每次重组新建 lambda，
+    // 六个保活板块全部连带重组，含其内部同步 IO 与图片组合）。
+    val selectSection: (Section) -> Unit = remember(focusManager, rootFocusRequester) {
+        { section ->
+            if (selectionState.value != section) {
+                // 只改 selection：已访问板块下一帧直接显隐；
+                // 首次访问的板块由下方 effect 延迟一帧再加入常驻集合组合，
+                // 使侧边栏高亮先画出来，首访组合里的同步读 prefs/文件
+                // 与首帧 measure 不堵点击反馈（快速连点跳过的板块不加载）
+                selectionState.value = section
+                // 隐藏板块的文本框不能继续抢焦点/快捷键/光标闪烁帧，
+                // 焦点收回外壳根节点，Esc / Alt+← 仍可用
+                focusManager.clearFocus()
+                runCatching { rootFocusRequester.requestFocus() }
             }
-            val canBack = stacks.getValue(selection).isNotEmpty()
+        }
+    }
+    val backCurrent: () -> Unit = remember {
+        {
+            val stack = stacks.getValue(selectionState.value)
+            if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+            Unit
+        }
+    }
+
+    // 首次访问延迟一帧组合（见 selectSection 注释）。snapshotFlow 只在
+    // selection 真正变化时发射，不使 App 本身订阅 selection 重组；
+    // 延迟期间用户已切走则不组合、不触发该板块的加载。
+    LaunchedEffect(Unit) {
+        snapshotFlow { selectionState.value }.collect { section ->
+            if (section !in visitedState.value) {
+                withFrameNanos { }
+                if (selectionState.value == section &&
+                    section !in visitedState.value
+                ) {
+                    visitedState.value = visitedState.value + section
+                }
+            }
+        }
+    }
+
+    HupuXTheme {
+        ShellContent(
+            deps = deps,
+            selectionState = selectionState,
+            visitedState = visitedState,
+            stacks = stacks,
+            canBackState = canBackState,
+            selectSection = selectSection,
+            backCurrent = backCurrent,
+            rootFocusRequester = rootFocusRequester,
+            onDisplayModeChange = onDisplayModeChange
+        )
+    }
+}
+
+/**
+ * 外壳布局层：只读显示模式与窗口约束，不读 selection/visited/登录态，
+ * 因此板块切换、未读数变化都不会使本层（及内容容器）重组；
+ * 窗口 resize 时 BoxWithConstraints 内容会重跑，但各板块参数不变被跳过，
+ * 只有当前可见板块参与重新 measure。
+ */
+@Composable
+private fun ShellContent(
+    deps: ShellDeps,
+    selectionState: State<Section>,
+    visitedState: State<Set<Section>>,
+    stacks: Map<Section, MutableList<Route>>,
+    canBackState: State<Boolean>,
+    selectSection: (Section) -> Unit,
+    backCurrent: () -> Unit,
+    rootFocusRequester: FocusRequester,
+    onDisplayModeChange: ((DisplayModeSetting) -> Unit)?
+) {
+    // 显示模式变化时通知窗口层（首次组合不触发，与 Mac onChange 一致）
+    val displayMode = DesktopPrefs.displayMode
+    val previousDisplayModeState = remember { mutableStateOf<DisplayModeSetting?>(null) }
+    LaunchedEffect(displayMode) {
+        val previous = previousDisplayModeState.value
+        if (previous != null && previous != displayMode) {
+            onDisplayModeChange?.invoke(displayMode)
+        }
+        previousDisplayModeState.value = displayMode
+    }
+
+    // 键处理 lambda 身份稳定，避免 modifier 链每次重组都换新元素触发 relayout；
+    // 事件发生时才读当前 selection/栈，不在组合期订阅。
+    val keyHandler: (KeyEvent) -> Boolean = remember(backCurrent) {
+        { event ->
+            val isBackKey = event.type == KeyEventType.KeyDown &&
+                (event.key == Key.Escape ||
+                    (event.isAltPressed && event.key == Key.DirectionLeft))
+            if (isBackKey && stacks.getValue(selectionState.value).isNotEmpty()) {
+                backCurrent()
+                true
+            } else false
+        }
+    }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .focusRequester(rootFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent(keyHandler)
+    ) {
+        val detectedPortrait = maxWidth < 760.dp || maxWidth < maxHeight
+        val isPortrait = when (displayMode) {
+            DisplayModeSetting.AUTO -> detectedPortrait
+            DisplayModeSetting.PORTRAIT -> true
+            DisplayModeSetting.LANDSCAPE -> false
+        }
 
             Row(Modifier.fillMaxSize()) {
                 if (!isPortrait) {
                     Sidebar(
-                        selection = selection,
-                        isLoggedIn = DesktopSession.isLoggedIn,
-                        unreadCount = DesktopSession.unreadCount,
-                        canBack = canBack,
-                        onSelect = { select(it) },
-                        onBack = { back() }
+                        selectionState = selectionState,
+                        canBackState = canBackState,
+                        onSelect = selectSection,
+                        onBack = backCurrent
                     )
                     VerticalDivider(thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant)
@@ -222,121 +313,180 @@ fun App(
                             // 竖屏悬浮菜单预留底部空间，底栏不被遮挡
                             .padding(bottom = if (isPortrait) 84.dp else 0.dp)
                     ) {
-                        // 隐藏板块先画、选中板块最后画，保证选中层在最上接事件
-                        val ordered = visited.filter { it != selection } + selection
-                        ordered.forEach { section ->
+                        // 固定枚举顺序、每板块一个稳定 key 槽位：切换时绝不
+                        // 重排子项（此前把选中板块挪到最后，六个保活子树的
+                        // layout 节点每次切换都被移动并重新 measure/place）。
+                        // 隐藏板块不测量不放置，故无需靠绘制顺序保证选中层
+                        // 在最上接事件。未访问板块只占空槽位、不组合不加载。
+                        Section.values().forEach { section ->
                             key(section) {
-                                val stack = stacks.getValue(section)
-                                val sectionSelected = section == selection
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        // 隐藏板块不放置：不绘制、不接指针、不参与命中，
-                                        // 只保留组合状态（滚动位置/数据），切换零重建
-                                        .skipPlacementIf(!sectionSelected)
-                                        .then(
-                                            if (sectionSelected) Modifier
-                                            else Modifier.clearAndSetSemantics { }
-                                        )
-                                ) {
-                                    // 根页面常驻保活，详情页在其上逐层 push 覆盖
-                                    NavLayer(isTop = stack.isEmpty(),
-                                        interactive = sectionSelected && stack.isEmpty()) {
-                                        SectionRoot(section, deps,
-                                            push = { route -> pushRoute(stack, route) },
-                                            selectSection = { select(it) })
-                                    }
-                                    stack.forEachIndexed { index, route ->
-                                        // 同一路由可重复入栈（如帖子→用户→同一帖子），
-                                        // key 必须带 index 保证唯一
-                                        key(index, route) {
-                                            val isTop = index == stack.lastIndex
-                                            NavLayer(isTop = isTop,
-                                                interactive = sectionSelected && isTop) {
-                                                RouteContent(route, deps,
-                                                    push = { next -> pushRoute(stack, next) },
-                                                    back = {
-                                                        if (stack.isNotEmpty()) {
-                                                            stack.removeAt(stack.lastIndex)
-                                                        }
-                                                    },
-                                                    selectSection = { select(it) })
-                                            }
-                                        }
-                                    }
-                                }
+                                SectionPane(
+                                    section = section,
+                                    deps = deps,
+                                    selectionState = selectionState,
+                                    visitedState = visitedState,
+                                    stack = stacks.getValue(section),
+                                    selectSection = selectSection
+                                )
                             }
                         }
                     }
 
                     if (isPortrait) {
-                        if (canBack) {
-                            // 竖屏无侧边栏时的兜底返回（详情页自带顶栏返回后可移除）
-                            Row(
-                                Modifier.align(Alignment.TopStart)
-                                    .padding(12.dp)
-                                    .shadow(4.dp, CircleShape)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                                    .clickable { back() }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("‹ 返回", fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium, color = HupuRed)
-                            }
-                        }
+                        // 竖屏无侧边栏时的兜底返回（详情页自带顶栏返回后可移除）
+                        PortraitBackButton(
+                            canBackState = canBackState,
+                            onBack = backCurrent,
+                            modifier = Modifier.align(Alignment.TopStart)
+                                .padding(12.dp)
+                        )
                         FloatingMenu(
-                            selection = selection,
-                            unreadCount = DesktopSession.unreadCount,
-                            onSelect = { select(it) },
+                            selectionState = selectionState,
+                            onSelect = selectSection,
                             modifier = Modifier.align(Alignment.BottomCenter)
                                 .padding(bottom = 14.dp)
                         )
                     }
                 }
             }
-        }
     }
 }
 
 /**
- * 跳过放置：子项照常测量（状态保留）但不放进场景，
- * 因此不绘制、不接指针事件。隐藏板块/被覆盖层用它保活，
- * 避免六个板块同时参与绘制与命中测试拖慢滚动和鼠标移动。
- */
-private fun Modifier.skipPlacementIf(skip: Boolean): Modifier =
-    if (!skip) this
-    else this.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) { }
-    }
-
-/**
- * 导航层：push 瞬间替换（普通动画，与 Mac 一致，不做全屏淡入/位移合成）；
- * 非顶层不放置，不绘制也不抢点击/滚轮。
+ * 单个保活板块的外壳：用 derivedStateOf 只订阅「自己是否已访问/被选中」，
+ * 切换时只有新旧两个板块的本层重组，其余四个完全不动；根页面与详情层
+ * 参数（deps/回调身份）不变时被跳过重组，内部 LaunchedEffect 不重启、
+ * 不重跑同步 IO/网络/图片组合。隐藏时整层不测量不放置（见
+ * [HiddenPaneModifier]），组合状态（滚动/数据/图片 painter）保留。
  */
 @Composable
-private fun NavLayer(isTop: Boolean, interactive: Boolean, content: @Composable () -> Unit) {
+private fun SectionPane(
+    section: Section,
+    deps: ShellDeps,
+    selectionState: State<Section>,
+    visitedState: State<Set<Section>>,
+    stack: MutableList<Route>,
+    selectSection: (Section) -> Unit
+) {
+    val isVisited by remember(section) {
+        derivedStateOf { section in visitedState.value }
+    }
+    val selected by remember(section) {
+        derivedStateOf { selectionState.value == section }
+    }
+    // push/back 身份按栈稳定，子页面凭参数相等跳过重组
+    val push: (Route) -> Unit = remember(stack) {
+        { route -> pushRoute(stack, route) }
+    }
+    val back: () -> Unit = remember(stack) {
+        {
+            if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+            Unit
+        }
+    }
+
+    if (!isVisited) return
+
     Box(
         Modifier.fillMaxSize()
-            .skipPlacementIf(!interactive)
-            .background(MaterialTheme.colorScheme.background)
-            .then(if (interactive) Modifier else Modifier.clearAndSetSemantics { })
+            .then(if (selected) Modifier else HiddenPaneModifier)
+    ) {
+        // 根页面常驻保活，详情页在其上逐层 push 覆盖；
+        // 非交互层（被覆盖的根页/非顶详情/隐藏板块的全部层）不测量
+        NavLayer(interactive = selected && stack.isEmpty()) {
+            SectionRoot(section, deps, push = push, selectSection = selectSection)
+        }
+        stack.forEachIndexed { index, route ->
+            // 同一路由可重复入栈（如帖子→用户→同一帖子），
+            // key 必须带 index 保证唯一
+            key(index, route) {
+                NavLayer(interactive = selected && index == stack.lastIndex) {
+                    RouteContent(route, deps,
+                        push = push, back = back, selectSection = selectSection)
+                }
+            }
+        }
+    }
+}
+
+/** 竖屏兜底返回钮：只在自己的作用域读 canBack 布尔。 */
+@Composable
+private fun PortraitBackButton(
+    canBackState: State<Boolean>,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (!canBackState.value) return
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onBack
+            )
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("‹ 返回", fontSize = 13.sp,
+            fontWeight = FontWeight.Medium, color = HupuRed)
+    }
+}
+
+/**
+ * 隐藏层修饰符（单例，身份恒定，未变化的板块不会因 modifier 链换新
+ * 元素而被标记 relayout）。
+ *
+ * 关键：不测量子项。此前的实现先 `measurable.measure(constraints)`
+ * 再不放置——六个保活板块的 Lazy 列表/文本/图片在每次切换、每次
+ * 父层 relayout 时仍被全量 measure，只是省了绘制，这是切换卡顿
+ * 的主要来源。现在隐藏板块与被覆盖层只保留组合（remember 状态、
+ * 滚动位置、LaunchedEffect、已解码图片 painter 都在），layout
+ * 子树完全不参与测量/放置/绘制/命中；切回时只 measure 当前板块，
+ * 且其子节点约束未变时可复用上次 measure 缓存。
+ */
+private val HiddenPaneModifier: Modifier = Modifier
+    .layout { _, _ -> layout(0, 0) { } }
+    .clearAndSetSemantics { }
+
+/**
+ * 导航层：push 瞬间替换（无全屏淡入/位移合成）；
+ * 非交互层不测量、不绘制、不抢点击/滚轮，只保活组合状态。
+ */
+@Composable
+private fun NavLayer(interactive: Boolean, content: @Composable () -> Unit) {
+    val background = MaterialTheme.colorScheme.background
+    Box(
+        Modifier.fillMaxSize()
+            .then(
+                if (interactive) Modifier.background(background)
+                else HiddenPaneModifier
+            )
     ) {
         content()
     }
 }
 
-/** 侧边栏：顶部 App 标识、单色图标板块行、底部登录状态/版本号（Mac sidebar）。 */
+/**
+ * 侧边栏：顶部 App 标识、单色图标板块行、底部登录状态/版本号（Mac sidebar）。
+ * selection/登录态/未读数/canBack 只在本作用域读，变化只重组侧边栏本身，
+ * 不连带内容区六个保活板块。
+ */
 @Composable
 private fun Sidebar(
-    selection: Section,
-    isLoggedIn: Boolean,
-    unreadCount: Int,
-    canBack: Boolean,
+    selectionState: State<Section>,
+    canBackState: State<Boolean>,
     onSelect: (Section) -> Unit,
     onBack: () -> Unit
 ) {
+    val selection = selectionState.value
+    val isLoggedIn = DesktopSession.isLoggedIn
+    val unreadCount = DesktopSession.unreadCount
+    val canBack = canBackState.value
+    val backInteractionSource = remember { MutableInteractionSource() }
     Column(
         Modifier.width(180.dp).fillMaxHeight()
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
@@ -375,7 +525,7 @@ private fun Sidebar(
                     section = section,
                     selected = selection == section,
                     unreadCount = if (section == Section.Profile) unreadCount else 0,
-                    onClick = { onSelect(section) }
+                    onSelect = onSelect
                 )
             }
         }
@@ -388,7 +538,11 @@ private fun Sidebar(
                 Modifier.padding(horizontal = 10.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onBack() }
+                    .clickable(
+                        interactionSource = backInteractionSource,
+                        indication = null,
+                        onClick = onBack
+                    )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -442,8 +596,12 @@ private fun SidebarRow(
     section: Section,
     selected: Boolean,
     unreadCount: Int,
-    onClick: () -> Unit
+    onSelect: (Section) -> Unit
 ) {
+    // 点击回调与 interactionSource 身份稳定：未变化的行可跳过重组；
+    // indication=null 去掉 ripple 动画帧，选中底色即时反馈（Mac 同理）
+    val onClick = remember(section, onSelect) { { onSelect(section) } }
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
@@ -451,7 +609,11 @@ private fun SidebarRow(
                 if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                 else Color.Transparent
             )
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -492,11 +654,13 @@ private fun SidebarRow(
 /** 竖屏悬浮菜单：底部胶囊条，六大板块一键切换（Mac floatingMenu + LiquidGlassCapsule 回退样式）。 */
 @Composable
 private fun FloatingMenu(
-    selection: Section,
-    unreadCount: Int,
+    selectionState: State<Section>,
     onSelect: (Section) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 只在本作用域读 selection/未读数，变化不连带内容区重组
+    val selection = selectionState.value
+    val unreadCount = DesktopSession.unreadCount
     Row(
         modifier
             .shadow(8.dp, CircleShape)
@@ -508,35 +672,55 @@ private fun FloatingMenu(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Section.values().forEach { section ->
-            val selected = selection == section
+            FloatingMenuItem(
+                section = section,
+                selected = selection == section,
+                showUnreadDot = section == Section.Profile && unreadCount > 0,
+                onSelect = onSelect
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingMenuItem(
+    section: Section,
+    selected: Boolean,
+    showUnreadDot: Boolean,
+    onSelect: (Section) -> Unit
+) {
+    val onClick = remember(section, onSelect) { { onSelect(section) } }
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        Modifier.width(56.dp)
+            .clip(CircleShape)
+            .background(if (selected) HupuRed.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                section.glyph, fontSize = 16.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) HupuRed else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                section.label, fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) HupuRed else MaterialTheme.colorScheme.onSurface
+            )
+        }
+        if (showUnreadDot) {
             Box(
-                Modifier.width(56.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) HupuRed.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable { onSelect(section) }
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        section.glyph, fontSize = 16.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) HupuRed else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        section.label, fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) HupuRed else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                if (section == Section.Profile && unreadCount > 0) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd)
-                            .padding(end = 10.dp)
-                            .size(8.dp).clip(CircleShape).background(HupuRed)
-                    )
-                }
-            }
+                Modifier.align(Alignment.TopEnd)
+                    .padding(end = 10.dp)
+                    .size(8.dp).clip(CircleShape).background(HupuRed)
+            )
         }
     }
 }
