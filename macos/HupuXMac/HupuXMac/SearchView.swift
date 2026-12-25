@@ -47,6 +47,8 @@ final class SearchStore: ObservableObject {
     @Published var searchedQuery = ""
 
     private var page: Int32 = 1
+    /// 每次新搜索/清除递增，旧请求回来时 generation 不符直接丢弃
+    private var generation = 0
     private static let historyKey = "search.history"
 
     init() {
@@ -61,6 +63,8 @@ final class SearchStore: ObservableObject {
     func search(_ term: String) async {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        generation += 1
+        let gen = generation
         query = trimmed
         searchedQuery = trimmed
         saveHistory(trimmed)
@@ -69,51 +73,76 @@ final class SearchStore: ObservableObject {
         zones = []
         users = []
         hasMore = false
-        await loadPage()
+        await loadPage(generation: gen)
+    }
+
+    /// 清除按钮：清结果并作废在途请求，避免旧结果回填。
+    func clearSearch() {
+        generation += 1
+        query = ""
+        searchedQuery = ""
+        postHits = []
+        zones = []
+        users = []
+        hasMore = false
+        errorMessage = nil
+        loading = false
+        page = 1
     }
 
     func loadMore() async {
         guard hasMore, !loading else { return }
-        await loadPage()
+        await loadPage(generation: generation)
     }
 
-    private func loadPage() async {
+    private func loadPage(generation gen: Int) async {
+        // 捕获本次请求的参数，await 期间 scope/sort/query 变化不污染结果
+        let requestScope = scope
+        let requestSort = sort
+        let requestQuery = searchedQuery
+        let requestPage = page
         loading = true
         errorMessage = nil
-        defer { loading = false }
+        defer { if gen == generation { loading = false } }
         do {
-            switch scope {
+            switch requestScope {
             case .posts:
                 let result = try await Deps.shared.hupuScraper.searchPosts(
-                    query: searchedQuery, page: page, sort: sort.searchSort)
+                    query: requestQuery, page: requestPage,
+                    sort: requestSort.searchSort)
+                guard gen == generation else { return }
                 var seen = Set(postHits.map(\.post.tid))
                 postHits += result.hits.filter { seen.insert($0.post.tid).inserted }
                 hasMore = result.hasMore
             case .zones:
                 let categories = try await Deps.shared.zoneRepository.getZoneList()
+                guard gen == generation else { return }
                 var seen = Set<Int32>()
                 zones = categories.flatMap(\.zones)
-                    .filter { $0.topicName.localizedStandardContains(searchedQuery) }
+                    .filter { $0.topicName.localizedStandardContains(requestQuery) }
                     .filter { seen.insert($0.topicId).inserted }
                 hasMore = false
             case .users:
                 let result = try await Deps.shared.hupuScraper.searchUsers(
-                    query: searchedQuery, page: page)
+                    query: requestQuery, page: requestPage)
+                guard gen == generation else { return }
                 var matches = result.users
                 // 输入的是 ID 时，补上精确匹配的用户
-                if page == 1,
+                if requestPage == 1,
                    let exact = try? await Deps.shared.desktopScraper
-                       .fetchUserProfile(uid: searchedQuery),
+                       .fetchUserProfile(uid: requestQuery),
                    !exact.nickname.isEmpty,
                    !matches.contains(where: { $0.uid == exact.uid }) {
                     matches.insert(exact, at: 0)
                 }
+                guard gen == generation else { return }
                 var seen = Set(users.map(\.uid))
                 users += matches.filter { seen.insert($0.uid).inserted }
                 hasMore = result.hasMore
             }
-            page += 1
+            if gen == generation { page = requestPage + 1 }
         } catch {
+            guard gen == generation else { return }
             if postHits.isEmpty && zones.isEmpty && users.isEmpty {
                 errorMessage = error.localizedDescription
             }
@@ -183,8 +212,7 @@ struct SearchView: View {
                     }
                 if !store.query.isEmpty {
                     Button {
-                        store.query = ""
-                        store.searchedQuery = ""
+                        store.clearSearch()
                         searchFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")

@@ -49,7 +49,6 @@ struct RootView: View {
     @State private var visited: Set<MacSection> = [.home]
     /// 竖屏（宽<高 或 宽<760）时收起侧边栏，改悬浮菜单。
     @State private var isPortrait = false
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @AppStorage("appearance") private var appearanceRaw = AppearanceSetting.system.rawValue
     @AppStorage("amoled_theme") private var amoled = false
     @AppStorage("font_size") private var fontSizeRaw = FontSizeSetting.standard.rawValue
@@ -62,6 +61,9 @@ struct RootView: View {
             let detected = geo.size.width < geo.size.height
                 || geo.size.width < 760
             splitView
+                // 根层隐藏系统工具栏：sheet 内导航栈的系统返回钮
+                // 由各顶栏组件的 windowToolbarHidden() 兜底隐藏
+                .windowToolbarHidden()
                 .onAppear {
                     autoPortrait = detected
                     applyLayout(portrait: effectivePortrait(detected))
@@ -103,12 +105,14 @@ struct RootView: View {
             detailView
                 // 系统工具栏全隐藏：巨大圆形返回钮不再出现，
                 // 标题栏高度恒定；返回改走页内小号按钮。
-                .toolbar(.hidden, for: .windowToolbar)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .windowToolbarHidden()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) {
+                // 竖屏悬浮菜单用 safeAreaInset 预留底部空间，
+                // 详情页回复栏等底部栏被顶到菜单上方，不被遮挡。
+                .safeAreaInset(edge: .bottom) {
                     if isPortrait { floatingMenu }
                 }
+                .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 
@@ -137,10 +141,10 @@ struct RootView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .padding(.top, 16)
-            .padding(.bottom, 14)
+            // 头部与详情页顶栏同高，分隔线与顶行分隔线对齐
+            .frame(height: TopBar.height)
 
-            Divider().padding(.horizontal, 14)
+            Divider()
 
             VStack(spacing: 4) {
                 ForEach(MacSection.allCases) { section in
@@ -163,7 +167,7 @@ struct RootView: View {
     private func sidebarRow(_ section: MacSection) -> some View {
         let selected = selection == section
         return Button {
-            selection = section
+            select(section)
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: section.systemImage)
@@ -209,10 +213,12 @@ struct RootView: View {
                 .scaledFont(26)
                 .foregroundStyle(session.isLoggedIn
                                  ? Color.hupuRed : .secondary)
+                .layoutPriority(1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.isLoggedIn ? "已登录" : "未登录")
                     .scaledFont(12, weight: .semibold)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(session.isLoggedIn
                      ? (session.unreadCount > 0
                         ? "\(session.unreadCount) 条未读消息" : "虎扑 X")
@@ -220,13 +226,16 @@ struct RootView: View {
                     .scaledFont(11)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 2)
             Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")")
                 .scaledFont(10)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
         }
     }
 
@@ -240,19 +249,26 @@ struct RootView: View {
                         .opacity(selection == section ? 1 : 0)
                         .allowsHitTesting(selection == section)
                         .accessibilityHidden(selection != section)
+                        // 隐藏板块整体禁用：⌘R 等快捷键与文本框焦点
+                        // 不会被看不见的页面抢占（首页/评分都有 ⌘R）
+                        .disabled(selection != section)
                 }
             }
         }
-        .onChange(of: selection) { _, newValue in
-            if let newValue { visited.insert(newValue) }
-        }
+    }
+
+    /// 先把板块加入常驻集合再切换选中，避免首帧选中了
+    /// 尚未插入 ZStack 的板块出现一帧空白。
+    private func select(_ section: MacSection) {
+        visited.insert(section)
+        selection = section
     }
 
     @ViewBuilder
     private func sectionView(_ section: MacSection) -> some View {
         switch section {
         case .home: HomeView()
-        case .discover: DiscoverView()
+        case .discover: DiscoverView(isActive: selection == .discover)
         case .score: ScoreView()
         case .search: SearchView()
         case .profile: ProfileView()
@@ -296,11 +312,8 @@ struct RootView: View {
     }
 
     private func applyLayout(portrait: Bool) {
-        guard portrait != isPortrait
-                || (portrait && columnVisibility != .detailOnly)
-                || (!portrait && columnVisibility != .all) else { return }
+        guard portrait != isPortrait else { return }
         isPortrait = portrait
-        columnVisibility = portrait ? .detailOnly : .all
     }
 
     /// 竖屏悬浮菜单栏：底部液态玻璃胶囊条，六大板块一键切换。
@@ -308,7 +321,7 @@ struct RootView: View {
         HStack(spacing: 2) {
             ForEach(MacSection.allCases) { section in
                 Button {
-                    selection = section
+                    select(section)
                 } label: {
                     VStack(spacing: 2) {
                         Image(systemName: section.systemImage)

@@ -43,6 +43,8 @@ final class ScoreStore: ObservableObject {
 
 struct ScoreView: View {
     @StateObject private var store = ScoreStore()
+    /// 已定位过的分区：每分区只首次 scrollTo 到今天锚点
+    @State private var scrolledTagId: String?
 
     var body: some View {
         NavigationStack {
@@ -51,6 +53,8 @@ struct ScoreView: View {
                     tagBar
                     Button { Task { await store.load(refresh: true) } } label: {
                         Image(systemName: "arrow.clockwise")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut("r", modifiers: .command)
@@ -169,6 +173,10 @@ struct ScoreView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .onAppear {
+                    // 每分区只首次定位到今天锚点：从比赛详情返回、
+                    // 切回评分板块、刷新都不重置滚动位置
+                    guard scrolledTagId != store.tag.businessId else { return }
+                    scrolledTagId = store.tag.businessId
                     if let date = anchorDate(schedule) {
                         proxy.scrollTo(date, anchor: .top)
                     }
