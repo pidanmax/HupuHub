@@ -1099,12 +1099,14 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   int _index = 0;
+  final _history = <int>[]; // 板块访问历史：系统返回回上一界面而非桌面
   Timer? _unreadTimer;
   Timer? _barTimer;
   final _pageCtrl = PageController();
 
-  void _go(int n) {
+  void _go(int n, {bool record = true}) {
     if (n == _index) return;
+    if (record) _history.add(_index);
     setState(() => _index = n);
     if (_pageCtrl.hasClients) {
       _pageCtrl.animateToPage(
@@ -1210,7 +1212,19 @@ class _RootPageState extends State<RootPage> {
       },
       child: Focus(
         autofocus: true,
-        child: Scaffold(
+        child: PopScope(
+          // 六板块是单路由 Tab，系统返回默认直接退出到桌面；
+          // 有板块历史先回上一界面，回到首页后再按才退出。
+          canPop: _history.isEmpty && _index == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (_history.isNotEmpty) {
+              _go(_history.removeLast(), record: false);
+            } else if (_index != 0) {
+              _go(0, record: false);
+            }
+          },
+          child: Scaffold(
           body: wide
               ? Row(
                   children: [
@@ -1297,9 +1311,10 @@ class _RootPageState extends State<RootPage> {
                 )
               : body,
           extendBody: !wide,
-          bottomNavigationBar: wide
-              ? null
-              : _GlassBottomBar(index: _index, onSelect: _go),
+            bottomNavigationBar: wide
+                ? null
+                : _GlassBottomBar(index: _index, onSelect: _go),
+          ),
         ),
       ),
     );
@@ -6478,7 +6493,21 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final history = List<String>.from(Store.data['searchHistory'] ?? []);
-    return Scaffold(
+    return PopScope(
+      // 搜索出结果后按返回：先回搜索首页（历史/热门），再按才回上一界面
+      canPop: !_searched,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _ctrl.clear();
+        _debounce?.cancel();
+        setState(() {
+          _results = [];
+          _last = '';
+          _searched = false;
+          _error = null;
+        });
+      },
+      child: Scaffold(
       appBar: topBar(context, '搜索'),
       body: Column(
         children: [
@@ -6741,6 +6770,7 @@ class _SearchPageState extends State<SearchPage> {
                   ),
           ),
         ],
+      ),
       ),
     );
   }
