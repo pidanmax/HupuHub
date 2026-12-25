@@ -19,7 +19,6 @@ import com.hupux.desktop.data.DesktopCookieStorage
 import com.hupux.desktop.data.DesktopImageUploader
 import com.hupux.desktop.data.DisplayModeSetting
 import com.hupux.desktop.di.desktopModule
-import coil3.request.allowRgb565
 import coil3.request.crossfade
 import org.koin.core.context.startKoin
 
@@ -40,7 +39,6 @@ fun main() {
                     .maxSizeBytes(256L * 1024 * 1024).build()
             }
             .crossfade(false)
-            .allowRgb565(true)
             .build()
     }
     val koin = startKoin { modules(desktopModule) }.koin
