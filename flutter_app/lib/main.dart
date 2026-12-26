@@ -6241,7 +6241,7 @@ class _PlayerPageState extends State<PlayerPage> {
             _seasonPicker(seasons),
             const Spacer(),
             const Text(
-              '点任意一场查看比赛数据',
+              '点对手查看球队',
               style: TextStyle(fontSize: 11.5, color: Color(0xFF8A8F98)),
             ),
           ],
@@ -6255,38 +6255,16 @@ class _PlayerPageState extends State<PlayerPage> {
           l(gameLog['headers']).map(s).toList(),
           rows,
           firstWidth: 82,
-          onRowTap: (r) async {
-            // 点逐场进该场比赛详情看数据（不是球队页）
-            final row = rows[r];
-            final date = row.isNotEmpty ? row[0] : '';
-            final team = row.length > 1 ? row[1] : '';
-            final opponent = row.length > 2 ? row[2] : '';
-            if (opponent.isEmpty || opponent == '-') return;
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (_) =>
-                  const Center(child: CircularProgressIndicator()),
-            );
-            MatchItem? match;
-            try {
-              match = await ExtraApi.findMatchByTeams(
-                team: team,
-                opponent: opponent,
-                date: date,
-                league: widget.league,
+          onRowTap: (r) {
+            final opponent = rows[r].length > 2 ? rows[r][2] : '';
+            if (opponent.isNotEmpty && opponent != '-') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TeamPage(opponent, league: widget.league),
+                ),
               );
-            } catch (_) {}
-            if (!mounted) return;
-            Navigator.pop(context);
-            if (match == null) {
-              snack(context, '未找到该场比赛数据');
-              return;
             }
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => MatchPage(match!)),
-            );
           },
         ),
     ];

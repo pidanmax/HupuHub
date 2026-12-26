@@ -1682,56 +1682,6 @@ class ExtraApi {
   }
 
 
-  static final _teamMatchCache = <String, List<MatchItem>>{};
-
-  /// 球员逐场接口（playerAllMatchStats）只有日期/球队/对手，无 matchId，
-  /// 旧版点逐场只能进球队页。球队页 gameList 覆盖整季带 matchId，
-  /// 按日期（容差1天，时区差）+对手反查该场比赛。
-  static Future<MatchItem?> findMatchByTeams({
-    required String team,
-    required String opponent,
-    required String date,
-    required String league,
-  }) async {
-    final target = DateTime.tryParse(date);
-    if (target == null || opponent.isEmpty || opponent == '-') return null;
-    for (final name in [team, opponent]) {
-      final resolved = resolveTeam(name, league);
-      if (resolved == null) continue;
-      final key = '${resolved.$1}/${resolved.$2}';
-      var matches = _teamMatchCache[key];
-      if (matches == null) {
-        try {
-          final d = await teamEntry(resolved.$1, resolved.$2);
-          matches = (d['matches'] as List).cast<MatchItem>();
-        } catch (_) {
-          matches = <MatchItem>[];
-        }
-        _teamMatchCache[key] = matches;
-      }
-      MatchItem? best;
-      var bestDiff = 99;
-      for (final mt in matches) {
-        final names = mt.sides.map((x) => x['name'] ?? '').toList();
-        bool hit(String n) =>
-            n.isNotEmpty && names.any((x) => x.contains(n) || n.contains(x));
-        if (!hit(opponent) || (team.isNotEmpty && !hit(team))) continue;
-        final d = DateTime.tryParse(mt.date);
-        if (d == null) continue;
-        final diff = DateTime(d.year, d.month, d.day)
-            .difference(DateTime(target.year, target.month, target.day))
-            .inDays
-            .abs();
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          best = mt;
-        }
-      }
-      if (best != null && bestDiff <= 1) return best;
-    }
-    return null;
-  }
-
   static Future<Map<String, dynamic>> teamEntry(
     String league,
     String teamId,
