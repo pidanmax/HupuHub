@@ -2356,7 +2356,6 @@ class _HomePageState extends State<HomePage> {
   Object? _error;
   int _gen = 0;
   final _scroll = ScrollController();
-  bool _showTop = false;
   bool _atTop = true; // 赛程栏只在最顶端出现，与底栏显隐解耦
   Timer? _liveTimer;
 
@@ -2390,14 +2389,12 @@ class _HomePageState extends State<HomePage> {
     });
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
-      final show = _scroll.offset > 1200;
       // 根源修复：赛程栏此前绑 bottomBarVisible，停滑 800ms 定时器
       // 恢复底栏时赛程栏跟着弹出。现只认滚动位置：回到最顶端才出现，
       // 上滑/停下都不弹出。
       final atTop = _scroll.offset <= 4;
-      if ((show != _showTop || atTop != _atTop) && mounted) {
+      if (atTop != _atTop && mounted) {
         setState(() {
-          _showTop = show;
           _atTop = atTop;
         });
       }
@@ -2557,33 +2554,7 @@ class _HomePageState extends State<HomePage> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
-      // 竖屏悬浮底栏占底部 76（高 64+下边距 12），回顶按钮默认贴
-      // 右下角与之重合。竖屏时随底栏显隐同步抬升到其上方（底栏
-      // 隐藏时落回角落），横屏无底栏保持原位。
-      floatingActionButton: _showTop
-          ? ValueListenableBuilder<bool>(
-              valueListenable: bottomBarVisible,
-              builder: (_, barVisible, child) => AnimatedPadding(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOutCubic,
-                padding: EdgeInsets.only(
-                  bottom: !isWideLayout(context) && barVisible ? 84 : 0,
-                ),
-                child: child,
-              ),
-              child: FloatingActionButton.small(
-                backgroundColor: const Color(kRed),
-                foregroundColor: Colors.white,
-                tooltip: '返回顶部',
-                onPressed: () => _scroll.animateTo(
-                  0,
-                  duration: const Duration(milliseconds: 350),
-                  curve: Curves.easeOutCubic,
-                ),
-                child: const Icon(Icons.arrow_upward),
-              ),
-            )
-          : null,
+      // 回顶统一双击顶栏（全端），不再设红色回顶 FAB。
       body: Column(
         children: [
           officialTabs(
