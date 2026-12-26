@@ -140,7 +140,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.48';
+const kAppVersion = '1.0.49';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -466,12 +466,10 @@ class HupuApi {
         .toList();
   }
 
-  static Future<(List<Post>, String)> walkingStreet({
-    String cursor = '',
-  }) async {
-    final url = cursor.isEmpty
-        ? 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads'
-        : 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads?cursor=${Uri.encodeQueryComponent(cursor)}';
+  static Future<(List<Post>, String)> walkingStreet({int page = 1}) async {
+    // 实测：?page=N 每页 10 条新帖；?cursor= 被忽略恒返回第一页。
+    final url =
+        'https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=$page';
     final body = await get(url);
     final data = m(m(jsonDecode(body))['data']);
     final threads = l(data['threadList'] ?? data['threads'] ?? data['list']);

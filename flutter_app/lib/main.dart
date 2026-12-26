@@ -1436,16 +1436,14 @@ class _RootPageState extends State<RootPage> {
     HomePage(),
     DiscoverPage(),
     ScorePage(),
-    SearchPage(),
     ProfilePage(),
     SettingsPage(),
   ];
-  static const _labels = ['首页', '发现', '评分', '搜索', '我的', '设置'];
+  static const _labels = ['首页', '发现', '评分', '我的', '设置'];
   static const _icons = [
     Icons.home_outlined,
     Icons.explore_outlined,
     Icons.star_outline,
-    Icons.search,
     Icons.person_outline,
     Icons.settings_outlined,
   ];
@@ -1453,7 +1451,6 @@ class _RootPageState extends State<RootPage> {
     Icons.home,
     Icons.explore,
     Icons.star,
-    Icons.search,
     Icons.person,
     Icons.settings,
   ];
@@ -1506,12 +1503,12 @@ class _RootPageState extends State<RootPage> {
           final nav = navigatorKey.currentState;
           if (nav != null && nav.canPop()) nav.pop();
         },
-        for (var n = 0; n < 6; n++)
+        for (var n = 0; n < 5; n++)
           SingleActivator(
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             meta: true,
           ): () => _go(n),
-        for (var n = 0; n < 6; n++)
+        for (var n = 0; n < 5; n++)
           SingleActivator(
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             control: true,
@@ -1579,7 +1576,7 @@ class _RootPageState extends State<RootPage> {
                                 ],
                               ),
                             ),
-                            for (var n = 0; n < 6; n++) ...[
+                            for (var n = 0; n < 5; n++) ...[
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -1594,7 +1591,7 @@ class _RootPageState extends State<RootPage> {
                                   leading: ValueListenableBuilder<int>(
                                     valueListenable: unread,
                                     builder: (_, v, __) => Badge(
-                                      isLabelVisible: n == 4 && v > 0,
+                                      isLabelVisible: n == 3 && v > 0,
                                       label: Text(v > 99 ? '99+' : '$v'),
                                       child: Container(
                                         width: 36,
@@ -1673,7 +1670,7 @@ class _RootPageState extends State<RootPage> {
                                 ),
                               ),
                             // 选项间优雅分割：两端渐隐的发丝线
-                            if (n < 5)
+                            if (n < 4)
                               Container(
                                 height: 1,
                                 margin: EdgeInsets.symmetric(
@@ -1692,14 +1689,14 @@ class _RootPageState extends State<RootPage> {
                             _SidebarAccountCard(
                               rail: rail,
                               dark: dark,
-                              onTap: () => _go(4),
+                              onTap: () => _go(3),
                             ),
                             if (!rail)
                               Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(20, 10, 20, 0),
                                 child: Text(
-                                  '⌘1–6 切换 · Esc 返回',
+                                  '⌘1–5 切换 · Esc 返回',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: dark
@@ -1944,12 +1941,11 @@ class _GlassBottomBar extends StatefulWidget {
 }
 
 class _GlassBottomBarState extends State<_GlassBottomBar> {
-  static const _labels = ['首页', '发现', '评分', '搜索', '我的', '设置'];
+  static const _labels = ['首页', '发现', '评分', '我的', '设置'];
   static const _icons = [
     Icons.home_outlined,
     Icons.explore_outlined,
     Icons.star_outline,
-    Icons.search,
     Icons.person_outline,
     Icons.settings_outlined,
   ];
@@ -1957,7 +1953,6 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
     Icons.home,
     Icons.explore,
     Icons.star,
-    Icons.search,
     Icons.person,
     Icons.settings,
   ];
@@ -1969,19 +1964,19 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
 
   void _pick(double dx) {
     _dx = dx;
-    final itemW = _width / 6;
-    final n = (dx / itemW).floor().clamp(0, 5);
+    final itemW = _width / 5;
+    final n = (dx / itemW).floor().clamp(0, 4);
     if (n != _lensIndex && _active) HapticFeedback.selectionClick();
     setState(() {
       _active = true;
       _lensIndex = n;
-      _lensPos = (dx / itemW - 0.5).clamp(-0.5, 5.5);
+      _lensPos = (dx / itemW - 0.5).clamp(-0.5, 4.5);
     });
   }
 
   void _end() {
     if (!_active) return;
-    final target = (_dx / (_width / 6)).floor().clamp(0, 5);
+    final target = (_dx / (_width / 5)).floor().clamp(0, 4);
     setState(() {
       _active = false;
       _lensIndex = target;
@@ -2058,7 +2053,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       _width = constraints.maxWidth;
-                      final itemW = _width / 6;
+                      final itemW = _width / 5;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onPanDown: (d) => _pick(d.localPosition.dx),
@@ -2122,7 +2117,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
                               ),
                               Row(
                                 children: [
-                                  for (var n = 0; n < 6; n++)
+                                  for (var n = 0; n < 5; n++)
                                     Expanded(child: _item(context, n, style)),
                                 ],
                               ),
@@ -2163,7 +2158,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
           ValueListenableBuilder<int>(
             valueListenable: unread,
             builder: (_, v, __) => Badge(
-              isLabelVisible: n == 4 && v > 0,
+              isLabelVisible: n == 3 && v > 0,
               label: Text(v > 99 ? '99+' : '$v'),
               child:
                   Icon(sel ? _iconsOn[n] : _icons[n], size: 23, color: color),
@@ -2291,7 +2286,6 @@ class _HomePageState extends State<HomePage> {
   bool _loadingMore = false;
   bool _hasMore = true;
   int _preCount = 0;
-  String _cursor = '';
   Object? _error;
   int _gen = 0;
   final _scroll = ScrollController();
@@ -2361,10 +2355,11 @@ class _HomePageState extends State<HomePage> {
             ? HupuApi.homeFeed()
             : HupuApi.news('recommend', preCount: preCount);
       case 'gambia':
-        final (posts, cursor) = await HupuApi.walkingStreet(
-          cursor: preCount == 0 ? '' : _cursor,
+        // 根源：步行街接口分页认 page，cursor 参数被忽略恒返回第一页，
+        // 去重后无新帖表现为上滑无反应。preCount 每页 +20、每页 10 条。
+        final (posts, _) = await HupuApi.walkingStreet(
+          page: preCount ~/ 10 + 1,
         );
-        _cursor = cursor;
         return posts;
       default:
         return HupuApi.news(tag, preCount: preCount);
@@ -2404,7 +2399,6 @@ class _HomePageState extends State<HomePage> {
       _loading = true;
       _error = null;
       _preCount = 0;
-      _cursor = '';
       _hasMore = true;
     });
     final (id, _, tag) = _chs[_ch.clamp(0, _chs.length - 1)];
