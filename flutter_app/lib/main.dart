@@ -315,10 +315,10 @@ class HupuHubApp extends StatelessWidget {
                 .copyWith(textScaler: TextScaler.linear(scale)),
             child: ValueListenableBuilder<String>(
               valueListenable: displayMode,
-              builder: (_, mode, __) => MediaQuery.sizeOf(ctx).width >= 760
-                  ? wideCenter(child!,
-                      maxWidth: mode == 'portrait' ? 760 : 1512)
-                  : child!,
+              // 恒定包裹：跨 760 阈值时若增删 wideCenter，整棵树换位
+              // 重建，RootPage/PageView 状态与滚动位置全丢（横竖切换错乱根源）。
+              builder: (_, mode, __) =>
+                  wideCenter(child!, maxWidth: mode == 'portrait' ? 760 : 1512),
             ),
           ),
         ),
@@ -340,6 +340,13 @@ class HupuHubApp extends StatelessWidget {
 // ---------- 宽屏（Mac/Windows）适配 ----------
 // 安卓窄屏保持原样；宽屏内容居中限宽、多列卡片，避免手机单列被拉宽显简陋。
 bool isWideCtx(BuildContext c) => MediaQuery.sizeOf(c).width >= 900;
+
+/// 横屏（侧边栏）布局判定，与 RootPage 一致：强制横/竖优先，自动看 760 阈值
+bool isWideLayout(BuildContext c) => displayMode.value == 'landscape'
+    ? true
+    : displayMode.value == 'portrait'
+        ? false
+        : MediaQuery.sizeOf(c).width >= 760;
 int feedCols(double w) => w >= 1180 ? 3 : (w >= 820 ? 2 : 1);
 
 Widget wideCenter(Widget child, {double maxWidth = 1280}) => LayoutBuilder(
@@ -380,8 +387,7 @@ Widget postFeed(
                 sliver: SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: cols,
-                    mainAxisExtent:
-                        132 * MediaQuery.textScalerOf(_).scale(1),
+                    mainAxisExtent: 132 * MediaQuery.textScalerOf(_).scale(1),
                     crossAxisSpacing: 2,
                     mainAxisSpacing: 2,
                   ),
@@ -768,6 +774,7 @@ class PostCard extends StatelessWidget {
   const PostCard(this.post, {super.key, this.fill = false});
   @override
   Widget build(BuildContext context) {
+    if (post.tid.startsWith('hot:')) return _hotCard(context);
     final meta = post.author;
     return Card(
       child: InkWell(
@@ -775,7 +782,12 @@ class PostCard extends StatelessWidget {
         hoverColor: const Color(kRed).withValues(alpha: 0.04),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => PostPage(post)),
+          MaterialPageRoute(
+            // 热榜话题无帖子详情，点进搜索该话题的相关帖子
+            builder: (_) => post.tid.startsWith('hot:')
+                ? SearchPage(initialQuery: post.title)
+                : PostPage(post),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
@@ -834,34 +846,36 @@ class PostCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        const Icon(
-                          Icons.mode_comment_outlined,
-                          size: 13,
-                          color: Color(0xFF8A9099),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${post.replies}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF868D96),
+                        if (!post.tid.startsWith('hot:')) ...[
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.mode_comment_outlined,
+                            size: 13,
+                            color: Color(0xFF8A9099),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Icon(
-                          Icons.thumb_up_outlined,
-                          size: 13,
-                          color: Color(0xFF8A9099),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${post.lights}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF868D96),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${post.replies}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF868D96),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.thumb_up_outlined,
+                            size: 13,
+                            color: Color(0xFF8A9099),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${post.lights}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF868D96),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],
@@ -887,6 +901,130 @@ class PostCard extends StatelessWidget {
       ),
     );
   }
+  /// 热榜纯文字卡片：左大排名数字，中话题名+热度条，右热度数值。
+  /// 无配图也不空，优雅不花哨；前三名虎扑红，其余深灰（暗黑提亮）。
+  Widget _hotCard(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final rank = post.hotRank;
+    final heat = post.hotHeat;
+    final rankColor = rank > 0 && rank <= 3
+        ? const Color(kRed)
+        : (dark ? const Color(0xFF9AA3AE) : const Color(0xFF6B7280));
+    final heatText = heat >= 10000
+        ? '${(heat / 10000).toStringAsFixed(1)}万'
+        : '$heat';
+    // 热度条：以 1000 万为满格的平方根刻度，低热度也看得见差距
+    final frac = heat <= 0
+        ? 0.0
+        : (heat / 10000000).clamp(0.0, 1.0);
+    final barFrac = frac <= 0 ? 0.0 : (frac * frac + 2 * frac) / 3;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: const Color(kRed).withValues(alpha: 0.04),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SearchPage(initialQuery: post.title),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 46,
+                child: Text(
+                  rank > 0 ? '$rank' : '—',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: rank >= 10 ? 26 : 30,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: rankColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      post.title,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        height: 1.38,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 9),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: barFrac.clamp(0.04, 1.0),
+                        minHeight: 5,
+                        backgroundColor: dark
+                            ? const Color(0xFF26262B)
+                            : const Color(0xFFF0F1F3),
+                        valueColor: AlwaysStoppedAnimation(
+                          const Color(kRed).withValues(
+                              alpha: rank > 0 && rank <= 3 ? 0.9 : 0.45),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.local_fire_department,
+                          size: 15,
+                          color: const Color(kRed)
+                              .withValues(alpha: 0.85)),
+                      const SizedBox(width: 3),
+                      Text(
+                        heatText,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: dark
+                              ? const Color(0xFFE8ECF1)
+                              : const Color(0xFF2F3640),
+                          fontFeatures: const [
+                            FontFeature.tabularFigures()
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    '热度',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF868D96),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
 }
 
 /// 右滑返回提示（边缘右滑出现红色胶囊箭头）
@@ -1436,16 +1574,14 @@ class _RootPageState extends State<RootPage> {
     HomePage(),
     DiscoverPage(),
     ScorePage(),
-    SearchPage(),
     ProfilePage(),
     SettingsPage(),
   ];
-  static const _labels = ['首页', '发现', '评分', '搜索', '我的', '设置'];
+  static const _labels = ['首页', '发现', '评分', '我的', '设置'];
   static const _icons = [
     Icons.home_outlined,
     Icons.explore_outlined,
     Icons.star_outline,
-    Icons.search,
     Icons.person_outline,
     Icons.settings_outlined,
   ];
@@ -1453,7 +1589,6 @@ class _RootPageState extends State<RootPage> {
     Icons.home,
     Icons.explore,
     Icons.star,
-    Icons.search,
     Icons.person,
     Icons.settings,
   ];
@@ -1467,11 +1602,7 @@ class _RootPageState extends State<RootPage> {
   Widget _build(BuildContext context, String mode) {
     final screenW = MediaQuery.of(context).size.width;
     // 自动：窗口宽度低于 760 自动竖屏（底栏），达到阈值横屏（侧边栏）
-    final wide = mode == 'landscape'
-        ? true
-        : mode == 'portrait'
-            ? false
-            : screenW >= 760;
+    final wide = isWideLayout(context);
     final rail = wide && screenW < 760;
     final sidebarW = rail ? 76.0 : 212.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -1506,12 +1637,12 @@ class _RootPageState extends State<RootPage> {
           final nav = navigatorKey.currentState;
           if (nav != null && nav.canPop()) nav.pop();
         },
-        for (var n = 0; n < 6; n++)
+        for (var n = 0; n < 5; n++)
           SingleActivator(
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             meta: true,
           ): () => _go(n),
-        for (var n = 0; n < 6; n++)
+        for (var n = 0; n < 5; n++)
           SingleActivator(
             LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + n),
             control: true,
@@ -1532,210 +1663,257 @@ class _RootPageState extends State<RootPage> {
             }
           },
           child: Scaffold(
-            body: wide
-                ? Row(
-                    children: [
-                      Container(
-                        width: sidebarW,
-                        color: dark ? const Color(0xFF050505) : Colors.white,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 20, 16, 12),
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Image.asset(
-                                      'assets/icon.png',
-                                      width: 36,
-                                      height: 36,
+            // 结构恒定（Stack+Row+侧栏容器+Expanded 永远在位），横竖
+            // 切换只改宽度/显隐。旧实现 wide 与窄屏是两棵不同结构的树，
+            // 切换时 body 换位重建：PageView 回到第 0 页而 _index 不变、
+            // 各列表滚动位置丢失，表现为位置错乱。底栏改 Stack 悬浮层，
+            // 不再增删 bottomNavigationBar 改变 body 高度。
+            body: Stack(
+              children: [
+                Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      width: wide ? sidebarW : 0,
+                      color: dark ? const Color(0xFF050505) : Colors.white,
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: Alignment.centerLeft,
+                          minWidth: sidebarW,
+                          maxWidth: sidebarW,
+                          child: wide
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 20, 16, 12),
+                                      child: Row(
+                                        children: [
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            child: Image.asset(
+                                              'assets/icon.png',
+                                              width: 36,
+                                              height: 36,
+                                            ),
+                                          ),
+                                          if (!rail) const SizedBox(width: 10),
+                                          if (!rail)
+                                            const Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'HupuHub',
+                                                  style: TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  'Flutter 版',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: Color(0xFF868D96),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  if (!rail) const SizedBox(width: 10),
-                                  if (!rail)
-                                    const Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'HupuHub',
-                                          style: TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w800,
+                                    for (var n = 0; n < 5; n++) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 5,
+                                        ),
+                                        child: ListTile(
+                                          minTileHeight: 52,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  horizontal: 12),
+                                          hoverColor: const Color(kRed)
+                                              .withValues(alpha: 0.07),
+                                          leading: ValueListenableBuilder<int>(
+                                            valueListenable: unread,
+                                            builder: (_, v, __) => Badge(
+                                              isLabelVisible: n == 3 && v > 0,
+                                              label:
+                                                  Text(v > 99 ? '99+' : '$v'),
+                                              child: Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                  gradient: _index == n
+                                                      ? const LinearGradient(
+                                                          colors: [
+                                                              Color(0xFFFF3B47),
+                                                              Color(kRed),
+                                                            ])
+                                                      : LinearGradient(
+                                                          colors: dark
+                                                              ? const [
+                                                                  Color(
+                                                                      0xFF2A2A30),
+                                                                  Color(
+                                                                      0xFF1B1B20),
+                                                                ]
+                                                              : const [
+                                                                  Color(
+                                                                      0xFFF4F5F7),
+                                                                  Color(
+                                                                      0xFFE8EAEE),
+                                                                ]),
+                                                  border: Border.all(
+                                                    color: _index == n
+                                                        ? const Color(kRed)
+                                                        : (dark
+                                                            ? Colors.white
+                                                                .withValues(
+                                                                    alpha: 0.10)
+                                                            : Colors.black
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.06)),
+                                                  ),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: _index == n
+                                                          ? const Color(kRed)
+                                                              .withValues(
+                                                                  alpha: 0.28)
+                                                          : Colors.black
+                                                              .withValues(
+                                                                  alpha: 0.06),
+                                                      blurRadius: 6,
+                                                      offset:
+                                                          const Offset(0, 2),
+                                                    ),
+                                                  ],
+                                                ),
+                                                child: Icon(
+                                                  _index == n
+                                                      ? _iconsOn[n]
+                                                      : _icons[n],
+                                                  size: 21,
+                                                  color: _index == n
+                                                      ? Colors.white
+                                                      : (dark
+                                                          ? const Color(
+                                                              0xFFC9CDD4)
+                                                          : const Color(
+                                                              0xFF4A5058)),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          title: rail
+                                              ? null
+                                              : Text(_labels[n],
+                                                  style: TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: _index == n
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w600,
+                                                    color: _index == n
+                                                        ? const Color(kRed)
+                                                        : null,
+                                                  )),
+                                          selected: _index == n,
+                                          selectedTileColor: const Color(kRed)
+                                              .withValues(alpha: 0.20),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(13),
+                                          ),
+                                          onTap: () => _go(n),
+                                        ),
+                                      ),
+                                      // 选项间优雅分割：两端渐隐的发丝线
+                                      if (n < 4)
+                                        Container(
+                                          height: 1,
+                                          margin: EdgeInsets.symmetric(
+                                              horizontal: rail ? 20 : 24,
+                                              vertical: 1),
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(colors: [
+                                              Colors.transparent,
+                                              (dark
+                                                      ? Colors.white
+                                                      : Colors.black)
+                                                  .withValues(alpha: 0.09),
+                                              Colors.transparent,
+                                            ]),
                                           ),
                                         ),
-                                        Text(
-                                          'Flutter 版',
+                                    ],
+                                    const Spacer(),
+                                    _SidebarAccountCard(
+                                      rail: rail,
+                                      dark: dark,
+                                      onTap: () => _go(3),
+                                    ),
+                                    if (!rail)
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            20, 10, 20, 0),
+                                        child: Text(
+                                          '⌘1–5 切换 · Esc 返回',
                                           style: TextStyle(
                                             fontSize: 11,
-                                            color: Color(0xFF868D96),
+                                            color: dark
+                                                ? const Color(0xFF8E8E96)
+                                                : const Color(0xFF9AA0A8),
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            ),
-                            for (var n = 0; n < 6; n++) ...[
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
-                                ),
-                                child: ListTile(
-                                  minTileHeight: 52,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  hoverColor: const Color(kRed)
-                                      .withValues(alpha: 0.07),
-                                  leading: ValueListenableBuilder<int>(
-                                    valueListenable: unread,
-                                    builder: (_, v, __) => Badge(
-                                      isLabelVisible: n == 4 && v > 0,
-                                      label: Text(v > 99 ? '99+' : '$v'),
-                                      child: Container(
-                                        width: 36,
-                                        height: 36,
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(11),
-                                          gradient: _index == n
-                                              ? const LinearGradient(colors: [
-                                                  Color(0xFFFF3B47),
-                                                  Color(kRed),
-                                                ])
-                                              : LinearGradient(colors: dark
-                                                  ? const [
-                                                      Color(0xFF2A2A30),
-                                                      Color(0xFF1B1B20),
-                                                    ]
-                                                  : const [
-                                                      Color(0xFFF4F5F7),
-                                                      Color(0xFFE8EAEE),
-                                                    ]),
-                                          border: Border.all(
-                                            color: _index == n
-                                                ? const Color(kRed)
-                                                : (dark
-                                                    ? Colors.white
-                                                        .withValues(alpha: 0.10)
-                                                    : Colors.black
-                                                        .withValues(alpha: 0.06)),
-                                          ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: _index == n
-                                                  ? const Color(kRed)
-                                                      .withValues(alpha: 0.28)
-                                                  : Colors.black
-                                                      .withValues(alpha: 0.06),
-                                              blurRadius: 6,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ],
-                                        ),
-                                        child: Icon(
-                                          _index == n
-                                              ? _iconsOn[n]
-                                              : _icons[n],
-                                          size: 21,
-                                          color: _index == n
-                                              ? Colors.white
-                                              : (dark
-                                                  ? const Color(0xFFC9CDD4)
-                                                  : const Color(0xFF4A5058)),
+                                      ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          20, 2, 20, 14),
+                                      child: Text(
+                                        rail ? '' : 'v${Store.version}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF868D96),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  title: rail
-                                      ? null
-                                      : Text(_labels[n],
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: _index == n
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                            color: _index == n
-                                                ? const Color(kRed)
-                                                : null,
-                                          )),
-                                  selected: _index == n,
-                                  selectedTileColor:
-                                      const Color(kRed).withValues(alpha: 0.20),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(13),
-                                  ),
-                                  onTap: () => _go(n),
-                                ),
-                              ),
-                            // 选项间优雅分割：两端渐隐的发丝线
-                            if (n < 5)
-                              Container(
-                                height: 1,
-                                margin: EdgeInsets.symmetric(
-                                    horizontal: rail ? 20 : 24, vertical: 1),
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(colors: [
-                                    Colors.transparent,
-                                    (dark ? Colors.white : Colors.black)
-                                        .withValues(alpha: 0.09),
-                                    Colors.transparent,
-                                  ]),
-                                ),
-                              ),
-                            ],
-                            const Spacer(),
-                            _SidebarAccountCard(
-                              rail: rail,
-                              dark: dark,
-                              onTap: () => _go(4),
-                            ),
-                            if (!rail)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                                child: Text(
-                                  '⌘1–6 切换 · Esc 返回',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: dark
-                                        ? const Color(0xFF8E8E96)
-                                        : const Color(0xFF9AA0A8),
-                                  ),
-                                ),
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-                              child: Text(
-                                rail ? '' : 'v${Store.version}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFF868D96),
-                                ),
-                              ),
-                            ),
-                          ],
+                                  ],
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ),
-                      // 优雅分割线：0.5 细线 + 低对比色，不再大黑线
-                      VerticalDivider(
-                        width: 0.5,
-                        thickness: 0.5,
-                        color: dark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.black.withValues(alpha: 0.06),
-                      ),
-                      Expanded(child: wideCenter(body, maxWidth: 1280)),
-                    ],
-                  )
-                : (screenW >= 760 ? wideCenter(body, maxWidth: 760) : body),
-            extendBody: !wide,
-            bottomNavigationBar:
-                wide ? null : _GlassBottomBar(index: _index, onSelect: _go),
+                    ),
+                    // 优雅分割线：0.5 细线 + 低对比色，不再大黑线
+                    VerticalDivider(
+                      width: wide ? 0.5 : 0,
+                      thickness: 0.5,
+                      color: dark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
+                    ),
+                    Expanded(
+                      child: wideCenter(body, maxWidth: wide ? 1280 : 760),
+                    ),
+                  ],
+                ),
+                if (!wide)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _GlassBottomBar(index: _index, onSelect: _go),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1817,8 +1995,7 @@ class _SidebarAccountCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      hoverColor:
-                          const Color(kRed).withValues(alpha: 0.05),
+                      hoverColor: const Color(kRed).withValues(alpha: 0.05),
                       onTap: onTap,
                       child: Padding(
                         padding: EdgeInsets.symmetric(
@@ -1827,8 +2004,9 @@ class _SidebarAccountCard extends StatelessWidget {
                             ? Center(
                                 child: Badge(
                                   isLabelVisible: unreadCount > 0,
-                                  label: Text(
-                                      unreadCount > 99 ? '99+' : '$unreadCount'),
+                                  label: Text(unreadCount > 99
+                                      ? '99+'
+                                      : '$unreadCount'),
                                   child: avatar,
                                 ),
                               )
@@ -1872,8 +2050,7 @@ class _SidebarAccountCard extends StatelessWidget {
                                                   color: const Color(kRed)
                                                       .withValues(alpha: 0.10),
                                                   borderRadius:
-                                                      BorderRadius.circular(
-                                                          99),
+                                                      BorderRadius.circular(99),
                                                 ),
                                                 child: Text(level,
                                                     style: const TextStyle(
@@ -1887,8 +2064,7 @@ class _SidebarAccountCard extends StatelessWidget {
                                           ],
                                         ),
                                         const SizedBox(height: 2),
-                                        Text(
-                                            sub.isEmpty ? '查看我的主页' : sub,
+                                        Text(sub.isEmpty ? '查看我的主页' : sub,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
@@ -1905,8 +2081,7 @@ class _SidebarAccountCard extends StatelessWidget {
                                           horizontal: 12, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: const Color(kRed),
-                                        borderRadius:
-                                            BorderRadius.circular(99),
+                                        borderRadius: BorderRadius.circular(99),
                                       ),
                                       child: const Text('登录',
                                           style: TextStyle(
@@ -1944,12 +2119,11 @@ class _GlassBottomBar extends StatefulWidget {
 }
 
 class _GlassBottomBarState extends State<_GlassBottomBar> {
-  static const _labels = ['首页', '发现', '评分', '搜索', '我的', '设置'];
+  static const _labels = ['首页', '发现', '评分', '我的', '设置'];
   static const _icons = [
     Icons.home_outlined,
     Icons.explore_outlined,
     Icons.star_outline,
-    Icons.search,
     Icons.person_outline,
     Icons.settings_outlined,
   ];
@@ -1957,7 +2131,6 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
     Icons.home,
     Icons.explore,
     Icons.star,
-    Icons.search,
     Icons.person,
     Icons.settings,
   ];
@@ -1969,19 +2142,19 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
 
   void _pick(double dx) {
     _dx = dx;
-    final itemW = _width / 6;
-    final n = (dx / itemW).floor().clamp(0, 5);
+    final itemW = _width / 5;
+    final n = (dx / itemW).floor().clamp(0, 4);
     if (n != _lensIndex && _active) HapticFeedback.selectionClick();
     setState(() {
       _active = true;
       _lensIndex = n;
-      _lensPos = (dx / itemW - 0.5).clamp(-0.5, 5.5);
+      _lensPos = (dx / itemW - 0.5).clamp(-0.5, 4.5);
     });
   }
 
   void _end() {
     if (!_active) return;
-    final target = (_dx / (_width / 6)).floor().clamp(0, 5);
+    final target = (_dx / (_width / 5)).floor().clamp(0, 4);
     setState(() {
       _active = false;
       _lensIndex = target;
@@ -2013,124 +2186,138 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
         valueListenable: bottomStyle,
         builder: (_, style, __) => SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(28),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: style == 'liquid' ? 28 : 18,
-                  sigmaY: style == 'liquid' ? 28 : 18,
-                ),
-                child: Container(
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: style == 'liquid'
-                        ? null
-                        : (dark ? Colors.black : Colors.white)
-                            .withValues(alpha: 0.82),
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: style == 'liquid' ? 0.65 : 0.35,
-                      ),
-                      width: style == 'liquid' ? 1.2 : 1,
+          // 五格后缩短底栏：限宽 360 居中，两侧留白更优雅，
+          // 宽窗竖屏也不再拉满整屏。
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: style == 'liquid' ? 28 : 18,
+                      sigmaY: style == 'liquid' ? 28 : 18,
                     ),
-                    gradient: style == 'liquid'
-                        ? LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Colors.white.withValues(alpha: 0.35),
-                              Colors.white.withValues(alpha: 0.05),
-                              const Color(kRed).withValues(alpha: 0.08),
-                            ],
-                          )
-                        : null,
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black26,
-                        blurRadius: 16,
-                        offset: Offset(0, 6),
+                    child: Container(
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: style == 'liquid'
+                            ? null
+                            : (dark ? Colors.black : Colors.white)
+                                .withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: style == 'liquid' ? 0.65 : 0.35,
+                          ),
+                          width: style == 'liquid' ? 1.2 : 1,
+                        ),
+                        gradient: style == 'liquid'
+                            ? LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.35),
+                                  Colors.white.withValues(alpha: 0.05),
+                                  const Color(kRed).withValues(alpha: 0.08),
+                                ],
+                              )
+                            : null,
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black26,
+                            blurRadius: 16,
+                            offset: Offset(0, 6),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      _width = constraints.maxWidth;
-                      final itemW = _width / 6;
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanDown: (d) => _pick(d.localPosition.dx),
-                        onPanUpdate: (d) => _pick(d.localPosition.dx),
-                        onPanEnd: (_) => _end(),
-                        onPanCancel: _cancel,
-                        child: IgnorePointer(
-                          child: Stack(
-                            children: [
-                              AnimatedPositioned(
-                                duration: const Duration(milliseconds: 90),
-                                curve: Curves.easeOutCubic,
-                                left:
-                                    (_lensPos + 0.5) * itemW - (itemW - 6) / 2,
-                                top: 5,
-                                bottom: 5,
-                                width: itemW - 6,
-                                child: AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 180),
-                                  opacity: _active ? 1 : 0,
-                                  child: AnimatedScale(
-                                    duration: const Duration(milliseconds: 220),
-                                    curve: Curves.easeOutBack,
-                                    scale: _active ? 1.12 : 0.8,
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(24),
-                                        gradient: RadialGradient(
-                                          center: const Alignment(-0.45, -0.65),
-                                          radius: 1.15,
-                                          colors: [
-                                            Colors.white.withValues(
-                                              alpha: style == 'liquid'
-                                                  ? 0.85
-                                                  : 0.55,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          _width = constraints.maxWidth;
+                          final itemW = _width / 5;
+                          return GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onPanDown: (d) => _pick(d.localPosition.dx),
+                            onPanUpdate: (d) => _pick(d.localPosition.dx),
+                            onPanEnd: (_) => _end(),
+                            onPanCancel: _cancel,
+                            child: IgnorePointer(
+                              child: Stack(
+                                children: [
+                                  AnimatedPositioned(
+                                    duration: const Duration(milliseconds: 90),
+                                    curve: Curves.easeOutCubic,
+                                    left: (_lensPos + 0.5) * itemW -
+                                        (itemW - 6) / 2,
+                                    top: 5,
+                                    bottom: 5,
+                                    width: itemW - 6,
+                                    child: AnimatedOpacity(
+                                      duration:
+                                          const Duration(milliseconds: 180),
+                                      opacity: _active ? 1 : 0,
+                                      child: AnimatedScale(
+                                        duration:
+                                            const Duration(milliseconds: 220),
+                                        curve: Curves.easeOutBack,
+                                        scale: _active ? 1.12 : 0.8,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(24),
+                                            gradient: RadialGradient(
+                                              center:
+                                                  const Alignment(-0.45, -0.65),
+                                              radius: 1.15,
+                                              colors: [
+                                                Colors.white.withValues(
+                                                  alpha: style == 'liquid'
+                                                      ? 0.85
+                                                      : 0.55,
+                                                ),
+                                                Colors.white
+                                                    .withValues(alpha: 0.22),
+                                                const Color(
+                                                  kRed,
+                                                ).withValues(alpha: 0.12),
+                                              ],
                                             ),
-                                            Colors.white
-                                                .withValues(alpha: 0.22),
-                                            const Color(
-                                              kRed,
-                                            ).withValues(alpha: 0.12),
-                                          ],
-                                        ),
-                                        border: Border.all(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.9,
+                                            border: Border.all(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.9,
+                                              ),
+                                              width: 1.2,
+                                            ),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                color: Colors.black26,
+                                                blurRadius: 12,
+                                                offset: Offset(0, 4),
+                                              ),
+                                            ],
                                           ),
-                                          width: 1.2,
                                         ),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Colors.black26,
-                                            blurRadius: 12,
-                                            offset: Offset(0, 4),
-                                          ),
-                                        ],
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  for (var n = 0; n < 6; n++)
-                                    Expanded(child: _item(context, n, style)),
+                                  Row(
+                                    children: [
+                                      for (var n = 0; n < 5; n++)
+                                        Expanded(
+                                            child: _item(context, n, style)),
+                                    ],
+                                  ),
                                 ],
                               ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -2146,9 +2333,12 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
     final lens = style == 'liquid' && _active;
     final sel = _active ? n == _lensIndex : n == widget.index;
     final scale = lens ? 1 + 0.55 * math.exp(-dist * dist * 1.7) : 1.0;
+    // 未选中加深对比（玻璃底上 onSurfaceVariant 太淡看不清），选中红
     final color = sel
         ? const Color(kRed)
-        : Theme.of(context).colorScheme.onSurfaceVariant;
+        : (Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFFE8ECF1)
+            : const Color(0xFF2F3640));
     return TweenAnimationBuilder<double>(
       tween: Tween(end: scale),
       duration: const Duration(milliseconds: 160),
@@ -2163,7 +2353,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
           ValueListenableBuilder<int>(
             valueListenable: unread,
             builder: (_, v, __) => Badge(
-              isLabelVisible: n == 4 && v > 0,
+              isLabelVisible: n == 3 && v > 0,
               label: Text(v > 99 ? '99+' : '$v'),
               child:
                   Icon(sel ? _iconsOn[n] : _icons[n], size: 23, color: color),
@@ -2174,7 +2364,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
             _labels[n],
             style: TextStyle(
               fontSize: 11,
-              fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
+              fontWeight: sel ? FontWeight.w700 : FontWeight.w600,
               color: color,
             ),
           ),
@@ -2291,11 +2481,9 @@ class _HomePageState extends State<HomePage> {
   bool _loadingMore = false;
   bool _hasMore = true;
   int _preCount = 0;
-  String _cursor = '';
   Object? _error;
   int _gen = 0;
   final _scroll = ScrollController();
-  bool _showTop = false;
   bool _atTop = true; // 赛程栏只在最顶端出现，与底栏显隐解耦
   Timer? _liveTimer;
 
@@ -2329,14 +2517,12 @@ class _HomePageState extends State<HomePage> {
     });
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
-      final show = _scroll.offset > 1200;
       // 根源修复：赛程栏此前绑 bottomBarVisible，停滑 800ms 定时器
       // 恢复底栏时赛程栏跟着弹出。现只认滚动位置：回到最顶端才出现，
       // 上滑/停下都不弹出。
       final atTop = _scroll.offset <= 4;
-      if ((show != _showTop || atTop != _atTop) && mounted) {
+      if (atTop != _atTop && mounted) {
         setState(() {
-          _showTop = show;
           _atTop = atTop;
         });
       }
@@ -2353,18 +2539,31 @@ class _HomePageState extends State<HomePage> {
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
       case 'hot':
-        return preCount == 0
-            ? HupuApi.hot()
-            : HupuApi.news('nba', preCount: preCount);
+        // 热榜 SSR 恒 30 条无分页，旧实现分页混入 NBA 资讯冒充热榜
+        return preCount == 0 ? HupuApi.hot() : Future.value(<Post>[]);
       case 'recommend':
-        return preCount == 0
-            ? HupuApi.homeFeed()
-            : HupuApi.news('recommend', preCount: preCount);
+        if (preCount == 0) return HupuApi.homeFeed();
+        // 根源：newsList 无 'recommend' tagCode，实测恒返回空数组，
+        // _hasMore 随即变 false 显示「没有更多了」。推荐分页改由各
+        // 频道资讯按 preCount 交错合并（每频道实测分页正常），
+        // 去重在 _loadMore 统一处理，可持续上滑加载。
+        final pages = await Future.wait([
+          for (final t in ['nba', 'fifa', 'lol', 'cba', 'kog', 'digital'])
+            HupuApi.news(t, preCount: preCount).catchError((_) => <Post>[]),
+        ]);
+        final out = <Post>[];
+        for (var i = 0; i < 8; i++) {
+          for (final page in pages) {
+            if (i < page.length) out.add(page[i]);
+          }
+        }
+        return out;
       case 'gambia':
-        final (posts, cursor) = await HupuApi.walkingStreet(
-          cursor: preCount == 0 ? '' : _cursor,
+        // 根源：步行街接口分页认 page，cursor 参数被忽略恒返回第一页，
+        // 去重后无新帖表现为上滑无反应。preCount 每页 +20、每页 10 条。
+        final (posts, _) = await HupuApi.walkingStreet(
+          page: preCount ~/ 10 + 1,
         );
-        _cursor = cursor;
         return posts;
       default:
         return HupuApi.news(tag, preCount: preCount);
@@ -2385,7 +2584,9 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _posts = [..._posts, ...fresh];
         _preCount = next;
-        _hasMore = more.length >= 6;
+        // 无新帖即停：部分频道 preCount 被接口忽略恒返回同页，
+        // 只看条数会永远「上滑加载更多」且反复请求
+        _hasMore = fresh.isNotEmpty && more.length >= 6;
         _loadingMore = false;
       });
       for (final post in fresh.take(10)) {
@@ -2404,7 +2605,6 @@ class _HomePageState extends State<HomePage> {
       _loading = true;
       _error = null;
       _preCount = 0;
-      _cursor = '';
       _hasMore = true;
     });
     final (id, _, tag) = _chs[_ch.clamp(0, _chs.length - 1)];
@@ -2482,19 +2682,7 @@ class _HomePageState extends State<HomePage> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
-      floatingActionButton: _showTop
-          ? FloatingActionButton.small(
-              backgroundColor: const Color(kRed),
-              foregroundColor: Colors.white,
-              tooltip: '返回顶部',
-              onPressed: () => _scroll.animateTo(
-                0,
-                duration: const Duration(milliseconds: 350),
-                curve: Curves.easeOutCubic,
-              ),
-              child: const Icon(Icons.arrow_upward),
-            )
-          : null,
+      // 回顶统一双击顶栏（全端），不再设红色回顶 FAB。
       body: Column(
         children: [
           officialTabs(
@@ -2605,31 +2793,33 @@ class _HomePageState extends State<HomePage> {
                   ? skeletonList()
                   : _error != null
                       ? errorRetry(_error!, _load)
-                      : RefreshIndicator(
-                          onRefresh: _load,
-                          color: const Color(kRed),
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: (n) {
-                              if (n.metrics.pixels >
-                                  n.metrics.maxScrollExtent - 1400) {
-                                _loadMore();
-                              }
-                              return false;
-                            },
-                            child: postFeed(
-                              _posts,
-                              controller: _scroll,
-                              footer: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Center(
-                                  child: _loadingMore
-                                      ? const CircularProgressIndicator()
-                                      : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
+                      : _posts.isEmpty
+                          ? errorRetry('该频道暂无内容', _load)
+                          : RefreshIndicator(
+                              onRefresh: _load,
+                              color: const Color(kRed),
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: (n) {
+                                  if (n.metrics.pixels >
+                                      n.metrics.maxScrollExtent - 1400) {
+                                    _loadMore();
+                                  }
+                                  return false;
+                                },
+                                child: postFeed(
+                                  _posts,
+                                  controller: _scroll,
+                                  footer: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Center(
+                                      child: _loadingMore
+                                          ? const CircularProgressIndicator()
+                                          : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
             ),
           ),
         ],
@@ -3275,9 +3465,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
-                              color: dark
-                                  ? Colors.white
-                                  : const Color(0xFF191919),
+                              color:
+                                  dark ? Colors.white : const Color(0xFF191919),
                             ),
                           ),
                           if (z.count.isNotEmpty) ...[
@@ -4334,7 +4523,9 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 30,
                                         height: 1.15,
                                         fontWeight: FontWeight.w800,
-                                        color: win ? Colors.white : const Color(0xFFC7CEDA),
+                                        color: win
+                                            ? Colors.white
+                                            : const Color(0xFFC7CEDA),
                                       ),
                                     ),
                                   ],
@@ -4382,7 +4573,7 @@ class _MatchPageState extends State<MatchPage> {
                                         fontSize: 12.5,
                                         color: match.live
                                             ? const Color(kRed)
-                                             : const Color(0xFFB8BFCB),
+                                            : const Color(0xFFB8BFCB),
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -7269,7 +7460,8 @@ class ImagePage extends StatelessWidget {
 
 // ---------- 搜索 ----------
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final String initialQuery;
+  const SearchPage({super.key, this.initialQuery = ''});
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -7292,6 +7484,10 @@ class _SearchPageState extends State<SearchPage> {
     HupuApi.hotSearches().then((h) {
       if (mounted) setState(() => _hot = h);
     }).catchError((_) {});
+    if (widget.initialQuery.isNotEmpty) {
+      _ctrl.text = widget.initialQuery;
+      _search(widget.initialQuery);
+    }
   }
 
   @override

@@ -59,6 +59,7 @@ String stripHtml(String h) => h
 class Post {
   final String tid, title, img, author, time, label;
   final int replies, lights, recommend;
+  final int hotRank, hotHeat;
   final bool pinned;
   const Post(
     this.tid,
@@ -70,6 +71,8 @@ class Post {
     this.replies = 0,
     this.lights = 0,
     this.recommend = 0,
+    this.hotRank = 0,
+    this.hotHeat = 0,
     this.pinned = false,
   });
 }
@@ -140,7 +143,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.48';
+const kAppVersion = '1.0.57';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -190,9 +193,8 @@ String? windowsSystemProxy() {
 final _clients = <String, HttpClient>{};
 String? _workingMode;
 
-String _effectiveMode(String mode) => mode == 'auto'
-    ? (windowsSystemProxy() != null ? 'proxy' : 'env')
-    : mode;
+String _effectiveMode(String mode) =>
+    mode == 'auto' ? (windowsSystemProxy() != null ? 'proxy' : 'env') : mode;
 
 HttpClient _configureClient(HttpClient c, String effective) {
   c.connectionTimeout = const Duration(seconds: 12);
@@ -207,8 +209,9 @@ HttpClient _configureClient(HttpClient c, String effective) {
   // 通道前就按死代理/环境变量定死，图片全灭而接口正常（v1.0.29
   // Windows 实证：资讯文字全出、hoopchina 图片全失败）。
   c.findProxy = (uri) {
-    final eff =
-        effective == 'auto' ? _effectiveMode(_workingMode ?? 'auto') : effective;
+    final eff = effective == 'auto'
+        ? _effectiveMode(_workingMode ?? 'auto')
+        : effective;
     return switch (eff) {
       'direct' => 'DIRECT',
       'proxy' => windowsSystemProxy() ?? 'DIRECT',
@@ -359,15 +362,16 @@ class HupuApi {
       'User-Agent': desktop
           ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
           : app
-          ? _appUA
-          : _mobileUA,
+              ? _appUA
+              : _mobileUA,
       'Accept': 'application/json, text/html, */*',
       'Accept-Language': 'zh-CN,zh;q=0.9',
       'Referer': 'https://bbs.hupu.com/',
       if (cookie.isNotEmpty) 'Cookie': cookie,
     });
     if (r.status >= 400) {
-      throw Exception('接口返回 HTTP ${r.status}：${r.body.length > 120 ? r.body.substring(0, 120) : r.body}');
+      throw Exception(
+          '接口返回 HTTP ${r.status}：${r.body.length > 120 ? r.body.substring(0, 120) : r.body}');
     }
     return r.body;
   }
@@ -423,7 +427,9 @@ class HupuApi {
           replies: i(o['replies']),
           lights: i(o['lights']),
           pinned: pinned,
-          time: s(o['publishTime']).length > 16 ? s(o['publishTime']).substring(0, 16) : s(o['publishTime']),
+          time: s(o['publishTime']).length > 16
+              ? s(o['publishTime']).substring(0, 16)
+              : s(o['publishTime']),
         ),
       );
     }
@@ -449,29 +455,34 @@ class HupuApi {
         .toList();
   }
 
+  /// 热榜是话题聚合榜（实测 res 每条只有 tagId/tagName/heat/rank/icon，
+  /// 无 tid/title），旧解析按帖子字段取 title 全为空被过滤，整页空白。
+  /// 现按话题解析：标题=话题名，tid 用 'hot:<tagId>' 标记，
+  /// 点击由 PostCard 转搜索该话题。SSR 恒返回前 30 条、无分页参数。
   static Future<List<Post>> hot() async {
     final pp = nextData(await get('https://m.hupu.com/hot'));
-    return l(pp['res'])
+    final res = l(pp['res']);
+    // 热榜统一纯文字卡片（用户拍板）：接口 icon 多为蓝色通用占位图，
+    // 少数唯一图也与无图卡混排不整齐，故全部去掉配图；卡片以大排名
+    // 数字 + 热度数值 + 热度条填充右侧，不留空白。
+    return res
         .map((e) {
           final o = m(e);
           return Post(
-            s(o['tid']),
-            s(o['title']),
-            label: s(o['tagName']),
-            replies: i(o['replies']),
-            lights: i(o['lights']),
+            'hot:${s(o['tagId'])}',
+            s(o['tagName']),
+            hotRank: i(o['rank']),
+            hotHeat: i(o['heat']),
           );
         })
         .where((p) => p.title.isNotEmpty)
         .toList();
   }
 
-  static Future<(List<Post>, String)> walkingStreet({
-    String cursor = '',
-  }) async {
-    final url = cursor.isEmpty
-        ? 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads'
-        : 'https://m.hupu.com/api/v2/bbs/walkingStreet/threads?cursor=${Uri.encodeQueryComponent(cursor)}';
+  static Future<(List<Post>, String)> walkingStreet({int page = 1}) async {
+    // 实测：?page=N 每页 10 条新帖；?cursor= 被忽略恒返回第一页。
+    final url =
+        'https://m.hupu.com/api/v2/bbs/walkingStreet/threads?page=$page';
     final body = await get(url);
     final data = m(m(jsonDecode(body))['data']);
     final threads = l(data['threadList'] ?? data['threads'] ?? data['list']);
@@ -481,10 +492,8 @@ class HupuApi {
       final last = m(threads.last);
       next = s(last['lastPostTime'] ?? last['createTime']);
     }
-    final posts = threads
-        .map((e) => parseThread(m(e)))
-        .whereType<Post>()
-        .toList();
+    final posts =
+        threads.map((e) => parseThread(m(e))).whereType<Post>().toList();
     return (posts, next);
   }
 
@@ -521,8 +530,7 @@ class HupuApi {
       replies: i(o['replies'] ?? o['replyNum']),
       lights: i(o['lights'] ?? o['lightNum']),
       recommend: i(o['recommendNum'] ?? o['recNum']),
-      pinned:
-          o['isTop'] == true ||
+      pinned: o['isTop'] == true ||
           s(o['top']) == '1' ||
           s(o['is_top']) == '1' ||
           s(o['isTop']) == '1',
@@ -754,7 +762,12 @@ class HupuApi {
         .toList();
     final imgs = RegExp(
       r'<img[^>]+(?:src|data-src|data-original)="([^"]+)"',
-    ).allMatches(content).map((x) => normUrl(x.group(1)!)).where((u) => u.startsWith('http')).toSet().toList();
+    )
+        .allMatches(content)
+        .map((x) => normUrl(x.group(1)!))
+        .where((u) => u.startsWith('http'))
+        .toSet()
+        .toList();
     final links = RegExp(r'href="(https?://[^"]+)"')
         .allMatches(content)
         .map((x) => x.group(1)!)
@@ -1052,9 +1065,8 @@ class HupuApi {
     }
     return {
       'commentId': s(c['commentId']),
-      'user': s(c['commentUserName']).isEmpty
-          ? '虎扑JR'
-          : s(c['commentUserName']),
+      'user':
+          s(c['commentUserName']).isEmpty ? '虎扑JR' : s(c['commentUserName']),
       'avatar': normUrl(s(c['commentUserHeadImg'])),
       'content': s(c['commentContent']),
       // 图片 URL 的 x-oss-process 参数含逗号，必须用 | 拼接（同帖子评论），
@@ -1145,11 +1157,14 @@ class HupuApi {
   }
 
   static Future<String?> saveScore(String bizType, String bizNo, int score) =>
-      _writeScore('/bpl/score/save', {
-        'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
-        'score': score,
-        'source': '',
-      }, version: '8.2.99');
+      _writeScore(
+          '/bpl/score/save',
+          {
+            'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
+            'score': score,
+            'source': '',
+          },
+          version: '8.2.99');
 
   static Future<String?> deleteScore(String bizType, String bizNo) =>
       _writeScore('/bpl/user/record/comment/delete', {
@@ -1162,20 +1177,22 @@ class HupuApi {
     String bizType,
     String bizNo,
     String content,
-  ) => _writeScore('/bpl/comment/m/publish', {
-    'content': content,
-    'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
-    'subjectId': '',
-    'source': 'm',
-  });
+  ) =>
+      _writeScore('/bpl/comment/m/publish', {
+        'content': content,
+        'outBizKey': {'outBizType': bizType, 'outBizNo': bizNo},
+        'subjectId': '',
+        'source': 'm',
+      });
 
   static Future<String?> lightScoreComment(
     String subjectId,
     String commentId,
     bool on,
-  ) => _writeScore(on ? '/bpl/comment/light' : '/bpl/comment/cancelLight', {
-    'commentKey': {'subjectId': subjectId, 'commentId': commentId},
-  });
+  ) =>
+      _writeScore(on ? '/bpl/comment/light' : '/bpl/comment/cancelLight', {
+        'commentKey': {'subjectId': subjectId, 'commentId': commentId},
+      });
 
   static Future<Map<String, dynamic>> _result(String url) async {
     final body = await get(url, app: true);
@@ -1259,8 +1276,8 @@ class HupuApi {
           : '${s(info['competitionTypeCn'])}${s(info['competitionStageDesc'])}';
       out['statusDesc'] = s(m(info['frontEndMatchStatus'])['desc']).isEmpty
           ? (s(info['matchStatusChinese']).isEmpty
-                ? match.statusDesc
-                : s(info['matchStatusChinese']))
+              ? match.statusDesc
+              : s(info['matchStatusChinese']))
           : s(m(info['frontEndMatchStatus'])['desc']);
       final meta = <String>[
         if (s(info['matchTime']).isNotEmpty) s(info['matchTime']),
@@ -1450,9 +1467,8 @@ class HupuApi {
                 }
               }
               return {
-                'playerId': s(p['playerId']).isEmpty
-                    ? s(p['newId'])
-                    : s(p['playerId']),
+                'playerId':
+                    s(p['playerId']).isEmpty ? s(p['newId']) : s(p['playerId']),
                 'name': s(p['name']),
                 'logo': normUrl(s(p['avatar'])),
                 'number': s(item['shirtNumber']).isEmpty
@@ -1566,10 +1582,8 @@ class HupuApi {
     )) {
       final o = m(e);
       if (s(o['league']).toUpperCase() == lg || seasons.isEmpty) {
-        seasons = l(o['switchSeasonList'])
-            .map(s)
-            .where((x) => x.isNotEmpty)
-            .toList();
+        seasons =
+            l(o['switchSeasonList']).map(s).where((x) => x.isNotEmpty).toList();
         if (currentSeason.isEmpty) currentSeason = s(o['currentSeason']);
         if (s(o['league']).toUpperCase() == lg) break;
       }
@@ -1613,19 +1627,18 @@ class HupuApi {
     final classify = m(reg['statsClassifyMap']);
     final avg = m(classify['AVG'] ?? classify.values.firstOrNull);
     if (avg.isNotEmpty) career = _parseTable(avg);
-    final zones = l((results[5] as Map<String, dynamic>)['shootAreaDTOList'])
-        .map((e) {
-          final o = m(e);
-          return {
-            'area': s(o['areaId']),
-            'fgs': s(o['fgs']),
-            'fgm': s(o['fgm']),
-            'fgp': s(o['fgp']),
-            'color': s(o['color']),
-            'level': s(o['level']),
-          };
-        })
-        .toList();
+    final zones =
+        l((results[5] as Map<String, dynamic>)['shootAreaDTOList']).map((e) {
+      final o = m(e);
+      return {
+        'area': s(o['areaId']),
+        'fgs': s(o['fgs']),
+        'fgm': s(o['fgm']),
+        'fgp': s(o['fgp']),
+        'color': s(o['color']),
+        'level': s(o['level']),
+      };
+    }).toList();
     final awards = l((results[7] as Map<String, dynamic>)['awardSummaryList'])
         .map((e) {
           final o = m(e);
