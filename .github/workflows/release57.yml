@@ -1,0 +1,57 @@
+name: Release v1.0.57 Assets
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release57.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  pack:
+    runs-on:  macos-15-intel
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Android
+          path: dl/android
+          run-id: 51926707722
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Windows-Flutter
+          path: dl/windows
+          run-id: 51926707722
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Flutter-Mac-Private
+          path: dl/mac
+          run-id: 51927953464
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-iOS-Unsigned
+          path: dl/ios
+          run-id: 51928002917
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package and rename
+        run: |
+          set -e
+          mkdir -p out
+          find dl -type f | sort
+          cp "$(find dl/android -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.57.apk
+          (cd dl/windows && zip -r ../../out/HupuHub-Windows-v1.0.57.zip .)
+          maczip="$(find dl/mac -name '*.zip' | head -1)"
+          if [ -n "$maczip" ]; then
+            cp "$maczip" out/HupuHub-Mac-v1.0.57.zip
+          else
+            (cd dl/mac && zip -r ../../out/HupuHub-Mac-v1.0.57.zip .)
+          fi
+          cp "$(find dl/ios -name '*.ipa' | head -1)" out/HupuHub-iOS-v1.0.57.ipa
+          ls -lh out
+      - name: Upload to draft release
+        run: gh release upload v1.0.57 out/HupuHub-Android-v1.0.57.apk out/HupuHub-Windows-v1.0.57.zip out/HupuHub-Mac-v1.0.57.zip out/HupuHub-iOS-v1.0.57.ipa --clobber
+# retry 1

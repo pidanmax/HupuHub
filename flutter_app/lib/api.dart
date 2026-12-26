@@ -143,7 +143,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.57';
+const kAppVersion = '1.0.59';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -964,24 +964,49 @@ class HupuApi {
       final count = i(node['scorePersonCount']);
       if (score <= 0 && count == 0) continue;
       var label = '';
+      var labelTextDay = '', labelTextNight = '';
+      var labelBgDay = '', labelBgNight = '';
       final labels = l(info['playerLabel']);
-      if (labels.isNotEmpty) label = s(m(labels.first)['text']);
+      if (labels.isNotEmpty) {
+        final lo = m(labels.first);
+        label = s(lo['text']);
+        labelTextDay = s(lo['textColorDay']);
+        labelTextNight = s(lo['textColorNight']);
+        labelBgDay = s(lo['bgColorDay']);
+        labelBgNight = s(lo['bgColorNight']);
+      }
+      // 官方评分页热门评论引用条：节点自带 hottestComments
+      final hot = l(node['hottestComments']);
+      final desc = _firstOf(info, 'desc').trim();
+      final cover = _firstOf(info, 'cover_87x122');
       items.add({
         'bizType': s(node['bizType']),
         'bizNo': s(node['bizId']),
         'name': s(node['name']),
         'logo': normUrl(
-          l(node['image']).isEmpty ? '' : s(l(node['image']).first),
+          cover.isNotEmpty
+              ? cover
+              : (l(node['image']).isEmpty ? '' : s(l(node['image']).first)),
         ),
         'teamLogo': normUrl(_firstOf(info, 'teamLogo')),
         'score': score == 0 ? '' : score.toStringAsFixed(1),
         'scoreCount': '$count',
         'commentCount': s(node['commentCount']),
-        'stats': _buildStats(info),
+        // 官方数据行用 desc 全量（分/板/助/断/帽/失误/犯规），无 desc 时拼装
+        'stats': desc.contains('分') ? desc : _buildStats(info),
         'label': label,
+        'labelTextDay': labelTextDay,
+        'labelTextNight': labelTextNight,
+        'labelBgDay': labelBgDay,
+        'labelBgNight': labelBgNight,
+        'scoreColorDay': s(node['scoreColorDay']),
+        'scoreColorNight': s(node['scoreColorNight']),
+        'hotComment': hot.isEmpty
+            ? ''
+            : s(hot.first).replaceAll(RegExp(r'\s+'), ' ').trim(),
         'itemId': _firstOf(info, 'itemId'),
         'teamId': _firstOf(info, 'teamId'),
-        'desc': _firstOf(info, 'desc'),
+        'desc': desc,
       });
     }
     items.sort((a, b) => i(b['scoreCount']).compareTo(i(a['scoreCount'])));
@@ -1220,6 +1245,9 @@ class HupuApi {
       'awayScore': match.sides.length > 1 ? match.sides[1]['score'] : '',
       'lineups': [],
       'events': [],
+      'matchTime': '',
+      'awayRank': '',
+      'homeRank': '',
       'board': {'title': '', 'raterText': '', 'items': [], 'groups': []},
     };
     Future<Map<String, dynamic>> board() async {
@@ -1274,6 +1302,18 @@ class HupuApi {
       out['competition'] = s(info['competitionTypeCn']).isEmpty
           ? match.competition
           : '${s(info['competitionTypeCn'])}${s(info['competitionStageDesc'])}';
+      out['matchTime'] = s(info['matchTime']);
+      String rankText(dynamic rank, dynamic area) {
+        final r = s(rank);
+        if (r.isEmpty || r == '0' || r == 'null') return '';
+        final a = s(area).toUpperCase();
+        if (a == 'E' || a.contains('东')) return '东部第$r';
+        if (a == 'W' || a.contains('西')) return '西部第$r';
+        return '第$r';
+      }
+
+      out['awayRank'] = rankText(info['awayRank'], info['awayArea']);
+      out['homeRank'] = rankText(info['homeRank'], info['homeArea']);
       out['statusDesc'] = s(m(info['frontEndMatchStatus'])['desc']).isEmpty
           ? (s(info['matchStatusChinese']).isEmpty
               ? match.statusDesc

@@ -94,20 +94,32 @@ Future<void> main() async {
   initWindowMemory();
 }
 
-class HupuHubApp extends StatelessWidget {
-  const HupuHubApp({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: themeMode,
-      builder: (_, mode, __) => MaterialApp(
-        title: 'HupuHub',
-        debugShowCheckedModeBanner: false,
-        themeMode: mode,
-        theme: ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.light,
-          colorScheme: const ColorScheme.light(
+
+/// 深浅主题共用同一套尺寸（字号/内边距/按钮密度），只换颜色。
+/// 根源：旧版两套 ThemeData 手写两遍，暗黑漏了 segmentedButtonTheme
+/// 与 chip padding，设置页切换深浅时分段按钮/胶囊大小跳动对不齐。
+ThemeData hupuTheme(bool dark) {
+  final fg = dark ? const Color(0xFFF2F2F2) : const Color(0xFF191919);
+  final sub = dark ? const Color(0xFF9A9AA0) : const Color(0xFF8A8F98);
+  final surface = dark ? const Color(0xFF000000) : Colors.white;
+  final fill = dark ? const Color(0xFF17171A) : const Color(0xFFF0F1F3);
+  final line = dark ? const Color(0xFF1E1E22) : const Color(0xFFE9EAED);
+  return ThemeData(
+    useMaterial3: true,
+    brightness: dark ? Brightness.dark : Brightness.light,
+    colorScheme: dark
+        ? const ColorScheme.dark(
+            primary: Color(kRed),
+            onPrimary: Colors.white,
+            surface: Color(0xFF000000),
+            onSurface: Color(0xFFF2F2F2),
+            onSurfaceVariant: Color(0xFF9A9AA0),
+            outline: Color(0xFF26262B),
+            surfaceContainerHighest: Color(0xFF17171A),
+            primaryContainer: Color(0xFF17171A),
+            onPrimaryContainer: Color(0xFF9A9AA0),
+          )
+        : const ColorScheme.light(
             primary: Color(kRed),
             onPrimary: Colors.white,
             surface: Colors.white,
@@ -118,196 +130,105 @@ class HupuHubApp extends StatelessWidget {
             primaryContainer: Color(0xFFF0F1F3),
             onPrimaryContainer: Color(0xFF8A8F98),
           ),
-          scaffoldBackgroundColor: const Color(0xFFF4F5F7),
-          dividerColor: const Color(0xFFE9EAED),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Colors.white,
-            foregroundColor: Color(0xFF191919),
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            centerTitle: false,
-            titleSpacing: 16,
-            shape: Border(
-              bottom: BorderSide(color: Color(0xFFE9EAED), width: 0.5),
-            ),
-          ),
-          chipTheme: ChipThemeData(
-            backgroundColor: const Color(0xFFF0F1F3),
-            selectedColor: const Color(kRed),
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            labelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF33373D),
-            ),
-            secondaryLabelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
-            ),
-            checkmarkColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          ),
-          listTileTheme: const ListTileThemeData(
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-            titleTextStyle: TextStyle(
-              fontSize: 15,
-              color: Color(0xFF191919),
-              fontWeight: FontWeight.w500,
-            ),
-            subtitleTextStyle: TextStyle(
-              fontSize: 12,
-              color: Color(0xFF8A8F98),
-            ),
-          ),
-          segmentedButtonTheme: SegmentedButtonThemeData(
-            style: ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              textStyle: WidgetStateProperty.all(
-                const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              side: WidgetStateProperty.all(
-                const BorderSide(color: Color(0xFFE0E1E5)),
-              ),
-              backgroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.selected)
-                    ? const Color(kRed)
-                    : Colors.white,
-              ),
-              foregroundColor: WidgetStateProperty.resolveWith(
-                (states) => states.contains(WidgetState.selected)
-                    ? Colors.white
-                    : const Color(0xFF33373D),
-              ),
-            ),
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: const Color(0xFFF0F1F3),
-            hintStyle: const TextStyle(color: Color(0xFF868D96), fontSize: 14),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(kRed), width: 1),
-            ),
-          ),
-          cardTheme: CardThemeData(
-            elevation: 0,
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: const BorderSide(color: Color(0xFFEDEEF0), width: 0.5),
-            ),
-          ),
+    scaffoldBackgroundColor: dark ? const Color(0xFF000000) : const Color(0xFFF4F5F7),
+    dividerColor: line,
+    appBarTheme: AppBarTheme(
+      backgroundColor: surface,
+      foregroundColor: fg,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleSpacing: 16,
+      shape: Border(bottom: BorderSide(color: line, width: 0.5)),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: fill,
+      selectedColor: const Color(kRed),
+      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      labelStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        color: dark ? fg : const Color(0xFF33373D),
+      ),
+      secondaryLabelStyle: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: Colors.white,
+      ),
+      checkmarkColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    ),
+    listTileTheme: ListTileThemeData(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      titleTextStyle: TextStyle(fontSize: 15, color: fg, fontWeight: FontWeight.w500),
+      subtitleTextStyle: TextStyle(fontSize: 12, color: sub),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        textStyle: WidgetStateProperty.all(
+          const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
-        darkTheme: ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.dark,
-          colorScheme: const ColorScheme.dark(
-            primary: Color(kRed),
-            onPrimary: Colors.white,
-            surface: Color(0xFF000000),
-            onSurface: Color(0xFFF2F2F2),
-            onSurfaceVariant: Color(0xFF9A9AA0),
-            outline: Color(0xFF26262B),
-            surfaceContainerHighest: Color(0xFF17171A),
-            primaryContainer: Color(0xFF17171A),
-            onPrimaryContainer: Color(0xFF9A9AA0),
-          ),
-          scaffoldBackgroundColor: const Color(0xFF000000),
-          dividerColor: const Color(0xFF1E1E22),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Color(0xFF000000),
-            foregroundColor: Color(0xFFF2F2F2),
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            centerTitle: false,
-            titleSpacing: 16,
-            shape: Border(
-              bottom: BorderSide(color: Color(0xFF1E1E22), width: 0.5),
-            ),
-          ),
-          chipTheme: ChipThemeData(
-            backgroundColor: const Color(0xFF17171A),
-            selectedColor: const Color(kRed),
-            side: BorderSide.none,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            labelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFFF2F2F2),
-            ),
-            secondaryLabelStyle: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
-            ),
-            checkmarkColor: Colors.white,
-          ),
-          listTileTheme: const ListTileThemeData(
-            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-            titleTextStyle: TextStyle(
-              fontSize: 15,
-              color: Color(0xFFF2F2F2),
-              fontWeight: FontWeight.w500,
-            ),
-            subtitleTextStyle: TextStyle(
-              fontSize: 12,
-              color: Color(0xFF9A9AA0),
-            ),
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: const Color(0xFF17171A),
-            hintStyle: const TextStyle(color: Color(0xFF8E8E96), fontSize: 14),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 10,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: Color(kRed), width: 1),
-            ),
-          ),
-          cardTheme: CardThemeData(
-            elevation: 0,
-            color: const Color(0xFF0D0D0F),
-            surfaceTintColor: Colors.transparent,
-            margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: const BorderSide(color: Color(0xFF2E2E33), width: 0.5),
-            ),
-          ),
+        side: WidgetStateProperty.all(
+          BorderSide(color: dark ? const Color(0xFF2E2E33) : const Color(0xFFE0E1E5)),
         ),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? const Color(kRed)
+              : surface,
+        ),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? Colors.white
+              : (dark ? fg : const Color(0xFF33373D)),
+        ),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: fill,
+      hintStyle: TextStyle(color: dark ? const Color(0xFF8E8E96) : const Color(0xFF868D96), fontSize: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: Color(kRed), width: 1),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: dark ? const Color(0xFF0D0D0F) : Colors.white,
+      surfaceTintColor: Colors.transparent,
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: dark ? const Color(0xFF2E2E33) : const Color(0xFFEDEEF0), width: 0.5),
+      ),
+    ),
+  );
+}
+
+class HupuHubApp extends StatelessWidget {
+  const HupuHubApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeMode,
+      builder: (_, mode, __) => MaterialApp(
+        title: 'HupuHub',
+        debugShowCheckedModeBanner: false,
+        themeMode: mode,
+        theme: hupuTheme(false),
+        darkTheme: hupuTheme(true),
         builder: (ctx, child) => ValueListenableBuilder<double>(
           valueListenable: fontScale,
           builder: (_, scale, __) => MediaQuery(
@@ -570,6 +491,7 @@ Widget officialTabs({
   required ValueChanged<int> onTap,
   VoidCallback? onDoubleTapSelected,
   bool expand = false,
+  bool selectedBlack = false,
 }) =>
     _OfficialTabs(
       labels: labels,
@@ -577,6 +499,7 @@ Widget officialTabs({
       onTap: onTap,
       onDoubleTapSelected: onDoubleTapSelected,
       expand: expand,
+      selectedBlack: selectedBlack,
     );
 
 /// 官方标签栏：左右滑页面时频道栏同步滚动跟随，下划线全程滑动，
@@ -587,12 +510,14 @@ class _OfficialTabs extends StatefulWidget {
   final ValueChanged<int> onTap;
   final VoidCallback? onDoubleTapSelected;
   final bool expand;
+  final bool selectedBlack;
   const _OfficialTabs({
     required this.labels,
     required this.selected,
     required this.onTap,
     this.onDoubleTapSelected,
     this.expand = false,
+    this.selectedBlack = false,
   });
   @override
   State<_OfficialTabs> createState() => _OfficialTabsState();
@@ -652,7 +577,13 @@ class _OfficialTabsState extends State<_OfficialTabs> {
             fontSize: 15 + selT,
             height: 1.2,
             fontWeight: selT > 0.5 ? FontWeight.w700 : FontWeight.w400,
-            color: Color.lerp(base, const Color(kRed), selT),
+            color: Color.lerp(
+              base,
+              widget.selectedBlack
+                  ? (dark ? Colors.white : const Color(0xFF111318))
+                  : const Color(kRed),
+              selT,
+            ),
           ),
         ),
       ),
@@ -4120,6 +4051,29 @@ Widget dataTable(
   );
 }
 
+
+/// 官方统计球衣号图标轮廓（首发橙/替补浅蓝灰）
+class _JerseyClipper extends CustomClipper<Path> {
+  const _JerseyClipper();
+  @override
+  Path getClip(Size size) {
+    final w = size.width, h = size.height;
+    return Path()
+      ..moveTo(w * 0.28, 0)
+      ..quadraticBezierTo(w * 0.5, h * 0.28, w * 0.72, 0)
+      ..lineTo(w, h * 0.18)
+      ..lineTo(w * 0.86, h * 0.42)
+      ..lineTo(w * 0.86, h)
+      ..lineTo(w * 0.14, h)
+      ..lineTo(w * 0.14, h * 0.42)
+      ..lineTo(0, h * 0.18)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
 class MatchPage extends StatefulWidget {
   final MatchItem match;
   const MatchPage(this.match, {super.key});
@@ -4133,6 +4087,9 @@ class _MatchPageState extends State<MatchPage> {
   bool _loading = true;
   Object? _error;
   int _tab = 0;
+  int _scoreTeam = 0;
+  String _awayRank = '';
+  String _homeRank = '';
   Timer? _timer;
 
   @override
@@ -4166,7 +4123,43 @@ class _MatchPageState extends State<MatchPage> {
       setState(() {
         _d = d;
         _loading = false;
+        if (s(d['awayRank']).isNotEmpty) _awayRank = s(d['awayRank']);
+        if (s(d['homeRank']).isNotEmpty) _homeRank = s(d['homeRank']);
       });
+      // 官方比分牌队名下客/主排名：matchInfo 排名常为空，球队页 header 补齐
+      if (widget.match.isBasketball &&
+          (_awayRank.isEmpty || _homeRank.isEmpty)) {
+        Future<String> rankOf(String name) async {
+          try {
+            final r = ExtraApi.resolveTeam(
+              name,
+              widget.match.league.toLowerCase(),
+            );
+            if (r == null) return '';
+            final e = await ExtraApi.teamEntry(r.$1, r.$2);
+            final h = m(e['header']);
+            final rank = s(h['rank']);
+            if (rank.isEmpty || rank == '0') return '';
+            final area = s(h['area']).toUpperCase();
+            if (area == 'E') return '东部第$rank';
+            if (area == 'W') return '西部第$rank';
+            return '第$rank';
+          } catch (_) {
+            return '';
+          }
+        }
+
+        final ranks = await Future.wait([
+          _awayRank.isEmpty ? rankOf(s(d['awayName'])) : Future.value(''),
+          _homeRank.isEmpty ? rankOf(s(d['homeName'])) : Future.value(''),
+        ]);
+        if (mounted) {
+          setState(() {
+            if (ranks[0].isNotEmpty) _awayRank = ranks[0];
+            if (ranks[1].isNotEmpty) _homeRank = ranks[1];
+          });
+        }
+      }
       if (_discuss.isEmpty) {
         try {
           final q = '${s(d['awayName'])} ${s(d['homeName'])}';
@@ -4234,111 +4227,212 @@ class _MatchPageState extends State<MatchPage> {
     );
   }
 
+  Color _hex(String hex, Color fallback) {
+    final h = hex.replaceAll('#', '').trim();
+    if (h.length == 6) {
+      final v = int.tryParse(h, radix: 16);
+      if (v != null) return Color(0xFF000000 | v);
+    }
+    return fallback;
+  }
+
+  /// 虎扑评分页（官方 App 一比一）：球队切换条 + 大头像球员卡，
+  /// 右侧大五星、蓝色大评分、JRs 评分人数，底部热门评论引用条。
   Widget _scoreList() {
     final board = m(_d['board']);
     final items = _maps(board['items']);
-    final groups = _maps(board['groups']);
+    var groups = _maps(board['groups'])
+        .where((g) => items.any((it) => it['teamId'] == g['teamId']))
+        .toList();
+    // 官方切换条客队在左、主队在右
+    groups.sort((a, b) {
+      int rank(Map<String, String> g) =>
+          g['name'] == s(_d['awayName']) ? 0 : (g['name'] == s(_d['homeName']) ? 1 : 2);
+      return rank(a).compareTo(rank(b));
+    });
     if (items.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(24),
         child: Center(child: Text('暂无评分数据')),
       );
     }
+    String countText(String raw) {
+      final n = int.tryParse(raw) ?? 0;
+      if (n <= 0) return '';
+      if (n >= 10000) return '${(n / 10000).toStringAsFixed(1)}万 JRs评分';
+      return '${n}JRs评分';
+    }
+
     Widget tile(Map<String, String> it) {
-      final avg = double.tryParse(it['score'] ?? '') ?? 0;
       return Card(
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: () => _openScoreItem(it),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: netImg(it['logo'] ?? '', w: 48, h: 48),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              it['name'] ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Builder(
+              builder: (context) {
+                final dark =
+                    Theme.of(context).brightness == Brightness.dark;
+                final scoreColor = _hex(
+                  dark
+                      ? (it['scoreColorNight'] ?? '')
+                      : (it['scoreColorDay'] ?? ''),
+                  dark ? const Color(0xFF53D0FE) : const Color(0xFF28A4ED),
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: netImg(it['logo'] ?? '',
+                              w: 62, h: 87, fit: BoxFit.cover),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                it['name'] ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                          ),
-                          if ((it['label'] ?? '').isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            officialBadge(it['label']!),
-                          ],
-                        ],
-                      ),
-                      if ((it['stats'] ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          it['stats']!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Color(0xFF7C828B),
+                              if ((it['stats'] ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  it['stats']!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFF8A9099),
+                                  ),
+                                ),
+                              ],
+                              if ((it['label'] ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: _hex(
+                                      dark
+                                          ? (it['labelBgNight'] ?? '')
+                                          : (it['labelBgDay'] ?? ''),
+                                      const Color(kRed)
+                                          .withValues(alpha: .09),
+                                    ),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                  child: Text(
+                                    it['label']!,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.25,
+                                      fontWeight: FontWeight.w600,
+                                      color: _hex(
+                                        dark
+                                            ? (it['labelTextNight'] ?? '')
+                                            : (it['labelTextDay'] ?? ''),
+                                        const Color(kRed),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                for (var star = 0; star < 5; star++)
+                                  Icon(
+                                    Icons.star,
+                                    size: 21,
+                                    color: dark
+                                        ? const Color(0xFF3C4046)
+                                        : const Color(0xFFD8DBDF),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              it['score'] ?? '',
+                              style: TextStyle(
+                                fontSize: 29,
+                                height: 1.1,
+                                fontWeight: FontWeight.w800,
+                                color: scoreColor,
+                              ),
+                            ),
+                            if (countText(it['scoreCount'] ?? '')
+                                .isNotEmpty)
+                              Text(
+                                countText(it['scoreCount'] ?? ''),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF8A9099),
+                                ),
+                              ),
+                          ],
+                        ),
                       ],
-                      const SizedBox(height: 3),
-                      Text(
-                        [
-                          if ((it['scoreCount'] ?? '').isNotEmpty)
-                            '${it['scoreCount']}人评分',
-                          if ((it['commentCount'] ?? '').isNotEmpty)
-                            '${it['commentCount']}评论',
-                        ].join(' · '),
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: Color(0xFF868D96),
+                    ),
+                    if ((it['hotComment'] ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding:
+                            const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                        decoration: BoxDecoration(
+                          color: dark
+                              ? const Color(0xFF2A2118)
+                              : const Color(0xFFFFF6EC),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                it['hotComment']!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: dark
+                                      ? const Color(0xFFD8A679)
+                                      : const Color(0xFF9A5B33),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.open_in_new,
+                              size: 15,
+                              color: dark
+                                  ? const Color(0xFFD8A679)
+                                  : const Color(0xFFB07A4F),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      it['score'] ?? '',
-                      style: const TextStyle(
-                        fontSize: 22,
-                        height: 1.1,
-                        fontWeight: FontWeight.w800,
-                        color: Color(kRed),
-                      ),
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var star = 1; star <= 5; star++)
-                          Icon(
-                            avg >= star * 2 - 1
-                                ? Icons.star
-                                : Icons.star_border,
-                            size: 11,
-                            color: const Color(kRed),
-                          ),
-                      ],
-                    ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ),
@@ -4369,100 +4463,360 @@ class _MatchPageState extends State<MatchPage> {
             );
           },
         );
-    final grouped = groups
-        .where((g) => items.any((it) => it['teamId'] == g['teamId']))
-        .toList();
-    if (grouped.length < 2) return tiles(items);
-    final used = <String>{};
+    if (groups.length < 2) return tiles(items);
+    final sel = _scoreTeam.clamp(0, groups.length - 1);
+    final teamItems =
+        items.where((it) => it['teamId'] == groups[sel]['teamId']).toList();
+    final used = items
+        .where((it) => groups.any((g) => g['teamId'] == it['teamId']))
+        .map((it) => it['bizNo'])
+        .toSet();
+    final rest = items.where((it) => !used.contains(it['bizNo'])).toList();
     return Column(
       children: [
-        for (final g in grouped) ...[
-          sectionTitle(g['name'] ?? ''),
-          tiles(items.where((it) => it['teamId'] == g['teamId']).map((it) {
-            used.add(it['bizNo'] ?? '');
-            return it;
-          }).toList()),
-        ],
-        if (items.any((it) => !used.contains(it['bizNo']))) ...[
+        // 官方球队切换条：灰底，选中白底黑字，未选中灰字
+        Builder(
+          builder: (context) {
+            final dark = Theme.of(context).brightness == Brightness.dark;
+            return Container(
+              margin: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: dark
+                    ? const Color(0xFF17171A)
+                    : const Color(0xFFF2F3F5),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Row(
+                children: [
+                  for (var n = 0; n < groups.length; n++)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _scoreTeam = n),
+                        child: Container(
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: n == sel
+                                ? (dark
+                                    ? const Color(0xFF26262B)
+                                    : Colors.white)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              netImg(groups[n]['logo'] ?? '',
+                                  w: 24, h: 24, fit: BoxFit.contain),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  groups[n]['name'] ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: n == sel
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: n == sel
+                                        ? (dark
+                                            ? Colors.white
+                                            : const Color(0xFF111318))
+                                        : const Color(0xFF8A9099),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        tiles(teamItems),
+        if (rest.isNotEmpty) ...[
           sectionTitle('其他'),
-          tiles(items.where((it) => !used.contains(it['bizNo'])).toList()),
+          tiles(rest),
         ],
       ],
     );
   }
 
+  /// 比赛技术统计（官方 App 写法）：姓氏短名（alias）不截断、名字前不加
+  /// “首发”二字；前五首发橙色球衣号、替补浅蓝灰球衣号、中间分隔线；
+  /// 表头齐全可横滑；底部总计/命中率/本场未出场。
   Widget _boxTable(String title, List<Map<String, String>> box) {
     if (box.isEmpty) return const SizedBox.shrink();
     final boardItems = _maps(m(_d['board'])['items']);
+    final played = box.where((x) => x['dnp'] != '1').toList();
+    final dnp = box.where((x) => x['dnp'] == '1').toList();
+    final starters = played.where((x) => x['starter'] == '首发').toList();
+    final bench = played.where((x) => x['starter'] != '首发').toList();
+    final ordered = [...starters, ...bench];
+    String shortName(Map<String, String> x) {
+      final alias = (x['alias'] ?? '').trim();
+      if (alias.isNotEmpty) return alias;
+      final name = x['name'] ?? '';
+      final parts = name.split(RegExp(r'[-·]'));
+      return parts.length > 1 ? parts.last : name;
+    }
+
+    int num(String? v) => int.tryParse((v ?? '').trim()) ?? 0;
+    (int, int) madeAtt(String? v) {
+      final parts = (v ?? '').split(RegExp(r'[-/]'));
+      if (parts.length != 2) return (0, 0);
+      return (num(parts[0]), num(parts[1]));
+    }
+
+    String sumKey(String k) =>
+        '${ordered.fold(0, (a, x) => a + num(x[k]))}';
+    String sumPair(String k) {
+      var made = 0, att = 0;
+      for (final x in ordered) {
+        final (m1, a1) = madeAtt(x[k]);
+        made += m1;
+        att += a1;
+      }
+      return '$made-$att';
+    }
+
+    String pct(String k) {
+      var made = 0, att = 0;
+      for (final x in ordered) {
+        final (m1, a1) = madeAtt(x[k]);
+        made += m1;
+        att += a1;
+      }
+      if (att == 0) return '-';
+      return '${(made * 100 / att).toStringAsFixed(1)}%';
+    }
+
+    const headers = [
+      '球员', '时间', '得分', '篮板', '助攻', '投篮', '三分', '罚球',
+      '抢断', '盖帽', '失误', '犯规', '正负', '评分',
+    ];
+    const widths = <double>[
+      124, 56, 44, 44, 44, 58, 58, 58, 44, 44, 44, 44, 48, 48,
+    ];
+    List<String> cells(Map<String, String> x) => [
+          shortName(x),
+          x['mins'] ?? '',
+          x['pts'] ?? '',
+          x['reb'] ?? '',
+          x['ast'] ?? '',
+          (x['fg'] ?? '').replaceAll('/', '-'),
+          (x['tp'] ?? '').replaceAll('/', '-'),
+          (x['ft'] ?? '').replaceAll('/', '-'),
+          x['stl'] ?? '',
+          x['blk'] ?? '',
+          x['to'] ?? '',
+          x['pf'] ?? '',
+          x['pm'] ?? '',
+          x['score'] ?? '',
+        ];
+    final totalCells = [
+      '总计', '-', sumKey('pts'), sumKey('reb'), sumKey('ast'),
+      sumPair('fg'), sumPair('tp'), sumPair('ft'), sumKey('stl'),
+      sumKey('blk'), sumKey('to'), sumKey('pf'), '', '',
+    ];
+    final pctCells = [
+      '命中率', '', '', '', '', pct('fg'), pct('tp'), pct('ft'),
+      '', '', '', '', '', '',
+    ];
+
+    void openPlayer(Map<String, String> x) {
+      for (final it in boardItems) {
+        if (it['itemId'] == x['playerId'] || it['name'] == x['name']) {
+          _openScoreItem(it);
+          return;
+        }
+      }
+      if ((x['playerId'] ?? '').isNotEmpty) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PlayerPage(
+              x['playerId']!,
+              name: x['name'] ?? '',
+              league: widget.match.league,
+              logo: x['logo'] ?? '',
+            ),
+          ),
+        );
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         sectionTitle(title),
-        dataTable(
-          const [
-            '球员',
-            '时间',
-            '得分',
-            '篮板',
-            '助攻',
-            '抢断',
-            '盖帽',
-            '投篮',
-            '命中率',
-            '三分',
-            '三分率',
-            '罚球',
-            '罚球率',
-            '失误',
-            '犯规',
-            '正负',
-            '评分',
-          ],
-          box
-              .map(
-                (x) => [
-                  '${x['starter'] == '首发' ? '首发 ' : ''}${x['name'] ?? ''}${x['dnp'] == '1' ? '（未出场）' : ''}',
-                  x['mins'] ?? '',
-                  x['pts'] ?? '',
-                  x['reb'] ?? '',
-                  x['ast'] ?? '',
-                  x['stl'] ?? '',
-                  x['blk'] ?? '',
-                  x['fg'] ?? '',
-                  x['fgp'] ?? '',
-                  x['tp'] ?? '',
-                  x['tpp'] ?? '',
-                  x['ft'] ?? '',
-                  x['ftp'] ?? '',
-                  x['to'] ?? '',
-                  x['pf'] ?? '',
-                  x['pm'] ?? '',
-                  x['score'] ?? '',
-                ],
-              )
-              .toList(),
-          onRowTap: (r) {
-            final x = box[r];
-            for (final it in boardItems) {
-              if (it['itemId'] == x['playerId'] || it['name'] == x['name']) {
-                _openScoreItem(it);
-                return;
+        Card(
+          child: Builder(
+            builder: (context) {
+              final dark = Theme.of(context).brightness == Brightness.dark;
+              final zebra = dark
+                  ? const Color(0xFF17171A)
+                  : const Color(0xFFF5F6F8);
+              Widget jersey(String number, bool starter) => ClipPath(
+                    clipper: const _JerseyClipper(),
+                    child: Container(
+                      width: 30,
+                      height: 26,
+                      alignment: Alignment.center,
+                      color: starter
+                          ? const Color(0xFFF08A1D)
+                          : (dark
+                              ? const Color(0xFF3A424E)
+                              : const Color(0xFFD7DEE8)),
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          number,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                            color: starter
+                                ? Colors.white
+                                : (dark
+                                    ? const Color(0xFFD7DEE8)
+                                    : const Color(0xFF4A5568)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+              Widget row(List<String> cs,
+                  {Map<String, String>? player,
+                  bool header = false,
+                  bool bold = false,
+                  Color? bg}) {
+                return InkWell(
+                  onTap: player == null ? null : () => openPlayer(player),
+                  child: Container(
+                    color: bg,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        for (var c = 0; c < headers.length; c++)
+                          SizedBox(
+                            width: widths[c],
+                            height: 38,
+                            child: c == 0 && player != null
+                                ? Row(
+                                    children: [
+                                      jersey(player['number'] ?? '',
+                                          player['starter'] == '首发'),
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          cs[c],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Align(
+                                    alignment: c == 0
+                                        ? Alignment.centerLeft
+                                        : Alignment.center,
+                                    child: Text(
+                                      cs[c],
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: header ? 12.5 : 13.5,
+                                        fontWeight: header || bold
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
               }
-            }
-            if ((x['playerId'] ?? '').isNotEmpty) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => PlayerPage(
-                    x['playerId']!,
-                    name: x['name'] ?? '',
-                    league: widget.match.league,
-                    logo: x['logo'] ?? '',
+
+              final tableWidth =
+                  widths.fold(0.0, (a, b) => a + b) + 24;
+              return LayoutBuilder(
+                builder: (_, c) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  child: SizedBox(
+                    width: tableWidth < c.maxWidth ? c.maxWidth : tableWidth,
+                    child: Column(
+                      children: [
+                        row(headers, header: true),
+                        for (var r = 0; r < ordered.length; r++) ...[
+                          if (r == starters.length && bench.isNotEmpty)
+                            Divider(
+                              height: 1,
+                              thickness: 0.8,
+                              color: dark
+                                  ? const Color(0xFF2E2E33)
+                                  : const Color(0xFFD9DCE1),
+                            ),
+                          row(
+                            cells(ordered[r]),
+                            player: ordered[r],
+                            bg: r.isOdd ? zebra : null,
+                          ),
+                        ],
+                        row(totalCells, bold: true, bg: zebra),
+                        row(pctCells),
+                        if (dnp.isNotEmpty)
+                          ExpansionTile(
+                            tilePadding:
+                                const EdgeInsets.symmetric(horizontal: 12),
+                            title: Text(
+                              '本场${dnp.length}人未出场',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF868D96),
+                              ),
+                            ),
+                            children: [
+                              for (final x in dnp)
+                                InkWell(
+                                  onTap: () => openPlayer(x),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        12, 4, 12, 4),
+                                    child: Row(
+                                      children: [
+                                        jersey(x['number'] ?? '', false),
+                                        const SizedBox(width: 7),
+                                        Text(
+                                          shortName(x),
+                                          style: const TextStyle(
+                                              fontSize: 13.5),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 6),
+                            ],
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               );
-            }
-          },
+            },
+          ),
         ),
       ],
     );
@@ -4472,7 +4826,7 @@ class _MatchPageState extends State<MatchPage> {
   Widget build(BuildContext context) {
     final match = widget.match;
     final quarter = m(_d['quarter']);
-    final tabs = ['战报', '虎扑评分', '统计', '讨论'];
+    final tabs = ['战报', '虎扑评分', '统计', '实时胜率', '讨论', '直播'];
     return SwipeBack(
       child: Scaffold(
         appBar: topBar(
@@ -4487,15 +4841,13 @@ class _MatchPageState extends State<MatchPage> {
                 ? errorRetry(_error!, _load)
                 : Column(
                     children: [
-                      // 比分牌固定紧凑版：左右滑只滑下方标签内容
+                      // 比分牌（官方 App 一比一）：两队图标在两边、比分在中间，
+                      // 已结束与日期在比分中间上方，客/主排名在队名下方；
+                      // 比分牌固定，左右滑只滑下方标签内容
                       Builder(
                         builder: (context) {
-                          final dark =
-                              Theme.of(context).brightness == Brightness.dark;
-                          Widget side(String nameK, String logoK, String scoreK,
-                              String otherK) {
-                            final win = (int.tryParse(s(_d[scoreK])) ?? 0) >
-                                (int.tryParse(s(_d[otherK])) ?? 0);
+                          Widget side(String nameK, String logoK,
+                              String rank, String tag) {
                             return Expanded(
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
@@ -4504,29 +4856,24 @@ class _MatchPageState extends State<MatchPage> {
                                 child: Column(
                                   children: [
                                     netImg(s(_d[logoK]),
-                                        w: 44, h: 44, fit: BoxFit.contain),
-                                    const SizedBox(height: 5),
+                                        w: 54, h: 54, fit: BoxFit.contain),
+                                    const SizedBox(height: 6),
                                     Text(
                                       s(_d[nameK]),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
                                           color: Colors.white),
                                     ),
+                                    const SizedBox(height: 2),
                                     Text(
-                                      s(_d[scoreK]).isEmpty
-                                          ? '-'
-                                          : s(_d[scoreK]),
-                                      style: TextStyle(
-                                        fontSize: 30,
-                                        height: 1.15,
-                                        fontWeight: FontWeight.w800,
-                                        color: win
-                                            ? Colors.white
-                                            : const Color(0xFFC7CEDA),
-                                      ),
+                                      rank.isEmpty ? tag : '$tag/$rank',
+                                      maxLines: 1,
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF8A919E)),
                                     ),
                                   ],
                                 ),
@@ -4534,13 +4881,36 @@ class _MatchPageState extends State<MatchPage> {
                             );
                           }
 
+                          Widget scoreText(String scoreK, String otherK) {
+                            final win =
+                                (int.tryParse(s(_d[scoreK])) ?? 0) >
+                                    (int.tryParse(s(_d[otherK])) ?? 0);
+                            return Text(
+                              s(_d[scoreK]).isEmpty ? '-' : s(_d[scoreK]),
+                              style: TextStyle(
+                                fontSize: 34,
+                                height: 1.1,
+                                fontWeight: FontWeight.w700,
+                                color: win
+                                    ? Colors.white
+                                    : const Color(0xFF9AA3B2),
+                              ),
+                            );
+                          }
+
+                          final dt = DateTime.tryParse(s(_d['matchTime'])) ??
+                              widget.match.startTime;
+                          final dateText = dt == null
+                              ? ''
+                              : '${dt.month}月${dt.day}日';
+                          final timeText = dt == null
+                              ? ''
+                              : '${dt.hour}:${dt.minute.toString().padLeft(2, '0')}';
                           return Container(
-                            margin: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              // 官方比分牌背景：深海军蓝渐变
-                              gradient: const LinearGradient(
+                            padding:
+                                const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
                                 colors: [
@@ -4551,75 +4921,87 @@ class _MatchPageState extends State<MatchPage> {
                                 stops: [0, 0.55, 1],
                               ),
                             ),
-                            child: Column(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    if (match.live) ...[
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        decoration: const BoxDecoration(
-                                          color: Color(kRed),
-                                          shape: BoxShape.circle,
+                                side('awayName', 'awayLogo', _awayRank, '客'),
+                                Expanded(
+                                  flex: 2,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(top: 14),
+                                    child: Column(
+                                      children: [
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            if (match.live) ...[
+                                              Container(
+                                                width: 7,
+                                                height: 7,
+                                                decoration:
+                                                    const BoxDecoration(
+                                                  color: Color(kRed),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                            ],
+                                            Text(
+                                              s(_d['statusDesc']),
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: match.live
+                                                    ? const Color(kRed)
+                                                    : const Color(
+                                                        0xFFD6DAE1),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                    ],
-                                    Text(
-                                      s(_d['statusDesc']),
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: match.live
-                                            ? const Color(kRed)
-                                            : const Color(0xFFB8BFCB),
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    side('awayName', 'awayLogo', 'awayScore',
-                                        'homeScore'),
-                                    const Padding(
-                                      padding: EdgeInsets.only(top: 34),
-                                      child: Text(
-                                        ':',
-                                        style: TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFFB8BCC4),
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
+                                          children: [
+                                            scoreText(
+                                                'awayScore', 'homeScore'),
+                                            const SizedBox(width: 10),
+                                            Column(
+                                              children: [
+                                                if (dateText.isNotEmpty)
+                                                  Text(
+                                                    dateText,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      color:
+                                                          Color(0xFF9AA3B2),
+                                                    ),
+                                                  ),
+                                                if (timeText.isNotEmpty)
+                                                  Text(
+                                                    timeText,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      color:
+                                                          Color(0xFF9AA3B2),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            const SizedBox(width: 10),
+                                            scoreText(
+                                                'homeScore', 'awayScore'),
+                                          ],
                                         ),
-                                      ),
+                                      ],
                                     ),
-                                    side('homeName', 'homeLogo', 'homeScore',
-                                        'awayScore'),
-                                  ],
+                                  ),
                                 ),
-                                if (s(_d['meta']).isNotEmpty ||
-                                    s(_d['raterText']).isNotEmpty) ...[
-                                  const SizedBox(height: 6),
-                                  const Divider(
-                                    height: 1,
-                                    color: Color(0x26FFFFFF),
-                                  ),
-                                  const SizedBox(height: 7),
-                                  Text(
-                                    [
-                                      s(_d['meta']),
-                                      s(_d['raterText']),
-                                    ].where((e) => e.isNotEmpty).join('  ·  '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: Color(0xFF9AA3B2)),
-                                  ),
-                                ],
+                                side('homeName', 'homeLogo', _homeRank, '主'),
                               ],
                             ),
                           );
@@ -4628,7 +5010,7 @@ class _MatchPageState extends State<MatchPage> {
                       officialTabs(
                         labels: tabs,
                         selected: _tab,
-                        expand: true,
+                        selectedBlack: true,
                         onTap: (n) => setState(() => _tab = n),
                       ),
                       Expanded(
@@ -4649,6 +5031,24 @@ class _MatchPageState extends State<MatchPage> {
                               padding: const EdgeInsets.only(bottom: 112),
                               children: [
                                 if (_tab == 0) ...[
+                                  if (s(_d['meta']).isNotEmpty ||
+                                      s(_d['raterText']).isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          16, 12, 16, 0),
+                                      child: Text(
+                                        [
+                                          s(_d['meta']),
+                                          s(_d['raterText']),
+                                        ]
+                                            .where((e) => e.isNotEmpty)
+                                            .join('  ·  '),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF8A9099),
+                                        ),
+                                      ),
+                                    ),
                                   if (quarter.isNotEmpty) ...[
                                     sectionTitle('单节比分'),
                                     dataTable(
@@ -4734,7 +5134,6 @@ class _MatchPageState extends State<MatchPage> {
                                       child: Center(child: Text('暂无战报')),
                                     ),
                                 ] else if (_tab == 1) ...[
-                                  sectionTitle('虎扑评分'),
                                   _scoreList(),
                                 ] else if (_tab == 2) ...[
                                   if (_maps(_d['teamStats']).isNotEmpty) ...[
@@ -4864,11 +5263,11 @@ class _MatchPageState extends State<MatchPage> {
                                     ),
                                   ],
                                   _boxTable(
-                                    '${s(_d['awayName'])} 数据',
+                                    '${s(_d['awayName'])}技术统计',
                                     _maps(_d['awayBox']),
                                   ),
                                   _boxTable(
-                                    '${s(_d['homeName'])} 数据',
+                                    '${s(_d['homeName'])}技术统计',
                                     _maps(_d['homeBox']),
                                   ),
                                   for (final lu in l(_d['lineups'])) ...[
@@ -4919,7 +5318,19 @@ class _MatchPageState extends State<MatchPage> {
                                       padding: EdgeInsets.all(24),
                                       child: Center(child: Text('暂无统计数据')),
                                     ),
-                                ] else ...[
+                                ] else if (_tab == 3) ...[
+                                  // 实时胜率：公开接口未提供胜率数据，如实空状态不做假曲线
+                                  const Padding(
+                                    padding: EdgeInsets.all(32),
+                                    child: Center(
+                                      child: Text(
+                                        '暂无实时胜率数据',
+                                        style: TextStyle(
+                                            color: Color(0xFF8A9099)),
+                                      ),
+                                    ),
+                                  ),
+                                ] else if (_tab == 4) ...[
                                   sectionTitle('相关讨论'),
                                   if (_discuss.isEmpty)
                                     const Padding(
@@ -4928,6 +5339,41 @@ class _MatchPageState extends State<MatchPage> {
                                     )
                                   else
                                     ..._discuss.map((post) => PostCard(post)),
+                                ] else ...[
+                                  // 直播：有文字直播事件就展示真实事件，无数据如实空状态
+                                  if (_maps(_d['events']).isEmpty)
+                                    const Padding(
+                                      padding: EdgeInsets.all(32),
+                                      child: Center(
+                                        child: Text(
+                                          '暂无直播数据',
+                                          style: TextStyle(
+                                              color: Color(0xFF8A9099)),
+                                        ),
+                                      ),
+                                    )
+                                  else ...[
+                                    sectionTitle(match.live ? '文字直播' : '比赛事件'),
+                                    ..._maps(_d['events'])
+                                        .reversed
+                                        .take(200)
+                                        .map(
+                                          (e) => Card(
+                                            child: ListTile(
+                                              dense: true,
+                                              leading: officialBadge(
+                                                  e['quarter'] ?? ''),
+                                              title: Text(e['event'] ?? ''),
+                                              trailing: Text(
+                                                e['score'] ?? '',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                  ],
                                 ],
                               ],
                             ),
@@ -5278,118 +5724,141 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                       )
                     else
                       ..._comments.map(
+                        // 头像与昵称顶部对齐：旧版 ListTile leading 在高卡片
+                        // 里垂直居中，头像跑到左下角。改 Row(start)。
                         (c) => Card(
-                          child: ListTile(
-                            leading: GestureDetector(
-                              onTap: (c['uid'] ?? '').isEmpty
-                                  ? null
-                                  : () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => UserPage(
-                                            c['uid']!,
-                                            name: c['user'] ?? '',
-                                            avatar: c['avatar'] ?? '',
-                                          ),
-                                        ),
-                                      ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: netImg(c['avatar'] ?? '', w: 40, h: 40),
-                              ),
-                            ),
-                            title: Row(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    c['user'] ?? '',
-                                    softWrap: true,
-                                    style: const TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                                if (i(c['score']) > 0) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '${c['score']}分',
-                                    style: const TextStyle(
-                                      color: Color(kRed),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(c['content'] ?? ''),
-                                if ((c['images'] ?? '').isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Wrap(
-                                      spacing: 6,
-                                      children: [
-                                        for (final u in (c['images'] ?? '')
-                                            .split('|')
-                                            .where((x) => x.isNotEmpty))
-                                          GestureDetector(
-                                            onTap: () => Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) => ImagePage(u),
+                                GestureDetector(
+                                  onTap: (c['uid'] ?? '').isEmpty
+                                      ? null
+                                      : () => Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => UserPage(
+                                                c['uid']!,
+                                                name: c['user'] ?? '',
+                                                avatar: c['avatar'] ?? '',
                                               ),
                                             ),
-                                            child: ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              child: netImg(u, w: 90, h: 90),
+                                          ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: netImg(c['avatar'] ?? '',
+                                        w: 40, h: 40),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              c['user'] ?? '',
+                                              softWrap: true,
+                                              style: const TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight:
+                                                      FontWeight.w600),
                                             ),
                                           ),
-                                      ],
-                                    ),
+                                          if (i(c['score']) > 0) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '${c['score']}分',
+                                              style: const TextStyle(
+                                                color: Color(kRed),
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(c['content'] ?? ''),
+                                      if ((c['images'] ?? '').isNotEmpty)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 6),
+                                          child: Wrap(
+                                            spacing: 6,
+                                            children: [
+                                              for (final u
+                                                  in (c['images'] ?? '')
+                                                      .split('|')
+                                                      .where(
+                                                          (x) => x.isNotEmpty))
+                                                GestureDetector(
+                                                  onTap: () => Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (_) =>
+                                                          ImagePage(u),
+                                                    ),
+                                                  ),
+                                                  child: ClipRRect(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                    child: netImg(u,
+                                                        w: 90, h: 90),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            c['date'] ?? '',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: Color(0xFF868D96),
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          TextButton.icon(
+                                            icon: Icon(
+                                              c['hasLight'] == '1'
+                                                  ? Icons.thumb_up
+                                                  : Icons.thumb_up_outlined,
+                                              size: 16,
+                                              color: const Color(kRed),
+                                            ),
+                                            label: Text(c['lights'] ?? '0'),
+                                            onPressed: () async {
+                                              final on = c['hasLight'] != '1';
+                                              final err = await HupuApi
+                                                  .lightScoreComment(
+                                                c['subjectId'] ?? '',
+                                                c['commentId'] ?? '',
+                                                on,
+                                              );
+                                              if (err != null) {
+                                                _toast(err);
+                                              } else if (mounted) {
+                                                setState(() {
+                                                  c['hasLight'] =
+                                                      on ? '1' : '';
+                                                  c['lights'] =
+                                                      '${i(c['lights']) + (on ? 1 : -1)}';
+                                                });
+                                              }
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                Row(
-                                  children: [
-                                    Text(
-                                      c['date'] ?? '',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: Color(0xFF868D96),
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    TextButton.icon(
-                                      icon: Icon(
-                                        c['hasLight'] == '1'
-                                            ? Icons.thumb_up
-                                            : Icons.thumb_up_outlined,
-                                        size: 16,
-                                        color: const Color(kRed),
-                                      ),
-                                      label: Text(c['lights'] ?? '0'),
-                                      onPressed: () async {
-                                        final on = c['hasLight'] != '1';
-                                        final err =
-                                            await HupuApi.lightScoreComment(
-                                          c['subjectId'] ?? '',
-                                          c['commentId'] ?? '',
-                                          on,
-                                        );
-                                        if (err != null) {
-                                          _toast(err);
-                                        } else if (mounted) {
-                                          setState(() {
-                                            c['hasLight'] = on ? '1' : '';
-                                            c['lights'] =
-                                                '${i(c['lights']) + (on ? 1 : -1)}';
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ],
                                 ),
                               ],
                             ),
