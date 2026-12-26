@@ -140,7 +140,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.52';
+const kAppVersion = '1.0.53';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -452,17 +452,24 @@ class HupuApi {
         .toList();
   }
 
+  /// 热榜是话题聚合榜（实测 res 每条只有 tagId/tagName/heat/rank/icon，
+  /// 无 tid/title），旧解析按帖子字段取 title 全为空被过滤，整页空白。
+  /// 现按话题解析：标题=话题名，tid 用 'hot:<tagId>' 标记，
+  /// 点击由 PostCard 转搜索该话题。SSR 恒返回前 30 条、无分页参数。
   static Future<List<Post>> hot() async {
     final pp = nextData(await get('https://m.hupu.com/hot'));
+    String heatText(int heat) =>
+        heat >= 10000 ? '热度 ${(heat / 10000).toStringAsFixed(1)}万' : '热度 $heat';
     return l(pp['res'])
         .map((e) {
           final o = m(e);
+          final rank = i(o['rank']);
           return Post(
-            s(o['tid']),
-            s(o['title']),
-            label: s(o['tagName']),
-            replies: i(o['replies']),
-            lights: i(o['lights']),
+            'hot:${s(o['tagId'])}',
+            s(o['tagName']),
+            img: normUrl(s(o['icon'])),
+            author: heatText(i(o['heat'])),
+            label: rank > 0 ? '热榜 No.$rank' : '热榜',
           );
         })
         .where((p) => p.title.isNotEmpty)

@@ -781,7 +781,12 @@ class PostCard extends StatelessWidget {
         hoverColor: const Color(kRed).withValues(alpha: 0.04),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => PostPage(post)),
+          MaterialPageRoute(
+            // 热榜话题无帖子详情，点进搜索该话题的相关帖子
+            builder: (_) => post.tid.startsWith('hot:')
+                ? SearchPage(initialQuery: post.title)
+                : PostPage(post),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
@@ -840,34 +845,36 @@ class PostCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        const Icon(
-                          Icons.mode_comment_outlined,
-                          size: 13,
-                          color: Color(0xFF8A9099),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${post.replies}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF868D96),
+                        if (!post.tid.startsWith('hot:')) ...[
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.mode_comment_outlined,
+                            size: 13,
+                            color: Color(0xFF8A9099),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Icon(
-                          Icons.thumb_up_outlined,
-                          size: 13,
-                          color: Color(0xFF8A9099),
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${post.lights}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF868D96),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${post.replies}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF868D96),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          const Icon(
+                            Icons.thumb_up_outlined,
+                            size: 13,
+                            color: Color(0xFF8A9099),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${post.lights}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF868D96),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],
@@ -2407,9 +2414,8 @@ class _HomePageState extends State<HomePage> {
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
       case 'hot':
-        return preCount == 0
-            ? HupuApi.hot()
-            : HupuApi.news('nba', preCount: preCount);
+        // 热榜 SSR 恒 30 条无分页，旧实现分页混入 NBA 资讯冒充热榜
+        return preCount == 0 ? HupuApi.hot() : Future.value(<Post>[]);
       case 'recommend':
         if (preCount == 0) return HupuApi.homeFeed();
         // 根源：newsList 无 'recommend' tagCode，实测恒返回空数组，
@@ -2453,7 +2459,9 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _posts = [..._posts, ...fresh];
         _preCount = next;
-        _hasMore = more.length >= 6;
+        // 无新帖即停：部分频道 preCount 被接口忽略恒返回同页，
+        // 只看条数会永远「上滑加载更多」且反复请求
+        _hasMore = fresh.isNotEmpty && more.length >= 6;
         _loadingMore = false;
       });
       for (final post in fresh.take(10)) {
@@ -2686,31 +2694,33 @@ class _HomePageState extends State<HomePage> {
                   ? skeletonList()
                   : _error != null
                       ? errorRetry(_error!, _load)
-                      : RefreshIndicator(
-                          onRefresh: _load,
-                          color: const Color(kRed),
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: (n) {
-                              if (n.metrics.pixels >
-                                  n.metrics.maxScrollExtent - 1400) {
-                                _loadMore();
-                              }
-                              return false;
-                            },
-                            child: postFeed(
-                              _posts,
-                              controller: _scroll,
-                              footer: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Center(
-                                  child: _loadingMore
-                                      ? const CircularProgressIndicator()
-                                      : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
+                      : _posts.isEmpty
+                          ? errorRetry('该频道暂无内容', _load)
+                          : RefreshIndicator(
+                              onRefresh: _load,
+                              color: const Color(kRed),
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: (n) {
+                                  if (n.metrics.pixels >
+                                      n.metrics.maxScrollExtent - 1400) {
+                                    _loadMore();
+                                  }
+                                  return false;
+                                },
+                                child: postFeed(
+                                  _posts,
+                                  controller: _scroll,
+                                  footer: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Center(
+                                      child: _loadingMore
+                                          ? const CircularProgressIndicator()
+                                          : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
             ),
           ),
         ],
@@ -7351,7 +7361,8 @@ class ImagePage extends StatelessWidget {
 
 // ---------- 搜索 ----------
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final String initialQuery;
+  const SearchPage({super.key, this.initialQuery = ''});
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -7374,6 +7385,10 @@ class _SearchPageState extends State<SearchPage> {
     HupuApi.hotSearches().then((h) {
       if (mounted) setState(() => _hot = h);
     }).catchError((_) {});
+    if (widget.initialQuery.isNotEmpty) {
+      _ctrl.text = widget.initialQuery;
+      _search(widget.initialQuery);
+    }
   }
 
   @override
