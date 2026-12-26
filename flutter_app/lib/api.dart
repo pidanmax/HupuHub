@@ -140,7 +140,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.55';
+const kAppVersion = '1.0.56';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -460,14 +460,24 @@ class HupuApi {
     final pp = nextData(await get('https://m.hupu.com/hot'));
     String heatText(int heat) =>
         heat >= 10000 ? '热度 ${(heat / 10000).toStringAsFixed(1)}万' : '热度 $heat';
-    return l(pp['res'])
+    final res = l(pp['res']);
+    // 实测：多数话题 icon 是同一张蓝色通用图（18f5ae99…）或为空，
+    // 并非话题真实配图；搜索接口 picture 亦多为空、无真实图可取。
+    // 唯一出现的 icon 是真实配图保留，重复通用图隐藏不显示占位。
+    final iconCount = <String, int>{};
+    for (final e in res) {
+      final icon = s(m(e)['icon']);
+      if (icon.isNotEmpty) iconCount[icon] = (iconCount[icon] ?? 0) + 1;
+    }
+    return res
         .map((e) {
           final o = m(e);
           final rank = i(o['rank']);
+          final icon = s(o['icon']);
           return Post(
             'hot:${s(o['tagId'])}',
             s(o['tagName']),
-            img: normUrl(s(o['icon'])),
+            img: (iconCount[icon] ?? 0) == 1 ? normUrl(icon) : '',
             author: heatText(i(o['heat'])),
             label: rank > 0 ? '热榜 No.$rank' : '热榜',
           );
