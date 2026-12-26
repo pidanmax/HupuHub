@@ -2008,9 +2008,16 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
         valueListenable: bottomStyle,
         builder: (_, style, __) => SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: ClipRRect(
+          // 五格后缩短底栏：限宽 360 居中，两侧留白更优雅，
+          // 宽窗竖屏也不再拉满整屏。
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                child: ClipRRect(
               borderRadius: BorderRadius.circular(28),
               child: BackdropFilter(
                 filter: ImageFilter.blur(
@@ -2128,8 +2135,10 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
                     },
                   ),
                 ),
+                ),
               ),
             ),
+          ),
           ),
         ),
       ),
