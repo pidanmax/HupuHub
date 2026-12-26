@@ -33,7 +33,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
-          name: HupuHub-Flutter-iOS-Unsigned
+          name: HupuHub-iOS-Unsigned
           path: dl/ios
           run-id: 51928002917
           github-token: ${{ secrets.GITHUB_TOKEN }}
