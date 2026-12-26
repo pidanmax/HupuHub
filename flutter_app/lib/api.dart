@@ -59,6 +59,7 @@ String stripHtml(String h) => h
 class Post {
   final String tid, title, img, author, time, label;
   final int replies, lights, recommend;
+  final int hotRank, hotHeat;
   final bool pinned;
   const Post(
     this.tid,
@@ -70,6 +71,8 @@ class Post {
     this.replies = 0,
     this.lights = 0,
     this.recommend = 0,
+    this.hotRank = 0,
+    this.hotHeat = 0,
     this.pinned = false,
   });
 }
@@ -140,7 +143,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.56';
+const kAppVersion = '1.0.57';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -458,28 +461,18 @@ class HupuApi {
   /// 点击由 PostCard 转搜索该话题。SSR 恒返回前 30 条、无分页参数。
   static Future<List<Post>> hot() async {
     final pp = nextData(await get('https://m.hupu.com/hot'));
-    String heatText(int heat) =>
-        heat >= 10000 ? '热度 ${(heat / 10000).toStringAsFixed(1)}万' : '热度 $heat';
     final res = l(pp['res']);
-    // 实测：多数话题 icon 是同一张蓝色通用图（18f5ae99…）或为空，
-    // 并非话题真实配图；搜索接口 picture 亦多为空、无真实图可取。
-    // 唯一出现的 icon 是真实配图保留，重复通用图隐藏不显示占位。
-    final iconCount = <String, int>{};
-    for (final e in res) {
-      final icon = s(m(e)['icon']);
-      if (icon.isNotEmpty) iconCount[icon] = (iconCount[icon] ?? 0) + 1;
-    }
+    // 热榜统一纯文字卡片（用户拍板）：接口 icon 多为蓝色通用占位图，
+    // 少数唯一图也与无图卡混排不整齐，故全部去掉配图；卡片以大排名
+    // 数字 + 热度数值 + 热度条填充右侧，不留空白。
     return res
         .map((e) {
           final o = m(e);
-          final rank = i(o['rank']);
-          final icon = s(o['icon']);
           return Post(
             'hot:${s(o['tagId'])}',
             s(o['tagName']),
-            img: (iconCount[icon] ?? 0) == 1 ? normUrl(icon) : '',
-            author: heatText(i(o['heat'])),
-            label: rank > 0 ? '热榜 No.$rank' : '热榜',
+            hotRank: i(o['rank']),
+            hotHeat: i(o['heat']),
           );
         })
         .where((p) => p.title.isNotEmpty)

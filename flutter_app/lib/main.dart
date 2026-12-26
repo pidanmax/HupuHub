@@ -774,6 +774,7 @@ class PostCard extends StatelessWidget {
   const PostCard(this.post, {super.key, this.fill = false});
   @override
   Widget build(BuildContext context) {
+    if (post.tid.startsWith('hot:')) return _hotCard(context);
     final meta = post.author;
     return Card(
       child: InkWell(
@@ -900,6 +901,130 @@ class PostCard extends StatelessWidget {
       ),
     );
   }
+  /// 热榜纯文字卡片：左大排名数字，中话题名+热度条，右热度数值。
+  /// 无配图也不空，优雅不花哨；前三名虎扑红，其余深灰（暗黑提亮）。
+  Widget _hotCard(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final rank = post.hotRank;
+    final heat = post.hotHeat;
+    final rankColor = rank > 0 && rank <= 3
+        ? const Color(kRed)
+        : (dark ? const Color(0xFF9AA3AE) : const Color(0xFF6B7280));
+    final heatText = heat >= 10000
+        ? '${(heat / 10000).toStringAsFixed(1)}万'
+        : '$heat';
+    // 热度条：以 1000 万为满格的平方根刻度，低热度也看得见差距
+    final frac = heat <= 0
+        ? 0.0
+        : (heat / 10000000).clamp(0.0, 1.0);
+    final barFrac = frac <= 0 ? 0.0 : (frac * frac + 2 * frac) / 3;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: const Color(kRed).withValues(alpha: 0.04),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SearchPage(initialQuery: post.title),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 46,
+                child: Text(
+                  rank > 0 ? '$rank' : '—',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: rank >= 10 ? 26 : 30,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: rankColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      post.title,
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        height: 1.38,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 9),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: barFrac.clamp(0.04, 1.0),
+                        minHeight: 5,
+                        backgroundColor: dark
+                            ? const Color(0xFF26262B)
+                            : const Color(0xFFF0F1F3),
+                        valueColor: AlwaysStoppedAnimation(
+                          const Color(kRed).withValues(
+                              alpha: rank > 0 && rank <= 3 ? 0.9 : 0.45),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.local_fire_department,
+                          size: 15,
+                          color: const Color(kRed)
+                              .withValues(alpha: 0.85)),
+                      const SizedBox(width: 3),
+                      Text(
+                        heatText,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: dark
+                              ? const Color(0xFFE8ECF1)
+                              : const Color(0xFF2F3640),
+                          fontFeatures: const [
+                            FontFeature.tabularFigures()
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    '热度',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF868D96),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
 }
 
 /// 右滑返回提示（边缘右滑出现红色胶囊箭头）
