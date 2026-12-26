@@ -10,12 +10,6 @@ jobs:
   pkg:
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for Mac and iOS builds
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run watch 51937867120 --repo ${{ github.repository }} --exit-status
-          gh run watch 51937918238 --repo ${{ github.repository }} --exit-status
       - name: Download, rename and upload four assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -23,9 +17,9 @@ jobs:
           set -e
           mkdir -p a w m i out
           gh run download 51936346794 --repo ${{ github.repository }} -n HupuHub-Android -D a
-          gh run download 51936346794 --repo ${{ github.repository }} -n HupuHub-Windows -D w
-          gh run download 51937867120 --repo ${{ github.repository }} -n HupuHub-Mac -D m
-          gh run download 51937918238 --repo ${{ github.repository }} -n HupuHub-iOS-unsigned -D i
+          gh run download 51936346794 --repo ${{ github.repository }} -n HupuHub-Windows-Flutter -D w
+          gh run download 51937867120 --repo ${{ github.repository }} -n HupuHub-Flutter-Mac-Private -D m
+          gh run download 51937918238 --repo ${{ github.repository }} -n HupuHub-iOS-Unsigned -D i
           find a w m i -type f -ls
           cp "$(find a -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.59.apk
           (cd w && zip -qr ../out/HupuHub-Windows-v1.0.59.zip .)
