@@ -2351,9 +2351,22 @@ class _HomePageState extends State<HomePage> {
             ? HupuApi.hot()
             : HupuApi.news('nba', preCount: preCount);
       case 'recommend':
-        return preCount == 0
-            ? HupuApi.homeFeed()
-            : HupuApi.news('recommend', preCount: preCount);
+        if (preCount == 0) return HupuApi.homeFeed();
+        // 根源：newsList 无 'recommend' tagCode，实测恒返回空数组，
+        // _hasMore 随即变 false 显示「没有更多了」。推荐分页改由各
+        // 频道资讯按 preCount 交错合并（每频道实测分页正常），
+        // 去重在 _loadMore 统一处理，可持续上滑加载。
+        final pages = await Future.wait([
+          for (final t in ['nba', 'fifa', 'lol', 'cba', 'kog', 'digital'])
+            HupuApi.news(t, preCount: preCount).catchError((_) => <Post>[]),
+        ]);
+        final out = <Post>[];
+        for (var i = 0; i < 8; i++) {
+          for (final page in pages) {
+            if (i < page.length) out.add(page[i]);
+          }
+        }
+        return out;
       case 'gambia':
         // 根源：步行街接口分页认 page，cursor 参数被忽略恒返回第一页，
         // 去重后无新帖表现为上滑无反应。preCount 每页 +20、每页 10 条。
