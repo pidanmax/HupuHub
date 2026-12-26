@@ -2208,9 +2208,12 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
     final lens = style == 'liquid' && _active;
     final sel = _active ? n == _lensIndex : n == widget.index;
     final scale = lens ? 1 + 0.55 * math.exp(-dist * dist * 1.7) : 1.0;
+    // 未选中加深对比（玻璃底上 onSurfaceVariant 太淡看不清），选中红
     final color = sel
         ? const Color(kRed)
-        : Theme.of(context).colorScheme.onSurfaceVariant;
+        : (Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFFE8ECF1)
+            : const Color(0xFF2F3640));
     return TweenAnimationBuilder<double>(
       tween: Tween(end: scale),
       duration: const Duration(milliseconds: 160),
@@ -2236,7 +2239,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
             _labels[n],
             style: TextStyle(
               fontSize: 11,
-              fontWeight: sel ? FontWeight.w700 : FontWeight.w400,
+              fontWeight: sel ? FontWeight.w700 : FontWeight.w600,
               color: color,
             ),
           ),
