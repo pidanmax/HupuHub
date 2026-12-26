@@ -1,0 +1,35 @@
+name: Release v1.0.57 Assets
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release57.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download artifacts from source runs
+        run: |
+          mkdir -p dl/android dl/windows dl/mac dl/ios out
+          gh run download 51926707722 -n HupuHub-Android -D dl/android
+          gh run download 51926707722 -n HupuHub-Windows-Flutter -D dl/windows
+          gh run download 51927953464 -n HupuHub-Flutter-Mac-Private -D dl/mac
+          gh run download 51928002917 -n HupuHub-Flutter-iOS-Unsigned -D dl/ios
+          find dl -type f | sort
+      - name: Package and rename
+        run: |
+          set -e
+          cp "$(find dl/android -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.57.apk
+          (cd dl/windows && zip -r ../../out/HupuHub-Windows-v1.0.57.zip .)
+          maczip="$(find dl/mac -name '*.zip' | head -1)"
+          if [ -n "$maczip" ]; then cp "$maczip" out/HupuHub-Mac-v1.0.57.zip; else (cd dl/mac && zip -r ../../out/HupuHub-Mac-v1.0.57.zip .); fi
+          cp "$(find dl/ios -name '*.ipa' | head -1)" out/HupuHub-iOS-v1.0.57.ipa
+          ls -lh out
+      - name: Upload to draft release
+        run: |
+          gh release upload v1.0.57 out/HupuHub-Android-v1.0.57.apk out/HupuHub-Windows-v1.0.57.zip out/HupuHub-Mac-v1.0.57.zip out/HupuHub-iOS-v1.0.57.ipa --clobber
