@@ -22,7 +22,7 @@ jobs:
           gh run download 52043967605 -R pidanmax/HupuHub -n HupuHub-iOS-Unsigned -D dl/ios
           find dl -type f | sort
           cp "$(find dl/android -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.68.apk
-          cp "$(find dl/windows -name '*.zip' | head -1)" out/HupuHub-Windows-v1.0.68.zip
+          (cd dl/windows && zip -r ../../out/HupuHub-Windows-v1.0.68.zip .)
           cp "$(find dl/mac -name '*.zip' | head -1)" out/HupuHub-Mac-v1.0.68.zip
           cp "$(find dl/ios -name '*.ipa' | head -1)" out/HupuHub-iOS-v1.0.68.ipa
           ls -lh out
