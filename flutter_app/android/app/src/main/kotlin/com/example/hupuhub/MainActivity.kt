@@ -58,6 +58,26 @@ class MainActivity : FlutterActivity() {
                             result.error("no_login", "无法打开安全校验页", null)
                         }
                     }
+                    "webWrite" -> {
+                        if (pendingResult != null) {
+                            result.error("busy", "已有操作进行中", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingResult = result
+                        pendingKind = "webwrite"
+                        try {
+                            val intent = Intent(this, LoginActivity::class.java)
+                                .putExtra("mode", "webwrite")
+                            val args = call.arguments as? Map<*, *>
+                            args?.forEach { (k, v) ->
+                                intent.putExtra(k.toString(), v?.toString() ?: "")
+                            }
+                            startActivityForResult(intent, 4103)
+                        } catch (e: Exception) {
+                            pendingResult = null
+                            result.error("no_login", "无法打开校验页", null)
+                        }
+                    }
                     "webLogin" -> {
                         if (pendingResult != null) {
                             result.error("busy", "已有操作进行中", null)
@@ -166,6 +186,13 @@ class MainActivity : FlutterActivity() {
                 }
                 runOnUiThread { result.success(images) }
             }.start()
+        } else if (requestCode == 4103 && pendingKind == "webwrite") {
+            pendingResult = null
+            if (resultCode == Activity.RESULT_OK) {
+                result.success(data?.getStringExtra("web_result") ?: "")
+            } else {
+                result.success("")
+            }
         } else if (requestCode == 4102 && pendingKind == "login") {
             pendingResult = null
             if (resultCode == Activity.RESULT_OK) {
