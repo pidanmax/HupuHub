@@ -806,15 +806,14 @@ class PostCard extends StatelessWidget {
                                 ),
                               if (post.time.isNotEmpty) ...[
                                 const SizedBox(width: 8),
-                                Text(
-                                  post.time,
+                                Flexible(child: Text(
+                                  post.time.length > 11 ? post.time.substring(5) : post.time,
                                   maxLines: 1,
-                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xFF868D96),
-                                  ),
-                                ),
+                                  ),)),
                               ],
                             ],
                           ),
@@ -9754,7 +9753,7 @@ class _PostPageState extends State<PostPage> {
                                   _postLiked
                                       ? Icons.thumb_up
                                       : Icons.thumb_up_outlined,
-                                  '${widget.post.recommend + (_postLiked ? 1 : 0)}',
+                                  '${(widget.post.recommend > widget.post.lights ? widget.post.recommend : widget.post.lights) + (_postLiked ? 1 : 0)}',
                                   _togglePostLike,
                                   active: _postLiked,
                                 ),
