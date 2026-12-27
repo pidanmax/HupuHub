@@ -204,7 +204,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.72';
+const kAppVersion = '1.0.73';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -1293,7 +1293,10 @@ class HupuApi {
         v = '${parts[0]}.${i(parts[1]) + 1}.${parts[2]}';
         continue;
       }
-      return msg.isEmpty ? '操作失败（code=$code）' : msg;
+      if (msg.contains('签名')) {
+        return '评分操作失败：服务器返回「$msg」（code=$code）。该接口需要官方App签名，当前无法完成，请在官方App操作';
+      }
+      return msg.isEmpty ? '操作失败（code=$code）' : '$msg（code=$code）';
     }
     return '操作失败';
   }
