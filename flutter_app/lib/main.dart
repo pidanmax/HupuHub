@@ -1287,7 +1287,9 @@ Future<String> webLoginNative() async {
 Future<(String, String)> refreshRiskCookieNative() async {
   try {
     final raw =
-        await nativeChannel.invokeMethod<String>('refreshCookies') ?? '';
+        await nativeChannel.invokeMethod<String>(
+            'refreshCookies', {'cookie': HupuApi.cookie}) ??
+        '';
     final nl = raw.indexOf('\n');
     if (nl > 0) return (raw.substring(0, nl), raw.substring(nl + 1));
     return ('unknown', raw);
@@ -1299,6 +1301,12 @@ Future<(String, String)> refreshRiskCookieNative() async {
 /// 写操作前确保风控 Cookie 在位：缺失时安卓自动网页补齐并
 /// 合并持久化；仍缺失返回 false，由调用方给明确引导。
 Future<bool> ensureRiskCookie() async {
+  if (Platform.isAndroid) {
+    // 写操作在已登录 WebView 页面内 fetch，真实网页环境
+    // 自带完整 Cookie/数美指纹，不再靠原生请求模拟
+    ExtraApi.ensureBranch = 'WebView页面内fetch（smidV2长度${ExtraApi.shumeiId.length}）';
+    return true;
+  }
   if (ExtraApi.hasShumei) {
     ExtraApi.ensureBranch = '短路（smidV2长度${ExtraApi.shumeiId.length}）';
     return true;

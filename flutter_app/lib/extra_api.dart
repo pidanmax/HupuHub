@@ -137,13 +137,16 @@ class ExtraApi {
       String action, Map<String, String> args) async {
     if (!Platform.isAndroid) return null;
     try {
-      final raw = await _nativeChannel.invokeMethod<String>(
-              'webWrite', {'action': action, ...args}) ??
+      final raw = await _nativeChannel.invokeMethod<String>('webWrite',
+              {'action': action, 'cookie': HupuApi.cookie, ...args}) ??
           '';
       if (raw.isEmpty) return null;
       final env = m(jsonDecode(raw));
       final stage = s(env['stage']);
-      ensureBranch = 'WebView页面内fetch stage=$stage http=${s(env['http'])}';
+      ensureBranch = 'WebView stage=$stage http=${s(env['http'])} '
+          'origin=${s(env['origin'])} uaLen=${s(env['uaLen'])} '
+          'smidLen=${s(env['smidLen'])} shumeiLen=${s(env['shumeiLen'])} '
+          'deviceLen=${s(env['deviceLen'])} puidLen=${s(env['puidLen'])}';
       if (stage != 'done') return null;
       final body = s(env['body']);
       if (body.isEmpty) return null;
