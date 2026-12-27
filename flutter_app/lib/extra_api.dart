@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
+
 import 'api.dart';
 import 'crypto.dart';
 
@@ -96,6 +98,60 @@ class ExtraApi {
     if (resp.length > 600) resp = resp.substring(0, 600);
     lastWriteDiag =
         '$name 参数:${body.keys.join(',')} $puidEq 响应:$resp';
+  }
+
+
+  /// 神策 $device_id（来源A deviceid 取值）
+  static String get sensorsDeviceId {
+    final raw = cookieValue(HupuApi.cookie, 'sensorsdata2015jssdkcross');
+    if (raw.isEmpty) return '';
+    try {
+      final decoded = Uri.decodeComponent(raw);
+      final j = jsonDecode(decoded);
+      if (j is Map) return s(j[r'$device_id']);
+    } catch (_) {}
+    final m = RegExp(r'\$device_id"?\s*[:=]\s*"?([^",}]+)').firstMatch(raw);
+    return m?.group(1) ?? '';
+  }
+
+  /// .thumbcache_ 值（来源A 回复/发帖风控字段取值）
+  static String get thumbcacheValue {
+    for (final part in HupuApi.cookie.split(';')) {
+      final p = part.trim();
+      final eq = p.indexOf('=');
+      if (eq > 0 && p.substring(0, eq).startsWith('.thumbcache_')) {
+        return p.substring(eq + 1);
+      }
+    }
+    return '';
+  }
+
+  static const _nativeChannel = MethodChannel('hupuhub/native');
+
+  /// 安卓写操作走已登录 WebView 页面内 fetch（真实网页环境：
+  /// 完整 Cookie/数美 JS 指纹/同源头，原生请求模拟不出来，
+  /// v1.0.69 真机证实 Cookie 齐全+puid 正确原生仍被拒）。
+  /// 返回服务器 root；页面未加载/未发出请求时返回 null，
+  /// 调用方才可回退原生（避免重复提交）。
+  static Future<Map<String, dynamic>?> _webWrite(
+      String action, Map<String, String> args) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      final raw = await _nativeChannel.invokeMethod<String>(
+              'webWrite', {'action': action, ...args}) ??
+          '';
+      if (raw.isEmpty) return null;
+      final env = m(jsonDecode(raw));
+      final stage = s(env['stage']);
+      ensureBranch = 'WebView页面内fetch stage=$stage http=${s(env['http'])}';
+      if (stage != 'done') return null;
+      final body = s(env['body']);
+      if (body.isEmpty) return null;
+      return m(jsonDecode(body));
+    } catch (e) {
+      ensureBranch = 'WebView页面内fetch异常:$e';
+      return null;
+    }
   }
 
   static Exception _writeError(Map<String, dynamic> root, String fallback) {
@@ -413,9 +469,14 @@ class ExtraApi {
     List<String> imageUrls,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
-    await _warmUp('https://bbs.hupu.com/newpost?tabkey=1');
     final imageHtml = imageUrls.map((u) => '<img src="$u" />').join();
-    final root = m(
+    final webRoot = await _webWrite('createThread', {
+      'title': title.trim(),
+      'content': content + imageHtml,
+      'topicId': '$topicId',
+    });
+    final root = webRoot ??
+        m(
       jsonDecode(
         await _req(
           'POST',
@@ -425,8 +486,8 @@ class ExtraApi {
             'content': content + imageHtml,
             'topicId': topicId,
             'fid': 0,
-            'shumeiId': '',
-            'deviceid': '',
+            'shumeiId': thumbcacheValue,
+            'deviceid': thumbcacheValue,
           },
           referer: 'https://bbs.hupu.com/newpost?tabkey=1',
           origin: 'https://bbs.hupu.com',
@@ -537,9 +598,13 @@ class ExtraApi {
     String content,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
-    await _warmUp('https://bbs.hupu.com/$tid.html');
     final (fid2, topicId2) = await _ensureMeta(tid, fid, topicId);
-    final root = m(
+    final webRoot = await _webWrite('createReply', {
+      'tid': tid, 'fid': fid2, 'topicId': topicId2,
+      'quoteId': quoteId, 'content': content,
+    });
+    final root = webRoot ??
+        m(
       jsonDecode(
         await _req(
           'POST',
@@ -550,8 +615,8 @@ class ExtraApi {
             'topicId': int.tryParse(topicId2) ?? 0,
             'quoteId': int.tryParse(quoteId) ?? 0,
             'content': content,
-            'shumeiId': '',
-            'deviceid': '',
+            'shumeiId': thumbcacheValue,
+            'deviceid': thumbcacheValue,
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
@@ -572,18 +637,23 @@ class ExtraApi {
     bool on,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
-    await _warmUp('https://bbs.hupu.com/$tid.html');
     final (fid2, _) = await _ensureMeta(tid, fid, '1');
-    final root = m(
+    final webRoot = await _webWrite(on ? 'light' : 'cancelLight', {
+      'tid': tid, 'pid': pid, 'fid': fid2,
+    });
+    final root = webRoot ??
+        m(
       jsonDecode(
         await _req(
           'POST',
           'https://bbs.hupu.com/pcmapi/pc/bbs/v1/reply/${on ? 'light' : 'cancelLight'}',
           jsonBody: {
-            'pid': int.tryParse(pid) ?? 0,
-            'tid': int.tryParse(tid) ?? 0,
-            'puid': int.tryParse(uid) ?? 0,
-            'fid': int.tryParse(fid2) ?? 0,
+            'pid': pid,
+            'tid': tid,
+            'puid': uid,
+            'fid': fid2,
+            'shumei_id': shumeiId,
+            'deviceid': sensorsDeviceId,
             'deviceId': '',
           },
           referer: 'https://bbs.hupu.com/$tid.html',
@@ -591,7 +661,7 @@ class ExtraApi {
         ),
       ),
     );
-    _recordWrite('lightReply', {'pid': pid, 'tid': tid, 'puid': uid, 'fid': fid2, 'deviceId': ''}, root);
+    _recordWrite('lightReply', {'pid': pid, 'tid': tid, 'puid': uid, 'fid': fid2, 'shumei_id': '', 'deviceid': '', 'deviceId': ''}, root);
     final code = i(root['code']);
     if (code != 1 && code != 5003) throw _writeError(root, '点亮失败');
   }
@@ -599,9 +669,12 @@ class ExtraApi {
   /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
   static Future<void> recommendThread(String tid, String fid, bool on) async {
     if (!loggedIn) throw Exception('请先登录');
-    await _warmUp('https://bbs.hupu.com/$tid.html');
     final (fid2, _) = await _ensureMeta(tid, fid, '1');
-    final root = m(
+    final webRoot = await _webWrite('recommend', {
+      'tid': tid, 'fid': fid2, 'recommendStatus': on ? '1' : '0',
+    });
+    final root = webRoot ??
+        m(
       jsonDecode(
         await _req(
           'POST',
