@@ -1,0 +1,51 @@
+name: Release v1.0.69
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release69.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-Android, path: dl/android, run-id: 52054090184, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-Windows-Flutter, path: dl/windows, run-id: 52054090184, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-Flutter-Mac-Private, path: dl/mac, run-id: 52054762513, github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-iOS-Unsigned, path: dl/ios, run-id: 52054791449, github-token: "${{ github.token }}"}
+      - name: Package and publish
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          set -e
+          find dl -type f | sort
+          mkdir -p out
+          cp dl/android/app-release.apk out/HupuHub-Android-v1.0.69.apk
+          (cd dl/windows && zip -r ../../out/HupuHub-Windows-v1.0.69.zip .)
+          mv dl/mac/HupuHub-Flutter-Mac-Private.zip out/HupuHub-Mac-v1.0.69.zip
+          mv dl/ios/HupuHub-iOS-unsigned.ipa out/HupuHub-iOS-v1.0.69.ipa
+          ls -lh out
+          cat > notes.md <<'EOF'
+          # HupuHub v1.0.69 — 点亮请求对齐成功实现 + 诊断页 + 我的发帖/回帖
+
+          ## 修复与新增
+          - **点亮被判「账号存在风险」**：取证对照两个公开成功实现，点亮请求 puid 应为当前登录用户自己，旧版传评论作者 uid，本版改传自己，body 对齐成功实现最小集删错名字段，帖子点赞/回复/发帖同类参数自查统一。真机证据显示点亮自己评论也曾失败，说明 puid 不是唯一因素，本版同时保留 internalCode 全文与诊断页，点亮结果待真机验证，不宣称一改就好。
+          - **安全校验假阳性**：旧版 smidV2 只判非空即短路，安全校验页从不弹出。本版加长度门槛，补齐失败不再硬发请求，超时回传明确状态，Cookie 域名覆盖顺序修正（论坛域优先）。
+          - **错误详情保留**：写操作报错保留服务器 code/internalCode，友好文案后附技术详情。
+          - **内置诊断页**：设置 → 诊断信息，只显示 Cookie 字段名与长度、请求参数名、puid 是否等于自己、ensure 分支、最近写操作服务器完整响应，不显示 Cookie 值，一键复制。
+          - **我的发帖/我的回帖**：「我的」新增入口，账号卡点击进自己主页；列表分页、空状态、错误重试齐全，点条目进帖子详情。「我的」页移除联赛榜单入口（首页/发现/评分页顶栏保留）。
+
+          ## 下载
+          - Android：HupuHub-Android-v1.0.69.apk（arm64；v1.0.66 起新签名，覆盖升级；更旧版本须先卸载重装一次）
+          - Windows：HupuHub-Windows-v1.0.69.zip（解压运行 hupuhub.exe；缺运行库请装微软 VC++ 2015–2022 x64）
+          - macOS：HupuHub-Mac-v1.0.69.zip（Universal x86_64 + arm64；ad-hoc 签名，首次右键 App → 打开）
+          - iOS：HupuHub-iOS-v1.0.69.ipa（未签名，需 AltStore / SideStore 等自签）
+
+          ## 说明
+          - 第三方非官方客户端，个人学习用途，与虎扑官方无关。
+          EOF
+          gh release create v1.0.69 --repo "${{ github.repository }}" --target macos-swift --title "HupuHub v1.0.69" --notes-file notes.md --latest out/*

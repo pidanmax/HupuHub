@@ -9,7 +9,9 @@ import android.os.Looper
 import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.JavascriptInterface
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -18,6 +20,8 @@ class LoginActivity : Activity() {
     private var finished = false
     private var waitingRisk = false
     private var polls = 0
+    private var webWrite = false
+    private var dispatched = false
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,10 +62,45 @@ class LoginActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url == null || url.contains("passport.hupu.com")) return
+                if (webWrite) {
+                    if (!dispatched) waitReadyThenDispatch(0)
+                    return
+                }
                 checkLogin()
             }
         }
-        if (intent.getStringExtra("mode") == "refresh") {
+        webView.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun postResult(json: String) {
+                handler.post { finishWebWrite(json) }
+            }
+        }, "HupuBridge")
+        if (intent.getStringExtra("mode") == "webwrite") {
+            // 写操作在已登录 WebView 页面内 fetch：真实网页环境
+            // 天然带完整 Cookie/数美 JS 指纹/同源头（原生请求
+            // v1.0.69 真机证实 Cookie 齐全仍被判账号风险）
+            title.text = "正在处理…"
+            webWrite = true
+            waitingRisk = true
+            val tid = intent.getStringExtra("tid") ?: ""
+            val url = if (intent.getStringExtra("action") == "createThread") {
+                "https://bbs.hupu.com/newpost?tabkey=1"
+            } else {
+                "https://bbs.hupu.com/$tid-1.html"
+            }
+            webView.loadUrl(url)
+            handler.postDelayed({
+                if (!finished && !dispatched) {
+                    finishWebWrite(
+                        JSONObject().put("stage", "page_timeout").toString()
+                    )
+                } else if (!finished) {
+                    finishWebWrite(
+                        JSONObject().put("stage", "fetch_timeout").toString()
+                    )
+                }
+            }, 30000)
+        } else if (intent.getStringExtra("mode") == "refresh") {
             title.text = "安全校验"
             waitingRisk = true
             webView.loadUrl("https://bbs.hupu.com/")
@@ -69,6 +108,114 @@ class LoginActivity : Activity() {
         } else {
             webView.loadUrl("https://passport.hupu.com/pc/login?project=www&from=pc")
         }
+    }
+
+
+    private fun finishWebWrite(json: String) {
+        if (finished) return
+        finished = true
+        val merged = mergedCookies()
+        val cookie = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        setResult(
+            Activity.RESULT_OK,
+            Intent().putExtra("cookie", cookie)
+                .putExtra("risk_status", "ok")
+                .putExtra("web_result", json)
+        )
+        finish()
+    }
+
+    // 等数美 JS 在页面里生成 smidV2（最多约 6 秒）再发请求；
+    // 超时仍发，页面环境本身已是真实浏览器上下文
+    private fun waitReadyThenDispatch(n: Int) {
+        if (finished || dispatched) return
+        webView.evaluateJavascript(
+            "(function(){var m=document.cookie.match(/(?:^|; )smidV2=([^;]*)/);" +
+                "return m?m[1].length:0;})()"
+        ) { v ->
+            val len = v?.trim('"')?.toIntOrNull() ?: 0
+            if (len >= 20 || n >= 12) {
+                dispatchWebWrite()
+            } else {
+                handler.postDelayed({ waitReadyThenDispatch(n + 1) }, 500)
+            }
+        }
+    }
+
+    private fun dispatchWebWrite() {
+        if (finished || dispatched) return
+        dispatched = true
+        val action = intent.getStringExtra("action") ?: ""
+        fun q(name: String) = JSONObject.quote(intent.getStringExtra(name) ?: "")
+        val js = """
+(function(){
+  function ck(name){
+    var parts=document.cookie.split(';');
+    for(var i=0;i<parts.length;i++){
+      var p=parts[i].trim();var eq=p.indexOf('=');
+      if(eq>0&&p.substring(0,eq)===name){
+        try{return decodeURIComponent(p.substring(eq+1));}
+        catch(e){return p.substring(eq+1);}
+      }
+    }
+    return '';
+  }
+  function thumb(){
+    var parts=document.cookie.split(';');
+    for(var i=0;i<parts.length;i++){
+      var p=parts[i].trim();var eq=p.indexOf('=');
+      if(eq>0&&p.substring(0,eq).indexOf('.thumbcache_')===0)return p.substring(eq+1);
+    }
+    try{
+      for(var i=0;i<localStorage.length;i++){
+        var k=localStorage.key(i);
+        if(k&&k.indexOf('.thumbcache_')===0)return localStorage.getItem(k)||'';
+      }
+    }catch(e){}
+    return '';
+  }
+  function sensorsId(){
+    try{
+      var raw=ck('sensorsdata2015jssdkcross');
+      if(!raw)return '';
+      var j=JSON.parse(raw);
+      return j['${'$'}device_id']||'';
+    }catch(e){return '';}
+  }
+  var puid=ck('ua')||(ck('u').split('|')[0]||'');
+  var action=${JSONObject.quote(action)};
+  var url='',body={};
+  if(action==='light'||action==='cancelLight'){
+    url='/pcmapi/pc/bbs/v1/reply/'+action;
+    body={tid:${q("tid")},pid:${q("pid")},puid:puid,fid:${q("fid")},
+      shumei_id:ck('smidV2'),deviceid:sensorsId()};
+  }else if(action==='recommend'){
+    url='/pcmapi/pc/bbs/v1/thread/recommend';
+    body={tid:Number(${q("tid")})||0,fid:Number(${q("fid")})||0,
+      recommendStatus:Number(${q("recommendStatus")})||0};
+  }else if(action==='createReply'){
+    url='/pcmapi/pc/bbs/v1/createReply';
+    body={tid:Number(${q("tid")})||0,fid:Number(${q("fid")})||0,
+      topicId:Number(${q("topicId")})||0,quoteId:Number(${q("quoteId")})||0,
+      content:${q("content")},shumeiId:thumb(),deviceid:thumb()};
+  }else if(action==='createThread'){
+    url='/pcmapi/pc/bbs/v1/createThread';
+    body={title:${q("title")},content:${q("content")},
+      topicId:Number(${q("topicId")})||0,fid:0,
+      shumeiId:thumb(),deviceid:thumb()};
+  }
+  fetch(url,{method:'POST',credentials:'include',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)})
+  .then(function(r){return r.text().then(function(t){
+    HupuBridge.postResult(JSON.stringify({stage:'done',http:r.status,body:t}));
+  });})
+  .catch(function(e){
+    HupuBridge.postResult(JSON.stringify({stage:'fetch_error',error:String(e)}));
+  });
+})();
+"""
+        webView.evaluateJavascript(js, null)
     }
 
     private fun mergedCookies(): LinkedHashMap<String, String> {
