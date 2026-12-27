@@ -14,6 +14,9 @@ String s(dynamic v) => v == null ? '' : v.toString();
 /// 统一给可执行提示。所有写操作报错共用，避免只改一处。
 String friendlyError(Object e) {
   var msg = e.toString().trim();
+  if (msg.startsWith('PlatformException')) {
+    return msg.contains('busy') ? '操作进行中，请稍后再试' : '操作失败，请稍后再试';
+  }
   for (final p in const ['Exception: ', 'exception: ']) {
     if (msg.startsWith(p)) msg = msg.substring(p.length).trim();
   }
@@ -204,7 +207,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.73';
+const kAppVersion = '1.0.74';
 
 String? _winProxy;
 bool _winProxyLoaded = false;

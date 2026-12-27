@@ -27,6 +27,15 @@ class MainActivity : FlutterActivity() {
     private var webWriteDispatched = false
     private var webWriteFinished = false
     private val handler = Handler(Looper.getMainLooper())
+    // 写操作独立队列：与登录/选图 pendingResult 完全分离，
+    // 任一残留不再让点亮报 busy 卡死；连续点亮多条排队依次执行。
+    private data class WebWriteTask(
+        val args: Map<String, String>, val result: MethodChannel.Result
+    )
+    private val webWriteQueue = ArrayDeque<WebWriteTask>()
+    private var webWriteRunning = false
+    private var webWriteGeneration = 0
+    private var webWriteTimeout: Runnable? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -76,17 +85,12 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "webWrite" -> {
-                        if (pendingResult != null) {
-                            result.error("busy", "已有操作进行中", null)
-                            return@setMethodCallHandler
-                        }
-                        pendingResult = result
-                        pendingKind = "webwrite"
                         val args = mutableMapOf<String, String>()
                         (call.arguments as? Map<*, *>)?.forEach { (k, v) ->
                             args[k.toString()] = v?.toString() ?: ""
                         }
-                        startHiddenWebWrite(args)
+                        webWriteQueue.addLast(WebWriteTask(args, result))
+                        processNextWebWrite()
                     }
                     "webLogin" -> {
                         if (pendingResult != null) {
@@ -168,9 +172,28 @@ class MainActivity : FlutterActivity() {
 
     // 无感写操作：当前 Activity 内 1px 透明 WebView 离屏执行，
     // 用户停留在帖子页，不打开新页面、不闪屏。
-    private fun startHiddenWebWrite(args: Map<String, String>) {
+    // 锁生命周期：队列串行，成功/失败/超时(20s)/异常/页面错误/
+    // Activity 销毁每条路径都走 finishHiddenWebWrite 释放并处理下一条。
+    private fun processNextWebWrite() {
+        if (webWriteRunning) return
+        val task = webWriteQueue.removeFirstOrNull() ?: return
+        webWriteRunning = true
+        val gen = ++webWriteGeneration
         webWriteDispatched = false
         webWriteFinished = false
+        try {
+            startHiddenWebWrite(task, gen)
+        } catch (e: Exception) {
+            finishHiddenWebWrite(
+                task, gen,
+                JSONObject().put("stage", "page_error")
+                    .put("sent", false).toString()
+            )
+        }
+    }
+
+    private fun startHiddenWebWrite(task: WebWriteTask, gen: Int) {
+        val args = task.args
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         val wv = WebView(this)
@@ -196,14 +219,32 @@ class MainActivity : FlutterActivity() {
         wv.addJavascriptInterface(object {
             @JavascriptInterface
             fun postResult(json: String) {
-                handler.post { finishHiddenWebWrite(json) }
+                handler.post { finishHiddenWebWrite(task, gen, json) }
             }
         }, "HupuBridge")
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (gen != webWriteGeneration || webWriteFinished) return
                 if (url == null || url.contains("passport.hupu.com")) return
-                if (!webWriteDispatched) waitReadyHidden(args, 0)
+                if (!webWriteDispatched) waitReadyHidden(task, gen, 0)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onReceivedError(
+                view: WebView?, errorCode: Int, description: String?,
+                failingUrl: String?
+            ) {
+                // 主页面加载失败且 fetch 未发出：释放锁，Dart 可回退原生
+                if (!webWriteDispatched &&
+                    failingUrl != null && failingUrl.contains("bbs.hupu.com")
+                ) {
+                    finishHiddenWebWrite(
+                        task, gen,
+                        JSONObject().put("stage", "page_error")
+                            .put("sent", false).toString()
+                    )
+                }
             }
         }
         val tid = args["tid"] ?: ""
@@ -212,51 +253,95 @@ class MainActivity : FlutterActivity() {
         } else {
             "https://bbs.hupu.com/$tid-1.html"
         }
-        wv.loadUrl(url)
-        handler.postDelayed({
-            if (!webWriteFinished) {
-                val stage = if (webWriteDispatched) "fetch_timeout" else "page_timeout"
+        // 20 秒强制回收：无论页面/JS 卡在哪一步都销毁 WebView 释放锁
+        val timeout = Runnable {
+            if (gen == webWriteGeneration && !webWriteFinished) {
+                val stage =
+                    if (webWriteDispatched) "fetch_timeout" else "page_timeout"
                 finishHiddenWebWrite(
+                    task, gen,
                     JSONObject().put("stage", stage)
                         .put("sent", webWriteDispatched).toString()
                 )
             }
-        }, 30000)
+        }
+        webWriteTimeout = timeout
+        handler.postDelayed(timeout, 20000)
+        wv.loadUrl(url)
     }
 
-    private fun waitReadyHidden(args: Map<String, String>, n: Int) {
+    private fun waitReadyHidden(task: WebWriteTask, gen: Int, n: Int) {
         val wv = hiddenWebView ?: return
-        if (webWriteFinished || webWriteDispatched) return
+        if (gen != webWriteGeneration || webWriteFinished || webWriteDispatched) return
         wv.evaluateJavascript(
             "(function(){var m=document.cookie.match(/(?:^|; )smidV2=([^;]*)/);" +
                 "return m?m[1].length:0;})()"
         ) { v ->
+            if (gen != webWriteGeneration || webWriteFinished) return@evaluateJavascript
             val len = v?.trim('"')?.toIntOrNull() ?: 0
             if (len >= 20 || n >= 12) {
                 if (!webWriteFinished && !webWriteDispatched) {
                     webWriteDispatched = true
                     hiddenWebView?.evaluateJavascript(
-                        WebWrite.buildJs(args["action"] ?: "", args), null
+                        WebWrite.buildJs(task.args["action"] ?: "", task.args), null
                     )
                 }
             } else {
-                handler.postDelayed({ waitReadyHidden(args, n + 1) }, 500)
+                handler.postDelayed({ waitReadyHidden(task, gen, n + 1) }, 500)
             }
         }
     }
 
-    private fun finishHiddenWebWrite(json: String) {
-        if (webWriteFinished) return
+    private fun finishHiddenWebWrite(task: WebWriteTask, gen: Int, json: String) {
+        if (gen != webWriteGeneration || webWriteFinished) return
         webWriteFinished = true
-        val result = pendingResult
-        pendingResult = null
-        pendingKind = ""
-        hiddenWebView?.let { wv ->
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.destroy()
+        webWriteTimeout?.let { handler.removeCallbacks(it) }
+        webWriteTimeout = null
+        try {
+            hiddenWebView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.destroy()
+            }
+        } catch (_: Exception) {
         }
         hiddenWebView = null
-        result?.success(json)
+        webWriteRunning = false
+        try {
+            task.result.success(json)
+        } catch (_: Exception) {
+        }
+        processNextWebWrite()
+    }
+
+    override fun onDestroy() {
+        // 页面销毁：回收 WebView、释放锁、排队任务逐个回未发出，
+        // 不让任何 Result 悬空（悬空即下次 busy 卡死根源之一）。
+        webWriteTimeout?.let { handler.removeCallbacks(it) }
+        webWriteTimeout = null
+        try {
+            hiddenWebView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.destroy()
+            }
+        } catch (_: Exception) {
+        }
+        hiddenWebView = null
+        webWriteRunning = false
+        webWriteFinished = true
+        webWriteGeneration++
+        while (true) {
+            val t = webWriteQueue.removeFirstOrNull() ?: break
+            try {
+                t.result.success(
+                    JSONObject().put("stage", "page_error")
+                        .put("sent", false).toString()
+                )
+            } catch (_: Exception) {
+            }
+        }
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
@@ -290,13 +375,6 @@ class MainActivity : FlutterActivity() {
                 }
                 runOnUiThread { result.success(images) }
             }.start()
-        } else if (requestCode == 4103 && pendingKind == "webwrite") {
-            pendingResult = null
-            if (resultCode == Activity.RESULT_OK) {
-                result.success(data?.getStringExtra("web_result") ?: "")
-            } else {
-                result.success("")
-            }
         } else if (requestCode == 4102 && pendingKind == "login") {
             pendingResult = null
             if (resultCode == Activity.RESULT_OK) {
