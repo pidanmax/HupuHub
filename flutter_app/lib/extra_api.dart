@@ -12,6 +12,17 @@ const _desktopUA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 class ExtraApi {
+  /// 网页写操作总开关（风控保护）：默认关闭。真机证实账号网页
+  /// 写操作已被虎扑限制（浏览器手动点亮同样报账号风险），反复
+  /// 尝试可能加重风控。关闭时所有写方法在发任何请求前直接抛错，
+  /// 不打开 WebView 处理页。由 main 从设置持久化值同步。
+  static bool webWriteEnabled = false;
+  static const webWriteBlockedMsg =
+      '网页写操作可能触发虎扑账号风控，已默认关闭；可在设置开启，风险自担，建议写操作使用官方App';
+  static void guardWebWrite() {
+    if (!webWriteEnabled) throw Exception(webWriteBlockedMsg);
+  }
+
   /// 本机稳定设备标识：首次生成后由 main 持久化到 Store，
   /// 后续写请求统一携带（旧版 deviceId/shumeiId 恒为空字符串，
   /// 与正常浏览器请求不一致，易触发风控）。
@@ -371,6 +382,7 @@ class ExtraApi {
     List<int> bytes, {
     bool reply = false,
   }) async {
+    guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     if (bytes.isEmpty) throw Exception('图片为空');
     final ext = bytes[0] == 0x89
@@ -471,6 +483,7 @@ class ExtraApi {
     String content,
     List<String> imageUrls,
   ) async {
+    guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final imageHtml = imageUrls.map((u) => '<img src="$u" />').join();
     final webRoot = await _webWrite('createThread', {
@@ -600,6 +613,7 @@ class ExtraApi {
     String quoteId,
     String content,
   ) async {
+    guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final (fid2, topicId2) = await _ensureMeta(tid, fid, topicId);
     final webRoot = await _webWrite('createReply', {
@@ -639,6 +653,7 @@ class ExtraApi {
     String fid,
     bool on,
   ) async {
+    guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final (fid2, _) = await _ensureMeta(tid, fid, '1');
     final webRoot = await _webWrite(on ? 'light' : 'cancelLight', {
@@ -671,6 +686,7 @@ class ExtraApi {
 
   /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
   static Future<void> recommendThread(String tid, String fid, bool on) async {
+    guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final (fid2, _) = await _ensureMeta(tid, fid, '1');
     final webRoot = await _webWrite('recommend', {

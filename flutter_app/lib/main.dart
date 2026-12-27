@@ -102,6 +102,7 @@ Future<void> main() async {
     Store.data['cookie'] = c;
     Store.save();
   };
+  ExtraApi.webWriteEnabled = Store.data['allowWebWrite'] == true;
   ExtraApi.deviceId = s(Store.data['deviceId']);
   ExtraApi.onDeviceIdChanged = (id) {
     Store.data['deviceId'] = id;
@@ -1331,6 +1332,24 @@ Future<bool> ensureRiskCookie() async {
 
 const kRiskCookieGuide =
     '安全校验信息缺失：安卓请在「我的」重新网页登录一次；桌面请粘贴含 smidV2 的完整 Cookie';
+
+/// 风控保护：网页写操作默认关闭，关闭时点击只提示，
+/// 绝不发写请求、不打开 WebView 处理页。
+bool guardWebWriteUi(BuildContext context) {
+  if (ExtraApi.webWriteEnabled) return true;
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('已保护账号'),
+      content: const Text(ExtraApi.webWriteBlockedMsg),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+      ],
+    ),
+  );
+  return false;
+}
 
 void snack(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -8857,6 +8876,7 @@ class _PostPageState extends State<PostPage> {
 
   Future<void> _togglePostLike() async {
     if (_liking) return;
+    if (!guardWebWriteUi(context)) return;
     if (!ExtraApi.loggedIn) {
       snack(context, '请先登录');
       return;
@@ -8976,6 +8996,7 @@ class _PostPageState extends State<PostPage> {
   }
 
   Future<void> _toggleLike(Map<String, String> comment) async {
+    if (!guardWebWriteUi(context)) return;
     if (!ExtraApi.loggedIn) {
       snack(context, '请先登录');
       return;
@@ -9012,6 +9033,7 @@ class _PostPageState extends State<PostPage> {
   Future<void> _sendReply() async {
     final content = _replyCtrl.text.trim();
     if (content.isEmpty || _sending) return;
+    if (!guardWebWriteUi(context)) return;
     if (!ExtraApi.loggedIn) {
       snack(context, '请先登录');
       return;
@@ -10336,6 +10358,47 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ],
                   ),
+                ),
+              ]),
+              _section('账号安全', [
+                SwitchListTile(
+                  title: const Text('允许网页写操作（有风控风险）'),
+                  subtitle: const Text(
+                      '默认关闭。点亮/点赞/回复/发帖走网页接口可能触发虎扑账号风控，建议写操作使用官方App'),
+                  value: ExtraApi.webWriteEnabled,
+                  onChanged: (v) async {
+                    if (!v) {
+                      setState(() {
+                        ExtraApi.webWriteEnabled = false;
+                        Store.data['allowWebWrite'] = false;
+                        Store.save();
+                      });
+                      return;
+                    }
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('确认开启？'),
+                        content: const Text(
+                            '网页写操作可能触发虎扑账号风控，甚至限制账号网页写功能。开启后风险自担，建议写操作使用官方App。'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('取消')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('仍要开启')),
+                        ],
+                      ),
+                    );
+                    if (ok == true && mounted) {
+                      setState(() {
+                        ExtraApi.webWriteEnabled = true;
+                        Store.data['allowWebWrite'] = true;
+                        Store.save();
+                      });
+                    }
+                  },
                 ),
               ]),
               _section('关于', [
@@ -11860,6 +11923,7 @@ class _NewPostPageState extends State<NewPostPage> {
 
   Future<void> _publish() async {
     if (_publishing) return;
+    if (!guardWebWriteUi(context)) return;
     if (!ExtraApi.loggedIn) {
       final ok = await doWebLogin(context);
       if (!ok) return;
