@@ -1,0 +1,89 @@
+name: Release v1.0.67
+
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release67.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Android
+          run-id: 52038630858
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/android
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Windows-Flutter
+          run-id: 52038630858
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/windows
+      - name: Download Mac artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Flutter-Mac-Private
+          run-id: 52040180363
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/mac
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-iOS-Unsigned
+          run-id: 52040215999
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/ios
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find artifacts -type f | sort
+          cp "$(find artifacts/android -name '*.apk' | head -1)" dist/HupuHub-Android-v1.0.67.apk
+          (cd artifacts/windows && zip -r ../../dist/HupuHub-Windows-v1.0.67.zip .)
+          cp "$(find artifacts/mac -name '*.zip' | head -1)" dist/HupuHub-Mac-v1.0.67.zip
+          cp "$(find artifacts/ios -name '*.ipa' | head -1)" dist/HupuHub-iOS-v1.0.67.ipa
+          ls -lh dist/
+      - name: Publish GitHub Release v1.0.67
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          # HupuHub v1.0.67 — 点亮风控修复 + 软件内更新
+
+          ## 修复
+          - **点亮/点赞/回复/发帖被判「账号存在风险」**：根源是软件丢弃服务器下发的 Set-Cookie，登录 Cookie 用到过期、风控 Cookie 永远刷新不进来，且写请求设备标识为空、帖子 meta 未加载完时会发出 fid=0 的残缺请求。本版：Cookie 自动合并刷新并持久化，写请求携带本机稳定设备标识与服务器下发的风控标识，缺失参数自动回源补齐。
+          - 报错文案友好化：去掉「Exception:」技术前缀，风控类提示统一给可执行引导。
+          - 软件内版本号与发行版对齐（旧版停在 v1.0.65）。
+
+          ## 新增：软件内更新
+          - 设置 →「检查更新」；启动时静默检查（设置可关），有新版才弹窗，显示版本号与更新内容。
+          - Android：软件内下载 APK（带进度）并拉起系统安装，含「安装未知应用」权限引导；签名与 v1.0.66 一致，覆盖升级。
+          - Windows / Mac：软件内下载并解压，重启自动替换（Mac 若提示无法打开，右键 App → 打开）。
+          - iOS：提示新版与更新内容，引导自签更新（未签名版无法软件内安装）。
+          - 下载多源容错：GitHub 直连 + 多个加速镜像逐个尝试，界面显示当前下载源；每源下载后校验文件大小与 SHA256（GitHub 官方 digest），不一致自动丢弃换源。检查/下载失败自动重试，并提供「去浏览器下载」兜底；已是最新版会明确提示。
+
+          ## 下载
+          - Android：HupuHub-Android-v1.0.67.apk（arm64；v1.0.66 起新签名，从更旧版本升级须先卸载重装一次，之后覆盖升级）
+          - Windows：HupuHub-Windows-v1.0.67.zip（解压运行 hupuhub.exe；缺运行库请装微软 VC++ 2015–2022 x64）
+          - macOS：HupuHub-Mac-v1.0.67.zip（Universal x86_64 + arm64；ad-hoc 签名，首次右键 App → 打开）
+          - iOS：HupuHub-iOS-v1.0.67.ipa（未签名，需 AltStore / SideStore 等自签）
+
+          ## 说明
+          - 第三方非官方客户端，个人学习用途，与虎扑官方无关。
+          EOF
+          TITLE="HupuHub v1.0.67 — 点亮风控修复 + 软件内更新（Android / Windows / Mac / iOS）"
+          if gh release view v1.0.67 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.0.67 dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit v1.0.67 --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file notes.md --latest
+          else
+            gh release create v1.0.67 dist/* --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file notes.md --latest --target macos-swift
+          fi
+          gh release view v1.0.67 --repo "$GITHUB_REPOSITORY"
