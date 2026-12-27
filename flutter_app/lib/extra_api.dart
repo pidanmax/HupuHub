@@ -145,7 +145,8 @@ class ExtraApi {
   /// 返回服务器 root；页面未加载/未发出请求时返回 null，
   /// 调用方才可回退原生（避免重复提交）。
   static Future<Map<String, dynamic>?> _webWrite(
-      String action, Map<String, String> args) async {
+      String action, Map<String, String> args,
+      {bool retriedBusy = false}) async {
     if (!Platform.isAndroid) return null;
     try {
       final raw = await _nativeChannel.invokeMethod<String>('webWrite',
@@ -178,6 +179,15 @@ class ExtraApi {
       } catch (_) {
         throw Exception('写操作已提交但返回无法解析：$excerpt');
       }
+    } on PlatformException catch (e) {
+      // 原生层异常发生在 fetch 发出之前（busy/通道问题），
+      // 绝不把 PlatformException 裸文案抛给用户。
+      ensureBranch = 'WebView原生异常 code=${e.code}';
+      if (e.code == 'busy' && !retriedBusy) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        return _webWrite(action, args, retriedBusy: true);
+      }
+      return null; // 未发出，调用方回退原生
     } on Exception {
       rethrow;
     } catch (e) {
