@@ -9,6 +9,59 @@ const _appUA =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 kanqiu/8.2.99';
 
 String s(dynamic v) => v == null ? '' : v.toString();
+
+/// 错误文案友好化：去掉 Exception: 技术前缀；账号风控类服务器文案
+/// 统一给可执行提示。所有写操作报错共用，避免只改一处。
+String friendlyError(Object e) {
+  var msg = e.toString().trim();
+  for (final p in const ['Exception: ', 'exception: ']) {
+    if (msg.startsWith(p)) msg = msg.substring(p.length).trim();
+  }
+  if (msg.contains('账号存在风险') || msg.contains('账号问题收集')) {
+    return '账号存在风险，请到官方App「更多-账号问题收集」处理后再试';
+  }
+  return msg.isEmpty ? '操作失败，请稍后再试' : msg;
+}
+
+/// 从 Cookie 串取某个键的值（u/smidV2 等）。
+String cookieValue(String cookie, String name) {
+  for (final part in cookie.split(';')) {
+    final p = part.trim();
+    if (p.startsWith('$name=')) return p.substring(name.length + 1);
+  }
+  return '';
+}
+
+/// 把响应 Set-Cookie 合并进现有 Cookie 串（同名覆盖、空值删除）。
+/// 根源修复：旧版 httpFetch 丢弃全部 Set-Cookie，登录时抓的一份
+/// Cookie 用到过期，浏览帖子本应刷新的风控 Cookie（smidV2/
+/// .thumbcache_ 等）永远进不来，写操作被判账号风险。
+String mergeSetCookies(String existing, List<String> setCookies) {
+  final map = <String, String>{};
+  final order = <String>[];
+  void put(String kv) {
+    final eq = kv.indexOf('=');
+    if (eq <= 0) return;
+    final name = kv.substring(0, eq).trim();
+    final value = kv.substring(eq + 1).trim();
+    if (name.isEmpty) return;
+    if (value.isEmpty) {
+      map.remove(name);
+      order.remove(name);
+      return;
+    }
+    if (!map.containsKey(name)) order.add(name);
+    map[name] = value;
+  }
+
+  for (final part in existing.split(';')) {
+    if (part.trim().isNotEmpty) put(part.trim());
+  }
+  for (final sc in setCookies) {
+    put(sc.split(';').first.trim());
+  }
+  return order.map((n) => '$n=${map[n]}').join('; ');
+}
 int i(dynamic v) => v is num ? v.toInt() : int.tryParse(s(v)) ?? 0;
 Map<String, dynamic> m(dynamic v) =>
     v is Map ? v.map((k, e) => MapEntry(k.toString(), e)) : {};
@@ -149,7 +202,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.65';
+const kAppVersion = '1.0.67';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -302,6 +355,16 @@ Future<({int status, String body})> httpFetch(
         continue;
       }
       _workingMode = _effectiveMode(mode);
+      // 合并 Set-Cookie 刷新登录/风控 Cookie 并通知持久化（仅虎扑域）
+      final host = Uri.parse(url).host;
+      final setCookies = resp.headers['set-cookie'] ?? const <String>[];
+      if (setCookies.isNotEmpty && host.endsWith('hupu.com')) {
+        final merged = mergeSetCookies(HupuApi.cookie, setCookies);
+        if (merged != HupuApi.cookie) {
+          HupuApi.cookie = merged;
+          HupuApi.onCookieChanged?.call(merged);
+        }
+      }
       return (status: resp.statusCode, body: body);
     } catch (e) {
       errors.add('$mode: $e');
@@ -358,6 +421,9 @@ Future<Uint8List> httpFetchBytes(String url) async {
 
 class HupuApi {
   static String cookie = '';
+
+  /// Cookie 被 Set-Cookie 刷新后的持久化回调（main 注入 Store 保存）。
+  static void Function(String cookie)? onCookieChanged;
 
   static Future<String> get(
     String url, {
