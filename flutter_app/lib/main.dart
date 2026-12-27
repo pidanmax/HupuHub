@@ -1269,7 +1269,13 @@ Future<List<List<int>>> pickImagesNative() async {
 
 Future<String> webLoginNative() async {
   try {
-    return await nativeChannel.invokeMethod<String>('webLogin') ?? '';
+    final raw = await nativeChannel.invokeMethod<String>('webLogin') ?? '';
+    final nl = raw.indexOf('\n');
+    if (nl > 0 &&
+        (raw.startsWith('ok\n') || raw.startsWith('timeout\n'))) {
+      return raw.substring(nl + 1);
+    }
+    return raw;
   } catch (_) {
     return '';
   }
@@ -1278,20 +1284,30 @@ Future<String> webLoginNative() async {
 /// 安卓：打开虎扑网页让数美 JS 生成 smidV2 风控 Cookie 并回带
 /// 全部 Cookie（纯 HTTP 请求执行不了 JS，拿不到该 Cookie，
 /// 这是 v1.0.67 预热无效、点亮仍被判风险的根源）。
-Future<String> refreshRiskCookieNative() async {
+Future<(String, String)> refreshRiskCookieNative() async {
   try {
-    return await nativeChannel.invokeMethod<String>('refreshCookies') ?? '';
+    final raw =
+        await nativeChannel.invokeMethod<String>('refreshCookies') ?? '';
+    final nl = raw.indexOf('\n');
+    if (nl > 0) return (raw.substring(0, nl), raw.substring(nl + 1));
+    return ('unknown', raw);
   } catch (_) {
-    return '';
+    return ('error', '');
   }
 }
 
 /// 写操作前确保风控 Cookie 在位：缺失时安卓自动网页补齐并
 /// 合并持久化；仍缺失返回 false，由调用方给明确引导。
 Future<bool> ensureRiskCookie() async {
-  if (ExtraApi.hasShumei) return true;
-  if (!Platform.isAndroid) return false;
-  final got = await refreshRiskCookieNative();
+  if (ExtraApi.hasShumei) {
+    ExtraApi.ensureBranch = '短路（smidV2长度${ExtraApi.shumeiId.length}）';
+    return true;
+  }
+  if (!Platform.isAndroid) {
+    ExtraApi.ensureBranch = '非安卓无补齐路径（smidV2长度${ExtraApi.shumeiId.length}）';
+    return false;
+  }
+  final (status, got) = await refreshRiskCookieNative();
   if (got.isNotEmpty) {
     final merged = mergeSetCookies(HupuApi.cookie, got.split(';'));
     if (merged != HupuApi.cookie) {
@@ -1300,6 +1316,8 @@ Future<bool> ensureRiskCookie() async {
       Store.save();
     }
   }
+  ExtraApi.ensureBranch =
+      '弹窗补齐 status=$status smidV2长度${ExtraApi.shumeiId.length}';
   return ExtraApi.hasShumei;
 }
 
@@ -8827,8 +8845,12 @@ class _PostPageState extends State<PostPage> {
       return;
     }
     setState(() => _liking = true);
-    if (!await ensureRiskCookie() && mounted) {
-      snack(context, kRiskCookieGuide);
+    if (!await ensureRiskCookie()) {
+      if (mounted) {
+        setState(() => _liking = false);
+        snack(context, kRiskCookieGuide);
+      }
+      return;
     }
     try {
       await ExtraApi.recommendThread(widget.post.tid, _fid, !_postLiked);
@@ -8943,14 +8965,14 @@ class _PostPageState extends State<PostPage> {
     }
     final pid = comment['pid'] ?? '';
     final on = !_liked.contains(pid);
-    if (!await ensureRiskCookie() && mounted) {
-      snack(context, kRiskCookieGuide);
+    if (!await ensureRiskCookie()) {
+      if (mounted) snack(context, kRiskCookieGuide);
+      return;
     }
     try {
       await ExtraApi.lightReply(
         widget.post.tid,
         pid,
-        comment['uid'] ?? '',
         _fid,
         on,
       );
@@ -9965,6 +9987,58 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 }
 
+
+// ---------- 诊断页（不显示 Cookie 值） ----------
+class DiagPage extends StatelessWidget {
+  const DiagPage({super.key});
+
+  String _report() {
+    final fields = <String>[];
+    for (final part in HupuApi.cookie.split(';')) {
+      final p = part.trim();
+      final eq = p.indexOf('=');
+      if (eq > 0) fields.add('${p.substring(0, eq)}:长度${p.length - eq - 1}');
+    }
+    final uid = ExtraApi.uid;
+    final masked = uid.length > 4
+        ? '${uid.substring(0, 2)}***${uid.substring(uid.length - 2)}'
+        : (uid.isEmpty ? '未登录' : '***');
+    return [
+      'HupuHub 诊断 v${Store.version}',
+      '平台:${Platform.operatingSystem}',
+      '登录uid(打码):$masked',
+      'Cookie字段:${fields.isEmpty ? '无' : fields.join(' ')}',
+      'ensure分支:${ExtraApi.ensureBranch}',
+      '最近写操作:${ExtraApi.lastWriteDiag}',
+    ].join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _report();
+    return Scaffold(
+      appBar: topBar(context, '诊断信息'),
+      body: wideCenter(
+        ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SelectableText(text),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (context.mounted) snack(context, '诊断信息已复制');
+              },
+              child: const Text('一键复制'),
+            ),
+          ],
+        ),
+        maxWidth: 880,
+      ),
+    );
+  }
+}
+
 // ---------- 设置 ----------
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -10225,6 +10299,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     Store.data['autoUpdateCheck'] = v;
                     Store.save();
                   }),
+                ),
+                ListTile(
+                  leading:
+                      const Icon(Icons.bug_report_outlined, color: Color(kRed)),
+                  title: const Text('诊断信息'),
+                  subtitle: const Text('写操作排查用，不含 Cookie 值，可一键复制'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DiagPage()),
+                  ),
                 ),
               ]),
               const SizedBox(height: 24),
