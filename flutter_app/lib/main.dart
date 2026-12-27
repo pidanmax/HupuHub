@@ -8796,6 +8796,7 @@ class _PostPageState extends State<PostPage> {
   bool _sending = false;
   bool _postLiked = false;
   bool _liking = false;
+  final Set<String> _lightingPids = {};
   String _fid = '';
   String _topicId = '';
   // 回复栏上滑隐藏、停下显现（与悬浮底栏同一套逻辑）
@@ -9009,12 +9010,15 @@ class _PostPageState extends State<PostPage> {
       return;
     }
     final pid = comment['pid'] ?? '';
+    // 同一条评论防重复提交；不同评论可连续快速点亮（原生队列串行）
+    if (pid.isEmpty || _lightingPids.contains(pid)) return;
+    _lightingPids.add(pid);
     final on = !_liked.contains(pid);
-    if (!await ensureRiskCookie()) {
-      if (mounted) snack(context, kRiskCookieGuide);
-      return;
-    }
     try {
+      if (!await ensureRiskCookie()) {
+        if (mounted) snack(context, kRiskCookieGuide);
+        return;
+      }
       await ExtraApi.lightReply(
         widget.post.tid,
         pid,
@@ -9034,6 +9038,8 @@ class _PostPageState extends State<PostPage> {
       });
     } catch (e) {
       if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
+    } finally {
+      _lightingPids.remove(pid);
     }
   }
 
