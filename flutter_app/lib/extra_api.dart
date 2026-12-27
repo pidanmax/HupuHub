@@ -34,6 +34,15 @@ class ExtraApi {
     return v.isNotEmpty ? v : cookieValue(HupuApi.cookie, 'shumei_id');
   }
 
+  static bool get hasShumei => shumeiId.isNotEmpty;
+
+  /// 写请求设备标识须与风控标识一致：网页端 deviceId 即数美
+  /// SDK 生成的 smidV2（JS 写入 Cookie，非服务器 Set-Cookie，
+  /// 纯 HTTP 预热请求拿不到）。有 smidV2 时用它，缺失才退回
+  /// 本机稳定 UUID；自造 UUID 与风控系统无对应关系，易被判风险。
+  static String get writeDeviceId =>
+      hasShumei ? shumeiId : ensureDeviceId();
+
   /// 写操作前确保风控 Cookie 在位：缺 smidV2 时先正常打开帖子页
   /// （与浏览器浏览一致），让服务器下发并经 httpFetch 合并保存。
   static Future<void> _warmUp(String url) async {
@@ -395,7 +404,7 @@ class ExtraApi {
             'topicId': topicId,
             'fid': 0,
             'shumeiId': shumeiId,
-            'deviceid': ensureDeviceId(),
+            'deviceid': writeDeviceId,
           },
           referer: 'https://bbs.hupu.com/newpost?tabkey=1',
           origin: 'https://bbs.hupu.com',
@@ -432,6 +441,14 @@ class ExtraApi {
       'quoteUser': s(quote['username'] ?? m(quote['user'])['username']),
       'quoteContent': stripHtml(s(quote['content'])),
       'quotePid': s(quote['pid']),
+      'hasLight': (o['hasLight'] == true ||
+              i(o['hasLight']) == 1 ||
+              o['isLight'] == true ||
+              i(o['isLight']) == 1 ||
+              o['lighted'] == true ||
+              i(o['has_light']) == 1)
+          ? '1'
+          : '',
       'isAuthor':
           (o['lz'] == true || i(o['is_lz']) == 1 || o['isStarter'] == true)
           ? '1'
@@ -513,7 +530,7 @@ class ExtraApi {
             'quoteId': int.tryParse(quoteId) ?? 0,
             'content': content,
             'shumeiId': shumeiId,
-            'deviceid': ensureDeviceId(),
+            'deviceid': writeDeviceId,
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
@@ -546,7 +563,8 @@ class ExtraApi {
             'tid': int.tryParse(tid) ?? 0,
             'puid': int.tryParse(puid) ?? 0,
             'fid': int.tryParse(fid2) ?? 0,
-            'deviceId': ensureDeviceId(),
+            'shumeiId': shumeiId,
+            'deviceId': writeDeviceId,
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
@@ -573,7 +591,8 @@ class ExtraApi {
             'tid': int.tryParse(tid) ?? 0,
             'fid': int.tryParse(fid2) ?? 0,
             'recommendStatus': on ? 1 : 0,
-            'deviceId': ensureDeviceId(),
+            'shumeiId': shumeiId,
+            'deviceId': writeDeviceId,
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',

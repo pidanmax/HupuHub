@@ -41,6 +41,23 @@ class MainActivity : FlutterActivity() {
                             result.error("no_picker", "无法打开图片选择器", null)
                         }
                     }
+                    "refreshCookies" -> {
+                        if (pendingResult != null) {
+                            result.error("busy", "已有操作进行中", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingResult = result
+                        pendingKind = "login"
+                        try {
+                            startActivityForResult(
+                                Intent(this, LoginActivity::class.java)
+                                    .putExtra("mode", "refresh"), 4102
+                            )
+                        } catch (e: Exception) {
+                            pendingResult = null
+                            result.error("no_login", "无法打开安全校验页", null)
+                        }
+                    }
                     "webLogin" -> {
                         if (pendingResult != null) {
                             result.error("busy", "已有操作进行中", null)
