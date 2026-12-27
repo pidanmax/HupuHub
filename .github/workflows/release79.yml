@@ -29,7 +29,7 @@ jobs:
         run: |
           set -eux
           mkdir -p assets
-          cp "$(find dl/win -name '*.zip' | head -1)" assets/HupuHub-Windows-v1.0.79.zip
+          (cd dl/win && zip -r ../../assets/HupuHub-Windows-v1.0.79.zip . -x '*.apk')
           cp "$(find dl/win -name '*.apk' | head -1)" assets/HupuHub-Android-v1.0.79.apk
           cp "$(find dl/mac -name '*.zip' | head -1)" assets/HupuHub-macOS-Universal-v1.0.79.zip
           cp "$(find dl/ios -name '*.ipa' | head -1)" assets/HupuHub-iOS-Unsigned-v1.0.79.ipa
