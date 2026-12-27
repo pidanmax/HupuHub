@@ -10269,12 +10269,13 @@ Future<void> checkForUpdate(BuildContext context,
 Future<void> _downloadAndInstall(
   BuildContext context,
   ReleaseInfo info,
-  (String, String) asset,
+  (String, ReleaseAsset) asset,
 ) async {
-  final (name, url) = asset;
+  final (name, releaseAsset) = asset;
   final dir = Directory('${Directory.systemTemp.path}/hupuhub-update');
   final dest = '${dir.path}/$name';
   final progress = ValueNotifier<double>(0);
+  final source = ValueNotifier<String>('准备中');
   var dialogOpen = true;
   unawaited(showDialog<void>(
     context: context,
@@ -10289,6 +10290,12 @@ Future<void> _downloadAndInstall(
             LinearProgressIndicator(value: v < 0 ? null : v),
             const SizedBox(height: 12),
             Text(v < 0 ? '下载中…' : '下载中 ${(v * 100).toStringAsFixed(0)}%'),
+            const SizedBox(height: 6),
+            ValueListenableBuilder<String>(
+              valueListenable: source,
+              builder: (_, src, __) => Text('下载源：$src',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
           ],
         ),
       ),
@@ -10305,7 +10312,8 @@ Future<void> _downloadAndInstall(
   ));
   File file;
   try {
-    file = await downloadAsset(url, dest, (v) => progress.value = v);
+    file = await downloadAssetMulti(releaseAsset, dest,
+        (v) => progress.value = v, (src) => source.value = src);
   } catch (e) {
     if (dialogOpen && context.mounted) Navigator.pop(context);
     if (!context.mounted) return;
