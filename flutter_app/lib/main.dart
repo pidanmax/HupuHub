@@ -9946,21 +9946,6 @@ class _ProfilePageState extends State<ProfilePage> {
                         MaterialPageRoute(builder: (_) => const NewPostPage()),
                       ),
                     ),
-                    const Divider(height: 1, indent: 56),
-                    ListTile(
-                      leading: const Icon(
-                        Icons.leaderboard_outlined,
-                        color: Color(kRed),
-                      ),
-                      title: const Text('联赛榜单'),
-                      subtitle: const Text('积分榜 / 战绩榜 / 球员榜'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const StandingsPage()),
-                      ),
-                    ),
                     if (!loggedIn) ...[
                       const Divider(height: 1, indent: 56),
                       ListTile(
