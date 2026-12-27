@@ -51,7 +51,11 @@ class MainActivity : FlutterActivity() {
                         try {
                             startActivityForResult(
                                 Intent(this, LoginActivity::class.java)
-                                    .putExtra("mode", "refresh"), 4102
+                                    .putExtra("mode", "refresh")
+                                    .putExtra(
+                                        "cookie",
+                                        call.argument<String>("cookie") ?: ""
+                                    ), 4102
                             )
                         } catch (e: Exception) {
                             pendingResult = null
