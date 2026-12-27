@@ -514,13 +514,8 @@ class ExtraApi {
     guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final imageHtml = imageUrls.map((u) => '<img src="$u" />').join();
-    final webRoot = await _webWrite('createThread', {
-      'title': title.trim(),
-      'content': content + imageHtml,
-      'topicId': '$topicId',
-    });
-    final root = webRoot ??
-        m(
+    // 回归修复：恢复原生优先（之前可用），WebView 仅在服务器明确拒绝后回退
+    var root = m(
       jsonDecode(
         await _req(
           'POST',
@@ -539,6 +534,12 @@ class ExtraApi {
       ),
     );
     _recordWrite('createThread', const {'title': '', 'content': '', 'topicId': '', 'fid': '', 'shumeiId': '', 'deviceid': ''}, root);
+    if (i(root['code']) != 1) {
+      final webRoot = await _webWrite('createThread', {
+        'title': title.trim(), 'content': content + imageHtml, 'topicId': '$topicId',
+      });
+      if (webRoot != null) root = webRoot;
+    }
     if (i(root['code']) != 1) throw _writeError(root, '发帖失败');
     return s(m(root['data'])['tid']);
   }
@@ -644,12 +645,7 @@ class ExtraApi {
     guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final (fid2, topicId2) = await _ensureMeta(tid, fid, topicId);
-    final webRoot = await _webWrite('createReply', {
-      'tid': tid, 'fid': fid2, 'topicId': topicId2,
-      'quoteId': quoteId, 'content': content,
-    });
-    final root = webRoot ??
-        m(
+    var root = m(
       jsonDecode(
         await _req(
           'POST',
@@ -669,6 +665,16 @@ class ExtraApi {
       ),
     );
     _recordWrite('createReply', const {'tid': '', 'fid': '', 'topicId': '', 'quoteId': '', 'content': '', 'shumeiId': '', 'deviceid': ''}, root);
+    if (i(root['code']) != 1 && i(root['code']) != 200) {
+      final webRoot = await _webWrite('createReply', {
+        'tid': tid, 'fid': fid2, 'topicId': topicId2,
+        'quoteId': quoteId, 'content': content,
+      });
+      if (webRoot != null) {
+        root = webRoot;
+        _recordWrite('createReplyWeb', const {'tid': '', 'fid': '', 'topicId': '', 'quoteId': '', 'content': '', 'shumeiId': '', 'deviceid': ''}, root);
+      }
+    }
     final code = i(root['code']);
     if (code != 1 && code != 200) throw _writeError(root, '回复失败');
   }
@@ -717,11 +723,7 @@ class ExtraApi {
     guardWebWrite();
     if (!loggedIn) throw Exception('请先登录');
     final (fid2, _) = await _ensureMeta(tid, fid, '1');
-    final webRoot = await _webWrite('recommend', {
-      'tid': tid, 'fid': fid2, 'recommendStatus': on ? '1' : '0',
-    });
-    final root = webRoot ??
-        m(
+    var root = m(
       jsonDecode(
         await _req(
           'POST',
@@ -737,6 +739,12 @@ class ExtraApi {
       ),
     );
     _recordWrite('recommendThread', {'tid': tid, 'fid': fid2, 'recommendStatus': on ? 1 : 0}, root);
+    if (i(root['code']) != 1 && i(root['code']) != 200) {
+      final webRoot = await _webWrite('recommend', {
+        'tid': tid, 'fid': fid2, 'recommendStatus': on ? '1' : '0',
+      });
+      if (webRoot != null) root = webRoot;
+    }
     final code = i(root['code']);
     if (code != 1 && code != 200) throw _writeError(root, '点赞失败');
   }
