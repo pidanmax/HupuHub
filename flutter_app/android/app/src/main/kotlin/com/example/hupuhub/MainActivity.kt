@@ -18,12 +18,19 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.graphics.Color
+import android.view.Gravity
+import android.content.res.Configuration
 import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingKind: String = ""
     private var hiddenWebView: WebView? = null
+    private var webWriteOverlay: FrameLayout? = null
     private var webWriteDispatched = false
     private var webWriteFinished = false
     private val handler = Handler(Looper.getMainLooper())
@@ -204,9 +211,38 @@ class MainActivity : FlutterActivity() {
         wv.settings.userAgentString =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        wv.alpha = 0f
+        // 全屏真实尺寸挂载保证 JS/fetch 不被离屏节流；
+        // 上覆不透明原生遮罩，用户只见轻量指示，绝不见网页版。
         val decor = window.decorView as ViewGroup
-        decor.addView(wv, FrameLayout.LayoutParams(1, 1))
+        decor.addView(wv, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
+        val night = (resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(if (night) Color.BLACK else Color.WHITE)
+            isClickable = true
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        box.addView(ProgressBar(this))
+        box.addView(TextView(this).apply {
+            text = "正在处理…"
+            textSize = 15f
+            setTextColor(if (night) Color.WHITE else Color.DKGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 0)
+        })
+        overlay.addView(box, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        decor.addView(overlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT))
+        webWriteOverlay = overlay
         args["cookie"]?.let { raw ->
             for (part in raw.split(";")) {
                 val pair = part.trim()
@@ -223,6 +259,13 @@ class MainActivity : FlutterActivity() {
             }
         }, "HupuBridge")
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                if (gen != webWriteGeneration || webWriteFinished) return
+                if (url == null || !url.contains("bbs.hupu.com")) return
+                if (!webWriteDispatched) waitReadyHidden(task, gen, 0)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (gen != webWriteGeneration || webWriteFinished) return
@@ -266,11 +309,23 @@ class MainActivity : FlutterActivity() {
             }
         }
         webWriteTimeout = timeout
-        handler.postDelayed(timeout, 20000)
+        handler.postDelayed(timeout, 15000)
         wv.loadUrl(url)
     }
 
     private fun waitReadyHidden(task: WebWriteTask, gen: Int, n: Int) {
+        // 已有 smidV2（Dart Cookie 注入）跳过数美等待，直接发 fetch
+        val rawCookie = task.args["cookie"] ?: ""
+        val smid = Regex("smidV2=([^;]*)").find(rawCookie)?.groupValues?.get(1) ?: ""
+        if (smid.length >= 20) {
+            if (gen == webWriteGeneration && !webWriteFinished &&
+                !webWriteDispatched) {
+                webWriteDispatched = true
+                hiddenWebView?.evaluateJavascript(
+                    WebWrite.buildJs(task.args["action"] ?: "", task.args), null)
+            }
+            return
+        }
         val wv = hiddenWebView ?: return
         if (gen != webWriteGeneration || webWriteFinished || webWriteDispatched) return
         wv.evaluateJavascript(
@@ -279,7 +334,7 @@ class MainActivity : FlutterActivity() {
         ) { v ->
             if (gen != webWriteGeneration || webWriteFinished) return@evaluateJavascript
             val len = v?.trim('"')?.toIntOrNull() ?: 0
-            if (len >= 20 || n >= 12) {
+            if (len >= 20 || n >= 8) {
                 if (!webWriteFinished && !webWriteDispatched) {
                     webWriteDispatched = true
                     hiddenWebView?.evaluateJavascript(
@@ -287,7 +342,7 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             } else {
-                handler.postDelayed({ waitReadyHidden(task, gen, n + 1) }, 500)
+                handler.postDelayed({ waitReadyHidden(task, gen, n + 1) }, 250)
             }
         }
     }
@@ -298,6 +353,10 @@ class MainActivity : FlutterActivity() {
         webWriteTimeout?.let { handler.removeCallbacks(it) }
         webWriteTimeout = null
         try {
+            webWriteOverlay?.let { ov ->
+                (ov.parent as? ViewGroup)?.removeView(ov)
+            }
+            webWriteOverlay = null
             hiddenWebView?.let { wv ->
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 wv.stopLoading()
@@ -320,6 +379,10 @@ class MainActivity : FlutterActivity() {
         webWriteTimeout?.let { handler.removeCallbacks(it) }
         webWriteTimeout = null
         try {
+            webWriteOverlay?.let { ov ->
+                (ov.parent as? ViewGroup)?.removeView(ov)
+            }
+            webWriteOverlay = null
             hiddenWebView?.let { wv ->
                 (wv.parent as? ViewGroup)?.removeView(wv)
                 wv.stopLoading()
