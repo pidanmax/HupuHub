@@ -58,6 +58,34 @@ class LoginActivity : Activity() {
         cookieManager.setAcceptThirdPartyCookies(webView, true)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
+        // 关键修复 v1.0.71：WebView 默认安卓移动 UA 访问
+        // bbs.hupu.com/{tid}-1.html 会被 307 重定向到
+        // m.hupu.com/bbs/...（真机视频移动页样式证实），
+        // 页面内相对 fetch 落到 m.hupu.com/pcmapi/... 返回
+        // 404 HTML，Dart 解析失败回退原生请求仍被判风险。
+        // 写操作/安全校验统一桌面 UA，保持 bbs 同源。
+        if (intent.getStringExtra("mode") == "webwrite" ||
+            intent.getStringExtra("mode") == "refresh"
+        ) {
+            webView.settings.userAgentString =
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/124.0.0.0 Safari/537.36"
+        }
+        // Dart 侧 Cookie（含 Set-Cookie 合并的新值）注入 WebView，
+        // 保证页面登录态与软件一致，不靠 WebView 旧 Cookie。
+        intent.getStringExtra("cookie")?.let { raw ->
+            for (part in raw.split(";")) {
+                val pair = part.trim()
+                if (pair.contains("=")) {
+                    cookieManager.setCookie(
+                        "https://bbs.hupu.com",
+                        "$pair; Domain=.hupu.com; Path=/"
+                    )
+                }
+            }
+            cookieManager.flush()
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
@@ -204,14 +232,22 @@ class LoginActivity : Activity() {
       topicId:Number(${q("topicId")})||0,fid:0,
       shumeiId:thumb(),deviceid:thumb()};
   }
+  var diag={origin:location.origin,href:location.href,
+    uaLen:ck('ua').length,uLen:ck('u').length,
+    smidLen:ck('smidV2').length,
+    shumeiLen:(body.shumei_id||body.shumeiId||'').length,
+    deviceLen:(body.deviceid||'').length,
+    puidLen:(body.puid||'').length,thumbLen:thumb().length};
   fetch(url,{method:'POST',credentials:'include',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)})
   .then(function(r){return r.text().then(function(t){
-    HupuBridge.postResult(JSON.stringify({stage:'done',http:r.status,body:t}));
+    diag.stage='done';diag.http=r.status;diag.body=t;
+    HupuBridge.postResult(JSON.stringify(diag));
   });})
   .catch(function(e){
-    HupuBridge.postResult(JSON.stringify({stage:'fetch_error',error:String(e)}));
+    diag.stage='fetch_error';diag.error=String(e);
+    HupuBridge.postResult(JSON.stringify(diag));
   });
 })();
 """
