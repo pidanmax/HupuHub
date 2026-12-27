@@ -169,7 +169,8 @@ class MainActivity : FlutterActivity() {
         } else if (requestCode == 4102 && pendingKind == "login") {
             pendingResult = null
             if (resultCode == Activity.RESULT_OK) {
-                result.success(data?.getStringExtra("cookie") ?: "")
+                val status = data?.getStringExtra("risk_status") ?: "ok"
+                result.success("$status\n" + (data?.getStringExtra("cookie") ?: ""))
             } else {
                 result.success("")
             }

@@ -74,12 +74,13 @@ class LoginActivity : Activity() {
     private fun mergedCookies(): LinkedHashMap<String, String> {
         val manager = CookieManager.getInstance()
         val merged = linkedMapOf<String, String>()
+        // 后写覆盖先写：bbs 最后，论坛域新值优先，避免 m 域旧 smidV2 覆盖
         val domains = listOf(
-            "https://hupu.com",
-            "https://bbs.hupu.com",
-            "https://my.hupu.com",
+            "https://m.hupu.com",
             "https://passport.hupu.com",
-            "https://m.hupu.com"
+            "https://my.hupu.com",
+            "https://hupu.com",
+            "https://bbs.hupu.com"
         )
         for (domain in domains) {
             val raw = manager.getCookie(domain) ?: continue
@@ -94,11 +95,14 @@ class LoginActivity : Activity() {
         return merged
     }
 
-    private fun finishWith(merged: Map<String, String>) {
+    private fun finishWith(merged: Map<String, String>, status: String = "ok") {
         if (finished) return
         finished = true
         val cookie = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
-        setResult(Activity.RESULT_OK, Intent().putExtra("cookie", cookie))
+        setResult(
+            Activity.RESULT_OK,
+            Intent().putExtra("cookie", cookie).putExtra("risk_status", status)
+        )
         finish()
     }
 
@@ -110,9 +114,11 @@ class LoginActivity : Activity() {
             if (finished) return@postDelayed
             polls++
             val merged = mergedCookies()
-            val hasRisk = !merged["smidV2"].isNullOrEmpty()
-            if (hasRisk || polls >= 20) {
-                finishWith(merged)
+            val hasRisk = (merged["smidV2"]?.length ?: 0) >= 20
+            if (hasRisk) {
+                finishWith(merged, "ok")
+            } else if (polls >= 20) {
+                finishWith(merged, "timeout")
             } else {
                 pollRisk()
             }
@@ -124,7 +130,7 @@ class LoginActivity : Activity() {
         val merged = mergedCookies()
         val u = merged["u"]
         if (u.isNullOrEmpty()) return
-        if (!merged["smidV2"].isNullOrEmpty()) {
+        if ((merged["smidV2"]?.length ?: 0) >= 20) {
             finishWith(merged)
             return
         }

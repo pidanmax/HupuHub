@@ -18,7 +18,9 @@ String friendlyError(Object e) {
     if (msg.startsWith(p)) msg = msg.substring(p.length).trim();
   }
   if (msg.contains('账号存在风险') || msg.contains('账号问题收集')) {
-    return '账号存在风险，请到官方App「更多-账号问题收集」处理后再试';
+    // 友好文案 + 保留服务器 code/internalCode 技术详情，不再丢弃
+    final detail = RegExp(r'（code=[^）]*）').firstMatch(msg)?.group(0) ?? '';
+    return '账号存在风险，请到官方App「更多-账号问题收集」处理后再试$detail';
   }
   return msg.isEmpty ? '操作失败，请稍后再试' : msg;
 }
@@ -202,7 +204,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.68';
+const kAppVersion = '1.0.69';
 
 String? _winProxy;
 bool _winProxyLoaded = false;

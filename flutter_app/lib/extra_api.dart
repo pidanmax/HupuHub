@@ -34,7 +34,8 @@ class ExtraApi {
     return v.isNotEmpty ? v : cookieValue(HupuApi.cookie, 'shumei_id');
   }
 
-  static bool get hasShumei => shumeiId.isNotEmpty;
+  // 长度门槛：旧版只判非空，残缺/过期短值假阳性短路安全校验页
+  static bool get hasShumei => shumeiId.length >= 20;
 
   /// 写请求设备标识须与风控标识一致：网页端 deviceId 即数美
   /// SDK 生成的 smidV2（JS 写入 Cookie，非服务器 Set-Cookie，
@@ -81,6 +82,27 @@ class ExtraApi {
   }
 
   static bool get loggedIn => uid.isNotEmpty;
+
+  /// 诊断记录（不含任何 Cookie 值）：最近写操作与 ensure 分支
+  static String lastWriteDiag = '无';
+  static String ensureBranch = '未执行';
+
+  static void _recordWrite(
+      String name, Map<String, Object?> body, Map<String, dynamic> root) {
+    final puidEq = body.containsKey('puid')
+        ? 'puid等于自己:${s(body['puid']) == uid}'
+        : '无puid参数';
+    var resp = jsonEncode(root);
+    if (resp.length > 600) resp = resp.substring(0, 600);
+    lastWriteDiag =
+        '$name 参数:${body.keys.join(',')} $puidEq 响应:$resp';
+  }
+
+  static Exception _writeError(Map<String, dynamic> root, String fallback) {
+    final msg = s(root['msg']).isEmpty ? fallback : s(root['msg']);
+    return Exception(
+        '$msg（code=${s(root['code'])} internalCode=${s(root['internalCode'])}）');
+  }
 
   static Future<String> _req(
     String method,
@@ -403,17 +425,16 @@ class ExtraApi {
             'content': content + imageHtml,
             'topicId': topicId,
             'fid': 0,
-            'shumeiId': shumeiId,
-            'deviceid': writeDeviceId,
+            'shumeiId': '',
+            'deviceid': '',
           },
           referer: 'https://bbs.hupu.com/newpost?tabkey=1',
           origin: 'https://bbs.hupu.com',
         ),
       ),
     );
-    if (i(root['code']) != 1) {
-      throw Exception(s(root['msg']).isEmpty ? '发帖失败' : s(root['msg']));
-    }
+    _recordWrite('createThread', const {'title': '', 'content': '', 'topicId': '', 'fid': '', 'shumeiId': '', 'deviceid': ''}, root);
+    if (i(root['code']) != 1) throw _writeError(root, '发帖失败');
     return s(m(root['data'])['tid']);
   }
 
@@ -529,24 +550,24 @@ class ExtraApi {
             'topicId': int.tryParse(topicId2) ?? 0,
             'quoteId': int.tryParse(quoteId) ?? 0,
             'content': content,
-            'shumeiId': shumeiId,
-            'deviceid': writeDeviceId,
+            'shumeiId': '',
+            'deviceid': '',
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
         ),
       ),
     );
+    _recordWrite('createReply', const {'tid': '', 'fid': '', 'topicId': '', 'quoteId': '', 'content': '', 'shumeiId': '', 'deviceid': ''}, root);
     final code = i(root['code']);
-    if (code != 1 && code != 200) {
-      throw Exception(s(root['msg']).isEmpty ? '回复失败' : s(root['msg']));
-    }
+    if (code != 1 && code != 200) throw _writeError(root, '回复失败');
   }
 
+  /// puid 必须为当前登录用户自己（公开成功实现两来源一致）；
+  /// 旧版传评论作者 uid，session 与 puid 不一致被判账号风险。
   static Future<void> lightReply(
     String tid,
     String pid,
-    String puid,
     String fid,
     bool on,
   ) async {
@@ -561,20 +582,18 @@ class ExtraApi {
           jsonBody: {
             'pid': int.tryParse(pid) ?? 0,
             'tid': int.tryParse(tid) ?? 0,
-            'puid': int.tryParse(puid) ?? 0,
+            'puid': int.tryParse(uid) ?? 0,
             'fid': int.tryParse(fid2) ?? 0,
-            'shumeiId': shumeiId,
-            'deviceId': writeDeviceId,
+            'deviceId': '',
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
         ),
       ),
     );
+    _recordWrite('lightReply', {'pid': pid, 'tid': tid, 'puid': uid, 'fid': fid2, 'deviceId': ''}, root);
     final code = i(root['code']);
-    if (code != 1 && code != 5003) {
-      throw Exception(s(root['msg']).isEmpty ? '点亮失败' : s(root['msg']));
-    }
+    if (code != 1 && code != 5003) throw _writeError(root, '点亮失败');
   }
 
   /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
@@ -591,18 +610,15 @@ class ExtraApi {
             'tid': int.tryParse(tid) ?? 0,
             'fid': int.tryParse(fid2) ?? 0,
             'recommendStatus': on ? 1 : 0,
-            'shumeiId': shumeiId,
-            'deviceId': writeDeviceId,
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
         ),
       ),
     );
+    _recordWrite('recommendThread', {'tid': tid, 'fid': fid2, 'recommendStatus': on ? 1 : 0}, root);
     final code = i(root['code']);
-    if (code != 1 && code != 200) {
-      throw Exception(s(root['msg']).isEmpty ? '点赞失败' : s(root['msg']));
-    }
+    if (code != 1 && code != 200) throw _writeError(root, '点赞失败');
   }
 
   // ---------- 联赛榜单（44 联赛，对齐 Mac LeagueFeeds/LeagueData） ----------
