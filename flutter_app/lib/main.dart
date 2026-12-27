@@ -9014,8 +9014,24 @@ class _PostPageState extends State<PostPage> {
     if (pid.isEmpty || _lightingPids.contains(pid)) return;
     _lightingPids.add(pid);
     final on = !_liked.contains(pid);
+    // 乐观更新：即时变红/计数，失败回滚
+    void apply(bool v) {
+      if (!mounted) return;
+      setState(() {
+        if (v) {
+          _liked.add(pid);
+          comment['hasLight'] = '1';
+        } else {
+          _liked.remove(pid);
+          comment['hasLight'] = '';
+        }
+        comment['lights'] = '${i(comment['lights']) + (v ? 1 : -1)}';
+      });
+    }
+    apply(on);
     try {
       if (!await ensureRiskCookie()) {
+        apply(!on);
         if (mounted) snack(context, kRiskCookieGuide);
         return;
       }
@@ -9025,18 +9041,8 @@ class _PostPageState extends State<PostPage> {
         _fid,
         on,
       );
-      if (!mounted) return;
-      setState(() {
-        if (on) {
-          _liked.add(pid);
-          comment['hasLight'] = '1';
-        } else {
-          _liked.remove(pid);
-          comment['hasLight'] = '';
-        }
-        comment['lights'] = '${i(comment['lights']) + (on ? 1 : -1)}';
-      });
     } catch (e) {
+      apply(!on);
       if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
     } finally {
       _lightingPids.remove(pid);
