@@ -10,10 +10,23 @@ import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingKind: String = ""
+    private var hiddenWebView: WebView? = null
+    private var webWriteDispatched = false
+    private var webWriteFinished = false
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -69,18 +82,11 @@ class MainActivity : FlutterActivity() {
                         }
                         pendingResult = result
                         pendingKind = "webwrite"
-                        try {
-                            val intent = Intent(this, LoginActivity::class.java)
-                                .putExtra("mode", "webwrite")
-                            val args = call.arguments as? Map<*, *>
-                            args?.forEach { (k, v) ->
-                                intent.putExtra(k.toString(), v?.toString() ?: "")
-                            }
-                            startActivityForResult(intent, 4103)
-                        } catch (e: Exception) {
-                            pendingResult = null
-                            result.error("no_login", "无法打开校验页", null)
+                        val args = mutableMapOf<String, String>()
+                        (call.arguments as? Map<*, *>)?.forEach { (k, v) ->
+                            args[k.toString()] = v?.toString() ?: ""
                         }
+                        startHiddenWebWrite(args)
                     }
                     "webLogin" -> {
                         if (pendingResult != null) {
@@ -157,6 +163,100 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+
+    // 无感写操作：当前 Activity 内 1px 透明 WebView 离屏执行，
+    // 用户停留在帖子页，不打开新页面、不闪屏。
+    private fun startHiddenWebWrite(args: Map<String, String>) {
+        webWriteDispatched = false
+        webWriteFinished = false
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        val wv = WebView(this)
+        hiddenWebView = wv
+        cm.setAcceptThirdPartyCookies(wv, true)
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        wv.settings.userAgentString =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        wv.alpha = 0f
+        val decor = window.decorView as ViewGroup
+        decor.addView(wv, FrameLayout.LayoutParams(1, 1))
+        args["cookie"]?.let { raw ->
+            for (part in raw.split(";")) {
+                val pair = part.trim()
+                if (pair.contains("=")) {
+                    cm.setCookie("https://bbs.hupu.com", "$pair; Domain=.hupu.com; Path=/")
+                }
+            }
+            cm.flush()
+        }
+        wv.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun postResult(json: String) {
+                handler.post { finishHiddenWebWrite(json) }
+            }
+        }, "HupuBridge")
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url == null || url.contains("passport.hupu.com")) return
+                if (!webWriteDispatched) waitReadyHidden(args, 0)
+            }
+        }
+        val tid = args["tid"] ?: ""
+        val url = if (args["action"] == "createThread") {
+            "https://bbs.hupu.com/newpost?tabkey=1"
+        } else {
+            "https://bbs.hupu.com/$tid-1.html"
+        }
+        wv.loadUrl(url)
+        handler.postDelayed({
+            if (!webWriteFinished) {
+                val stage = if (webWriteDispatched) "fetch_timeout" else "page_timeout"
+                finishHiddenWebWrite(
+                    JSONObject().put("stage", stage)
+                        .put("sent", webWriteDispatched).toString()
+                )
+            }
+        }, 30000)
+    }
+
+    private fun waitReadyHidden(args: Map<String, String>, n: Int) {
+        val wv = hiddenWebView ?: return
+        if (webWriteFinished || webWriteDispatched) return
+        wv.evaluateJavascript(
+            "(function(){var m=document.cookie.match(/(?:^|; )smidV2=([^;]*)/);" +
+                "return m?m[1].length:0;})()"
+        ) { v ->
+            val len = v?.trim('"')?.toIntOrNull() ?: 0
+            if (len >= 20 || n >= 12) {
+                if (!webWriteFinished && !webWriteDispatched) {
+                    webWriteDispatched = true
+                    hiddenWebView?.evaluateJavascript(
+                        WebWrite.buildJs(args["action"] ?: "", args), null
+                    )
+                }
+            } else {
+                handler.postDelayed({ waitReadyHidden(args, n + 1) }, 500)
+            }
+        }
+    }
+
+    private fun finishHiddenWebWrite(json: String) {
+        if (webWriteFinished) return
+        webWriteFinished = true
+        val result = pendingResult
+        pendingResult = null
+        pendingKind = ""
+        hiddenWebView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
+        hiddenWebView = null
+        result?.success(json)
     }
 
     @Deprecated("Deprecated in Java")

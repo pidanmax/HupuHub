@@ -158,10 +158,28 @@ class ExtraApi {
           'origin=${s(env['origin'])} uaLen=${s(env['uaLen'])} '
           'smidLen=${s(env['smidLen'])} shumeiLen=${s(env['shumeiLen'])} '
           'deviceLen=${s(env['deviceLen'])} puidLen=${s(env['puidLen'])}';
-      if (stage != 'done') return null;
+      final sent = env['sent'] == true;
+      if (stage != 'done') {
+        // fetch 已发出后绝不回退原生，避免重复提交被风控拒
+        // （真机视频：页面亮了82→83 已成功，误判后二次提交失败）。
+        if (sent || stage == 'fetch_timeout' || stage == 'fetch_error') {
+          throw Exception('写操作已提交但结果未确认（stage=$stage），请刷新查看，不要重复操作');
+        }
+        return null; // page_timeout：未发出，可回退原生
+      }
       final body = s(env['body']);
-      if (body.isEmpty) return null;
-      return m(jsonDecode(body));
+      var excerpt = body.length > 300 ? body.substring(0, 300) : body;
+      ensureBranch = '$ensureBranch body=$excerpt';
+      if (body.isEmpty) {
+        throw Exception('写操作已提交但服务器返回为空，请刷新查看，不要重复操作');
+      }
+      try {
+        return m(jsonDecode(body));
+      } catch (_) {
+        throw Exception('写操作已提交但返回无法解析：$excerpt');
+      }
+    } on Exception {
+      rethrow;
     } catch (e) {
       ensureBranch = 'WebView页面内fetch异常:$e';
       return null;
@@ -681,7 +699,7 @@ class ExtraApi {
     );
     _recordWrite('lightReply', {'pid': pid, 'tid': tid, 'puid': uid, 'fid': fid2, 'shumei_id': '', 'deviceid': '', 'deviceId': ''}, root);
     final code = i(root['code']);
-    if (code != 1 && code != 5003) throw _writeError(root, '点亮失败');
+    if (code != 1 && code != 200 && code != 5003) throw _writeError(root, '点亮失败');
   }
 
   /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
