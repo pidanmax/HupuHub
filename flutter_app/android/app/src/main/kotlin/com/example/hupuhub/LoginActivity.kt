@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -14,6 +16,9 @@ import android.widget.TextView
 class LoginActivity : Activity() {
     private lateinit var webView: WebView
     private var finished = false
+    private var waitingRisk = false
+    private var polls = 0
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,11 +61,17 @@ class LoginActivity : Activity() {
                 checkLogin()
             }
         }
-        webView.loadUrl("https://passport.hupu.com/pc/login?project=www&from=pc")
+        if (intent.getStringExtra("mode") == "refresh") {
+            title.text = "安全校验"
+            waitingRisk = true
+            webView.loadUrl("https://bbs.hupu.com/")
+            pollRisk()
+        } else {
+            webView.loadUrl("https://passport.hupu.com/pc/login?project=www&from=pc")
+        }
     }
 
-    private fun checkLogin() {
-        if (finished) return
+    private fun mergedCookies(): LinkedHashMap<String, String> {
         val manager = CookieManager.getInstance()
         val merged = linkedMapOf<String, String>()
         val domains = listOf(
@@ -80,12 +91,46 @@ class LoginActivity : Activity() {
                 }
             }
         }
-        val u = merged["u"]
-        if (u.isNullOrEmpty()) return
+        return merged
+    }
+
+    private fun finishWith(merged: Map<String, String>) {
+        if (finished) return
         finished = true
         val cookie = merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
         setResult(Activity.RESULT_OK, Intent().putExtra("cookie", cookie))
         finish()
+    }
+
+    // smidV2 是数美 JS SDK 在页面里生成的 Cookie，服务器不下发；
+    // 登录刚跳转就收 Cookie 必然缺失，写操作被判账号风险。
+    // 登录后打开论坛页等 JS 生成（最多约 10 秒）再回带全部 Cookie。
+    private fun pollRisk() {
+        handler.postDelayed({
+            if (finished) return@postDelayed
+            polls++
+            val merged = mergedCookies()
+            val hasRisk = !merged["smidV2"].isNullOrEmpty()
+            if (hasRisk || polls >= 20) {
+                finishWith(merged)
+            } else {
+                pollRisk()
+            }
+        }, 500)
+    }
+
+    private fun checkLogin() {
+        if (finished || waitingRisk) return
+        val merged = mergedCookies()
+        val u = merged["u"]
+        if (u.isNullOrEmpty()) return
+        if (!merged["smidV2"].isNullOrEmpty()) {
+            finishWith(merged)
+            return
+        }
+        waitingRisk = true
+        webView.loadUrl("https://bbs.hupu.com/")
+        pollRisk()
     }
 
     @Deprecated("Deprecated in Java")
