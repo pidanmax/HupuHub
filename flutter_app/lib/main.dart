@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'extra_api.dart';
+import 'update.dart';
 
 // ---------- 本地存储（窗口记忆/设置/收藏分组/签名/隐私/版本号） ----------
 class Store {
@@ -96,10 +97,29 @@ Future<void> main() async {
       ? 'auto'
       : s(Store.data['displayMode']);
   HupuApi.cookie = s(Store.data['cookie']);
+  // Set-Cookie 刷新（登录/风控 Cookie）后持久化，升级不丢登录态
+  HupuApi.onCookieChanged = (c) {
+    Store.data['cookie'] = c;
+    Store.save();
+  };
+  ExtraApi.deviceId = s(Store.data['deviceId']);
+  ExtraApi.onDeviceIdChanged = (id) {
+    Store.data['deviceId'] = id;
+    Store.save();
+  };
   // 图片缓存上限 256MB
   PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   runApp(const HupuHubApp());
   initWindowMemory();
+  // 启动静默检查更新（设置可关）：有新版才弹窗，失败不打扰
+  if (Store.data['autoUpdateCheck'] != false) {
+    Future<void>.delayed(const Duration(seconds: 4), () {
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        checkForUpdate(ctx, manual: false);
+      }
+    });
+  }
 }
 
 
@@ -8777,7 +8797,7 @@ class _PostPageState extends State<PostPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _liking = false);
-        snack(context, '点赞失败：$e');
+        snack(context, '点赞失败：${friendlyError(e)}');
       }
     }
   }
@@ -8893,7 +8913,7 @@ class _PostPageState extends State<PostPage> {
         }
       });
     } catch (e) {
-      if (mounted) snack(context, '点亮失败：$e');
+      if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
     }
   }
 
@@ -8937,7 +8957,7 @@ class _PostPageState extends State<PostPage> {
     } catch (e) {
       if (mounted) {
         setState(() => _sending = false);
-        snack(context, '回复失败，草稿已保留：$e');
+        snack(context, '回复失败，草稿已保留：${friendlyError(e)}');
       }
     }
   }
@@ -10132,12 +10152,330 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   trailing: Text('v${Store.version}'),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.system_update_alt,
+                      color: Color(kRed)),
+                  title: const Text('检查更新'),
+                  subtitle: Text('当前版本 v${Store.version}'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => checkForUpdate(context, manual: true),
+                ),
+                SwitchListTile(
+                  title: const Text('启动时检查更新'),
+                  subtitle: const Text('有新版时弹窗提醒，无新版不打扰'),
+                  value: Store.data['autoUpdateCheck'] != false,
+                  onChanged: (v) => setState(() {
+                    Store.data['autoUpdateCheck'] = v;
+                    Store.save();
+                  }),
+                ),
               ]),
               const SizedBox(height: 24),
             ],
           ),
           maxWidth: 880),
     );
+  }
+}
+
+
+// ---------- 软件内更新 ----------
+Future<void> _openInBrowser(BuildContext context, String url) async {
+  try {
+    if (Platform.isAndroid) {
+      await nativeChannel.invokeMethod('openUrl', {'url': url});
+      return;
+    }
+    if (Platform.isMacOS) {
+      await Process.start('open', [url]);
+      return;
+    }
+    if (Platform.isWindows) {
+      await Process.start('rundll32', ['url.dll,FileProtocolHandler', url]);
+      return;
+    }
+  } catch (_) {}
+  await Clipboard.setData(ClipboardData(text: url));
+  if (context.mounted) snack(context, '链接已复制，请到浏览器粘贴打开');
+}
+
+Future<void> checkForUpdate(BuildContext context,
+    {required bool manual}) async {
+  ReleaseInfo info;
+  try {
+    info = await fetchLatestRelease();
+  } catch (e) {
+    if (!manual || !context.mounted) return; // 静默检查失败不打扰
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('检查更新失败'),
+        content: Text('${friendlyError(e)}\n\n网络不稳时可稍后重试，或去浏览器下载。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭')),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _openInBrowser(context, kReleasesPage);
+            },
+            child: const Text('去浏览器下载'),
+          ),
+        ],
+      ),
+    );
+    return;
+  }
+  if (!context.mounted) return;
+  if (!info.isNewer) {
+    if (manual) snack(context, '已是最新版 v${Store.version}');
+    return;
+  }
+  final asset = info.platformAsset;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text('发现新版本 v${info.version}'),
+      content: SingleChildScrollView(
+        child: Text(
+          '当前版本 v${Store.version}\n\n'
+          '${info.notes.isEmpty ? '暂无更新说明' : info.notes}'
+          '${Platform.isIOS ? '\n\niOS 为未签名版，请下载后用 AltStore / SideStore 等自签更新。' : ''}',
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('关闭')),
+        TextButton(
+          onPressed: () {
+            Navigator.pop(context, false);
+            _openInBrowser(context, info.htmlUrl);
+          },
+          child: const Text('去浏览器下载'),
+        ),
+        if (asset != null && !Platform.isIOS)
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('立即更新')),
+      ],
+    ),
+  );
+  if (go != true || asset == null || !context.mounted) return;
+  await _downloadAndInstall(context, info, asset);
+}
+
+Future<void> _downloadAndInstall(
+  BuildContext context,
+  ReleaseInfo info,
+  (String, ReleaseAsset) asset,
+) async {
+  final (name, releaseAsset) = asset;
+  final dir = Directory('${Directory.systemTemp.path}/hupuhub-update');
+  final dest = '${dir.path}/$name';
+  final progress = ValueNotifier<double>(0);
+  final source = ValueNotifier<String>('准备中');
+  var dialogOpen = true;
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      title: Text('正在下载 v${info.version}'),
+      content: ValueListenableBuilder<double>(
+        valueListenable: progress,
+        builder: (_, v, __) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LinearProgressIndicator(value: v < 0 ? null : v),
+            const SizedBox(height: 12),
+            Text(v < 0 ? '下载中…' : '下载中 ${(v * 100).toStringAsFixed(0)}%'),
+            const SizedBox(height: 6),
+            ValueListenableBuilder<String>(
+              valueListenable: source,
+              builder: (_, src, __) => Text('下载源：$src',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            dialogOpen = false;
+            Navigator.pop(context);
+          },
+          child: const Text('后台继续'),
+        ),
+      ],
+    ),
+  ));
+  File file;
+  try {
+    file = await downloadAssetMulti(releaseAsset, dest,
+        (v) => progress.value = v, (src) => source.value = src);
+  } catch (e) {
+    if (dialogOpen && context.mounted) Navigator.pop(context);
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('下载失败'),
+        content: Text('${friendlyError(e)}\n\n可重试，或去浏览器下载。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('关闭')),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _openInBrowser(context, info.htmlUrl);
+            },
+            child: const Text('去浏览器下载'),
+          ),
+        ],
+      ),
+    );
+    return;
+  }
+  if (dialogOpen && context.mounted) Navigator.pop(context);
+  if (!context.mounted) return;
+
+  if (Platform.isAndroid) {
+    var result = '';
+    try {
+      result =
+          await nativeChannel.invokeMethod<String>('installApk', {
+                'path': file.path,
+              }) ??
+              '';
+    } catch (_) {}
+    if (result == 'no_permission' && context.mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('需要安装权限'),
+          content: const Text(
+              '系统需要允许 HupuHub「安装未知应用」才能拉起安装。点「去设置」开启后，回到软件再点一次检查更新即可（安装包已下载）。'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('关闭')),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                nativeChannel.invokeMethod('requestInstallPermission');
+              },
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+    } else if (result != 'ok' && context.mounted) {
+      snack(context, '无法拉起安装界面，安装包在 ${file.path}');
+    }
+    return;
+  }
+
+  if (Platform.isWindows) {
+    // 解压到临时目录，写更新器 bat：等本进程退出后覆盖并重启
+    final extractDir = Directory('${dir.path}/extract');
+    if (extractDir.existsSync()) extractDir.deleteSync(recursive: true);
+    extractDir.createSync(recursive: true);
+    final ps = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      "Expand-Archive -LiteralPath '${file.path}' -DestinationPath '${extractDir.path}' -Force",
+    ]);
+    if (ps.exitCode != 0) {
+      if (context.mounted) {
+        snack(context, '解压失败，压缩包在 ${file.path}，请手动解压替换');
+      }
+      return;
+    }
+    final exe = File(Platform.resolvedExecutable);
+    final bat = File('${dir.path}/update.bat');
+    bat.writeAsStringSync(
+      '@echo off\r\n'
+      'timeout /t 2 /nobreak >nul\r\n'
+      'xcopy /E /Y /I "${extractDir.path}\\*" "${exe.parent.path}\\" >nul\r\n'
+      'start "" "${exe.path}"\r\n',
+    );
+    if (!context.mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('下载完成'),
+        content: const Text('点「立即重启更新」后软件将关闭、替换为新版并自动重启。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('稍后')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('立即重启更新')),
+        ],
+      ),
+    );
+    if (go == true) {
+      await Process.start('cmd', ['/c', bat.path],
+          mode: ProcessStartMode.detached);
+      exit(0);
+    }
+    return;
+  }
+
+  if (Platform.isMacOS) {
+    final extractDir = Directory('${dir.path}/extract');
+    if (extractDir.existsSync()) extractDir.deleteSync(recursive: true);
+    extractDir.createSync(recursive: true);
+    final uz = await Process.run(
+        '/usr/bin/unzip', ['-o', file.path, '-d', extractDir.path]);
+    final app = extractDir
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => d.path.endsWith('.app'))
+        .firstOrNull;
+    if (uz.exitCode != 0 || app == null) {
+      if (context.mounted) {
+        snack(context, '解压失败，压缩包在 ${file.path}，请手动解压替换');
+      }
+      return;
+    }
+    // 当前 App 路径：.../HupuHub.app/Contents/MacOS/hupuhub
+    final exe = File(Platform.resolvedExecutable);
+    final currentApp = exe.parent.parent.parent.path;
+    final sh = File('${dir.path}/update.sh');
+    sh.writeAsStringSync(
+      '#!/bin/sh\n'
+      'sleep 2\n'
+      'rm -rf "$currentApp"\n'
+      'cp -R "${app.path}" "$currentApp"\n'
+      'open "$currentApp"\n',
+    );
+    if (!context.mounted) return;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('下载完成'),
+        content: const Text(
+            '点「立即重启更新」后软件将关闭、替换为新版并自动重启。若系统提示无法打开，请右键 App → 打开（ad-hoc 签名）。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('稍后')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('立即重启更新')),
+        ],
+      ),
+    );
+    if (go == true) {
+      await Process.start('/bin/sh', [sh.path],
+          mode: ProcessStartMode.detached);
+      exit(0);
+    }
+    return;
   }
 }
 
@@ -11358,7 +11696,7 @@ class _NewPostPageState extends State<NewPostPage> {
           _publishing = false;
           _status = '';
         });
-        snack(context, '发帖失败：$e');
+        snack(context, '发帖失败：${friendlyError(e)}');
       }
     }
   }
