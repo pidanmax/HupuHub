@@ -7345,7 +7345,9 @@ class UserPage extends StatefulWidget {
   final String uid;
   final String name;
   final String avatar;
-  const UserPage(this.uid, {super.key, this.name = '', this.avatar = ''});
+  final int initialTab;
+  const UserPage(this.uid,
+      {super.key, this.name = '', this.avatar = '', this.initialTab = 0});
   @override
   State<UserPage> createState() => _UserPageState();
 }
@@ -7354,7 +7356,7 @@ class _UserPageState extends State<UserPage> {
   Map<String, String> _profile = {};
   List<Post> _posts = [];
   List<Map<String, String>> _replies = [];
-  int _tab = 0;
+  late int _tab = widget.initialTab;
   bool _loading = true;
   bool _loadingMore = false;
   String _next = '';
@@ -7569,6 +7571,13 @@ class _UserPageState extends State<UserPage> {
                             },
                           ),
                         ),
+                        if ((_tab == 0 && _posts.isEmpty) ||
+                            (_tab == 1 && _replies.isEmpty))
+                          Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Center(
+                                child: Text(_tab == 0 ? '暂无发帖' : '暂无回帖')),
+                          ),
                         if (_tab == 0)
                           ..._posts.map((post) => PostCard(post))
                         else
@@ -9766,7 +9775,20 @@ class _ProfilePageState extends State<ProfilePage> {
             physics: const BouncingScrollPhysics(),
             children: [
               Card(
-                child: Padding(
+                child: InkWell(
+                  onTap: loggedIn
+                      ? () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => UserPage(
+                                ExtraApi.uid,
+                                name: _profile['name'] ?? '',
+                                avatar: _profile['avatar'] ?? '',
+                              ),
+                            ),
+                          )
+                      : null,
+                  child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
                   child: Row(
                     children: [
@@ -9817,6 +9839,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ],
                   ),
+                  ),
                 ),
               ),
               Card(
@@ -9857,6 +9880,58 @@ class _ProfilePageState extends State<ProfilePage> {
                               builder: (_) => const HistoryPage()),
                         );
                         if (mounted) setState(() {});
+                      },
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      leading: const Icon(Icons.article_outlined,
+                          color: Color(kRed)),
+                      title: const Text('我的发帖'),
+                      subtitle: Text(
+                          (_profile['posts'] ?? '').isEmpty
+                              ? '我发布的帖子'
+                              : '共 ${_profile['posts']} 篇'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (!loggedIn) {
+                          snack(context, '请先登录');
+                          return;
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => UserPage(ExtraApi.uid,
+                                name: _profile['name'] ?? '',
+                                avatar: _profile['avatar'] ?? '',
+                                initialTab: 0),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1, indent: 56),
+                    ListTile(
+                      leading: const Icon(Icons.forum_outlined,
+                          color: Color(kRed)),
+                      title: const Text('我的回帖'),
+                      subtitle: Text(
+                          (_profile['replies'] ?? '').isEmpty
+                              ? '我回复的帖子'
+                              : '共 ${_profile['replies']} 条'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (!loggedIn) {
+                          snack(context, '请先登录');
+                          return;
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => UserPage(ExtraApi.uid,
+                                name: _profile['name'] ?? '',
+                                avatar: _profile['avatar'] ?? '',
+                                initialTab: 1),
+                          ),
+                        );
                       },
                     ),
                     const Divider(height: 1, indent: 56),
