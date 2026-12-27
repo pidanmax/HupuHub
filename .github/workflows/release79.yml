@@ -1,0 +1,63 @@
+name: Release v1.0.79
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release79.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WIN_RUN: '52083770174'
+      MAC_RUN: '52086512170'
+      IOS_RUN: '52086545435'
+    steps:
+      - name: Download artifacts from build runs
+        run: |
+          set -eux
+          mkdir -p dl/win dl/mac dl/ios
+          gh run download "$WIN_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Windows-Flutter -D dl/win
+          gh run download "$WIN_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Android -D dl/win
+          gh run download "$MAC_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Flutter-Mac-Private -D dl/mac
+          gh run download "$IOS_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-iOS-Unsigned -D dl/ios
+          find dl -type f -exec ls -lh {} \;
+      - name: Prepare release assets
+        run: |
+          set -eux
+          mkdir -p assets
+          cp "$(find dl/win -name '*.zip' | head -1)" assets/HupuHub-Windows-v1.0.79.zip
+          cp "$(find dl/win -name '*.apk' | head -1)" assets/HupuHub-Android-v1.0.79.apk
+          cp "$(find dl/mac -name '*.zip' | head -1)" assets/HupuHub-macOS-Universal-v1.0.79.zip
+          cp "$(find dl/ios -name '*.ipa' | head -1)" assets/HupuHub-iOS-Unsigned-v1.0.79.ipa
+          ls -lh assets
+          test "$(ls assets | wc -l)" -eq 4
+      - name: Create release v1.0.79
+        run: |
+          set -eux
+          cat > notes.md <<'EOF'
+          ## HupuHub v1.0.79
+
+          - 我的主队频道（频道条第一位、选队多选、队徽胶囊切换）
+          - 详情点赞计数修复
+          - 正文空白收紧
+          - 大字体元信息重叠修复
+          - 点亮改为本地动画不提交服务器
+          - 回复恢复原生优先
+
+          ### 下载
+          - **Windows**: `HupuHub-Windows-v1.0.79.zip`
+          - **macOS (Universal: Apple Silicon + Intel)**: `HupuHub-macOS-Universal-v1.0.79.zip`
+          - **Android**: `HupuHub-Android-v1.0.79.apk`
+          - **iOS（未签名，需自签）**: `HupuHub-iOS-Unsigned-v1.0.79.ipa`
+          EOF
+          if gh release view v1.0.79 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.0.79 assets/* -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit v1.0.79 -R "$GITHUB_REPOSITORY" --latest --notes-file notes.md
+          else
+            gh release create v1.0.79 assets/* -R "$GITHUB_REPOSITORY" --title "HupuHub v1.0.79" --latest --notes-file notes.md
+          fi
+          gh release view v1.0.79 -R "$GITHUB_REPOSITORY"
