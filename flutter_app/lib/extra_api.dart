@@ -164,7 +164,7 @@ class ExtraApi {
         // fetch 已发出后绝不回退原生，避免重复提交被风控拒
         // （真机视频：页面亮了82→83 已成功，误判后二次提交失败）。
         if (sent || stage == 'fetch_timeout' || stage == 'fetch_error') {
-          throw Exception('写操作已提交但结果未确认（stage=$stage），请刷新查看，不要重复操作');
+          throw Exception('已提交但结果未确认，请刷新查看，不要重复操作');
         }
         return null; // page_timeout：未发出，可回退原生
       }
