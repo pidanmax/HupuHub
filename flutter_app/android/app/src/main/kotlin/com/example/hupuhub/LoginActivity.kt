@@ -232,7 +232,7 @@ class LoginActivity : Activity() {
       topicId:Number(${q("topicId")})||0,fid:0,
       shumeiId:thumb(),deviceid:thumb()};
   }
-  var diag={origin:location.origin,href:location.href,
+  var diag={sent:true,origin:location.origin,href:location.href,
     uaLen:ck('ua').length,uLen:ck('u').length,
     smidLen:ck('smidV2').length,
     shumeiLen:(body.shumei_id||body.shumeiId||'').length,
