@@ -9467,7 +9467,7 @@ class _PostPageState extends State<PostPage> {
                                     s(d['content']),
                                     style: const TextStyle(
                                       fontSize: 16,
-                                      height: 1.65,
+                                      height: 1.55,
                                     ),
                                   ),
                                   for (final img in (d['images'] as List))
