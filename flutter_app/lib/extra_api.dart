@@ -1,6 +1,7 @@
 // 补齐功能接口：发帖/图片上传/消息中心/回复/榜单/球队专区（对齐 Mac 版）
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'api.dart';
 import 'crypto.dart';
@@ -9,6 +10,55 @@ const _desktopUA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 class ExtraApi {
+  /// 本机稳定设备标识：首次生成后由 main 持久化到 Store，
+  /// 后续写请求统一携带（旧版 deviceId/shumeiId 恒为空字符串，
+  /// 与正常浏览器请求不一致，易触发风控）。
+  static String deviceId = '';
+  static void Function(String id)? onDeviceIdChanged;
+
+  static String ensureDeviceId() {
+    if (deviceId.isNotEmpty) return deviceId;
+    final r = Random.secure();
+    String hex(int n) =>
+        List.generate(n, (_) => r.nextInt(16).toRadixString(16)).join();
+    deviceId =
+        '${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[r.nextInt(4)]}${hex(3)}-${hex(12)}';
+    onDeviceIdChanged?.call(deviceId);
+    return deviceId;
+  }
+
+  /// 数美风控标识：取登录/浏览过程中服务器下发的 smidV2 Cookie，
+  /// 没有就留空（不伪造）。
+  static String get shumeiId {
+    final v = cookieValue(HupuApi.cookie, 'smidV2');
+    return v.isNotEmpty ? v : cookieValue(HupuApi.cookie, 'shumei_id');
+  }
+
+  /// 写操作前确保风控 Cookie 在位：缺 smidV2 时先正常打开帖子页
+  /// （与浏览器浏览一致），让服务器下发并经 httpFetch 合并保存。
+  static Future<void> _warmUp(String url) async {
+    if (shumeiId.isNotEmpty) return;
+    try {
+      await _req('GET', url, referer: 'https://bbs.hupu.com/');
+    } catch (_) {}
+  }
+
+  /// fid/topicId 缺失时回源帖子页补齐（旧版页面 meta 异步未到就
+  /// 点亮会发出 fid=0 的残缺请求）。
+  static Future<(String, String)> _ensureMeta(
+    String tid,
+    String fid,
+    String topicId,
+  ) async {
+    if (fid.isNotEmpty && fid != '0' && topicId.isNotEmpty && topicId != '0') {
+      return (fid, topicId);
+    }
+    final (f, t) = await postMeta(tid);
+    return (
+      (fid.isEmpty || fid == '0') ? f : fid,
+      (topicId.isEmpty || topicId == '0') ? t : topicId,
+    );
+  }
 
   static String get uid {
     for (final part in HupuApi.cookie.split(';')) {
@@ -37,7 +87,12 @@ class ExtraApi {
       url,
       headers: {
         'User-Agent': _desktopUA,
+        'Accept': 'application/json, text/plain, */*',
         'Accept-Language': 'zh-CN,zh;q=0.9',
+        'sec-ch-ua':
+            '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"macOS"',
         'Referer': referer,
         if (origin != null) 'Origin': origin,
         if (HupuApi.cookie.isNotEmpty) 'Cookie': HupuApi.cookie,
@@ -327,6 +382,7 @@ class ExtraApi {
     List<String> imageUrls,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
+    await _warmUp('https://bbs.hupu.com/newpost?tabkey=1');
     final imageHtml = imageUrls.map((u) => '<img src="$u" />').join();
     final root = m(
       jsonDecode(
@@ -338,6 +394,8 @@ class ExtraApi {
             'content': content + imageHtml,
             'topicId': topicId,
             'fid': 0,
+            'shumeiId': shumeiId,
+            'deviceid': ensureDeviceId(),
           },
           referer: 'https://bbs.hupu.com/newpost?tabkey=1',
           origin: 'https://bbs.hupu.com',
@@ -441,6 +499,8 @@ class ExtraApi {
     String content,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
+    await _warmUp('https://bbs.hupu.com/$tid.html');
+    final (fid2, topicId2) = await _ensureMeta(tid, fid, topicId);
     final root = m(
       jsonDecode(
         await _req(
@@ -448,12 +508,12 @@ class ExtraApi {
           'https://bbs.hupu.com/pcmapi/pc/bbs/v1/createReply',
           jsonBody: {
             'tid': int.tryParse(tid) ?? 0,
-            'fid': int.tryParse(fid) ?? 0,
-            'topicId': int.tryParse(topicId) ?? 0,
+            'fid': int.tryParse(fid2) ?? 0,
+            'topicId': int.tryParse(topicId2) ?? 0,
             'quoteId': int.tryParse(quoteId) ?? 0,
             'content': content,
-            'shumeiId': '',
-            'deviceid': '',
+            'shumeiId': shumeiId,
+            'deviceid': ensureDeviceId(),
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
@@ -474,6 +534,8 @@ class ExtraApi {
     bool on,
   ) async {
     if (!loggedIn) throw Exception('请先登录');
+    await _warmUp('https://bbs.hupu.com/$tid.html');
+    final (fid2, _) = await _ensureMeta(tid, fid, '1');
     final root = m(
       jsonDecode(
         await _req(
@@ -483,8 +545,8 @@ class ExtraApi {
             'pid': int.tryParse(pid) ?? 0,
             'tid': int.tryParse(tid) ?? 0,
             'puid': int.tryParse(puid) ?? 0,
-            'fid': int.tryParse(fid) ?? 0,
-            'deviceId': '',
+            'fid': int.tryParse(fid2) ?? 0,
+            'deviceId': ensureDeviceId(),
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',
@@ -500,6 +562,8 @@ class ExtraApi {
   /// 帖子点赞（推荐/取消推荐，对齐 Mac 版 recommendThread）
   static Future<void> recommendThread(String tid, String fid, bool on) async {
     if (!loggedIn) throw Exception('请先登录');
+    await _warmUp('https://bbs.hupu.com/$tid.html');
+    final (fid2, _) = await _ensureMeta(tid, fid, '1');
     final root = m(
       jsonDecode(
         await _req(
@@ -507,8 +571,9 @@ class ExtraApi {
           'https://bbs.hupu.com/pcmapi/pc/bbs/v1/thread/recommend',
           jsonBody: {
             'tid': int.tryParse(tid) ?? 0,
-            'fid': int.tryParse(fid) ?? 0,
+            'fid': int.tryParse(fid2) ?? 0,
             'recommendStatus': on ? 1 : 0,
+            'deviceId': ensureDeviceId(),
           },
           referer: 'https://bbs.hupu.com/$tid.html',
           origin: 'https://bbs.hupu.com',

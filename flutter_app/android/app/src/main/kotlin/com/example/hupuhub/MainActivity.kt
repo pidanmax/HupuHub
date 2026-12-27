@@ -3,6 +3,10 @@ package com.example.hupuhub
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -51,6 +55,62 @@ class MainActivity : FlutterActivity() {
                         } catch (e: Exception) {
                             pendingResult = null
                             result.error("no_login", "无法打开登录页", null)
+                        }
+                    }
+                    "openUrl" -> {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(call.argument<String>("url") ?: "")
+                                )
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "installApk" -> {
+                        // Android 8+ 需「安装未知应用」授权，未授权回 no_permission 引导
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                            !packageManager.canRequestPackageInstalls()
+                        ) {
+                            result.success("no_permission")
+                        } else {
+                            try {
+                                val file = File(call.argument<String>("path") ?: "")
+                                val uri = FileProvider.getUriForFile(
+                                    this, "$packageName.fileprovider", file
+                                )
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(
+                                            uri,
+                                            "application/vnd.android.package-archive"
+                                        )
+                                        addFlags(
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                Intent.FLAG_ACTIVITY_NEW_TASK
+                                        )
+                                    }
+                                )
+                                result.success("ok")
+                            } catch (e: Exception) {
+                                result.success("error")
+                            }
+                        }
+                    }
+                    "requestInstallPermission" -> {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
                         }
                     }
                     else -> result.notImplemented()
