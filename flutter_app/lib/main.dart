@@ -8796,7 +8796,8 @@ class _PostPageState extends State<PostPage> {
   bool _sending = false;
   bool _postLiked = false;
   bool _liking = false;
-  final Set<String> _lightingPids = {};
+  String _pulsePid = '';
+  Timer? _pulseTimer;
   String _fid = '';
   String _topicId = '';
   // 回复栏上滑隐藏、停下显现（与悬浮底栏同一套逻辑）
@@ -8828,6 +8829,7 @@ class _PostPageState extends State<PostPage> {
   @override
   void dispose() {
     _barTimer?.cancel();
+    _pulseTimer?.cancel();
     _barVisible.dispose();
     _postScroll.dispose();
     _replyFocus.dispose();
@@ -8936,9 +8938,7 @@ class _PostPageState extends State<PostPage> {
       setState(() {
         _detail = d;
         _comments = comments;
-        for (final c in comments) {
-          if (c['hasLight'] == '1') _liked.add(c['pid'] ?? '');
-        }
+        _applyLocalLights(comments);
         _commentPage = 1;
         _hasMoreComments = comments.length >= 10;
       });
@@ -8970,6 +8970,7 @@ class _PostPageState extends State<PostPage> {
       if (!mounted) return;
       final seen = _comments.map((c) => c['pid']).toSet();
       final more = page.where((c) => seen.add(c['pid'])).toList();
+      _applyLocalLights(more);
       setState(() {
         _comments = [..._comments, ...more];
         _hasMoreComments = hasMore && more.isNotEmpty;
@@ -9003,50 +9004,63 @@ class _PostPageState extends State<PostPage> {
     }
   }
 
-  Future<void> _toggleLike(Map<String, String> comment) async {
-    if (!guardWebWriteUi(context)) return;
-    if (!ExtraApi.loggedIn) {
-      snack(context, '请先登录');
-      return;
-    }
-    final pid = comment['pid'] ?? '';
-    // 同一条评论防重复提交；不同评论可连续快速点亮（原生队列串行）
-    if (pid.isEmpty || _lightingPids.contains(pid)) return;
-    _lightingPids.add(pid);
-    final on = !_liked.contains(pid);
-    // 乐观更新：即时变红/计数，失败回滚
-    void apply(bool v) {
-      if (!mounted) return;
-      setState(() {
-        if (v) {
-          _liked.add(pid);
-          comment['hasLight'] = '1';
-        } else {
-          _liked.remove(pid);
-          comment['hasLight'] = '';
-        }
-        comment['lights'] = '${i(comment['lights']) + (v ? 1 : -1)}';
-      });
-    }
-    apply(on);
-    try {
-      if (!await ensureRiskCookie()) {
-        apply(!on);
-        if (mounted) snack(context, kRiskCookieGuide);
-        return;
+  // 点亮已放弃服务器提交（用户决定）：纯本地变红动画+计数+持久化，
+  // 不发写请求、不打开 WebView、无遮罩无等待。
+  Map<String, dynamic> get _localLights {
+    final v = Store.data['localLights'];
+    if (v is Map) return v.cast<String, dynamic>();
+    final m = <String, dynamic>{};
+    Store.data['localLights'] = m;
+    return m;
+  }
+
+  // 刷新/分页加载后把本地点亮状态叠加到服务器数据上
+  void _applyLocalLights(List<Map<String, String>> comments) {
+    final local = _localLights;
+    for (final c in comments) {
+      final pid = c['pid'] ?? '';
+      if (pid.isEmpty) continue;
+      final serverOn = c['hasLight'] == '1';
+      final localOn = local.containsKey(pid) ? local[pid] == '1' : serverOn;
+      if (localOn != serverOn) {
+        c['lights'] = '${i(c['lights']) + (localOn ? 1 : -1)}';
       }
-      await ExtraApi.lightReply(
-        widget.post.tid,
-        pid,
-        _fid,
-        on,
-      );
-    } catch (e) {
-      apply(!on);
-      if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
-    } finally {
-      _lightingPids.remove(pid);
+      c['hasLight'] = localOn ? '1' : '';
+      if (localOn) {
+        _liked.add(pid);
+      } else {
+        _liked.remove(pid);
+      }
     }
+  }
+
+  void _toggleLike(Map<String, String> comment) {
+    final pid = comment['pid'] ?? '';
+    if (pid.isEmpty) return;
+    final on = !_liked.contains(pid);
+    setState(() {
+      if (on) {
+        _liked.add(pid);
+        comment['hasLight'] = '1';
+      } else {
+        _liked.remove(pid);
+        comment['hasLight'] = '';
+      }
+      final n = i(comment['lights']) + (on ? 1 : -1);
+      comment['lights'] = '${n < 0 ? 0 : n}';
+      _pulsePid = pid;
+    });
+    final local = _localLights;
+    local.remove(pid);
+    local[pid] = on ? '1' : '0';
+    while (local.length > 2000) {
+      local.remove(local.keys.first);
+    }
+    Store.save();
+    _pulseTimer?.cancel();
+    _pulseTimer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _pulsePid = '');
+    });
   }
 
   Future<void> _sendReply() async {
@@ -9234,7 +9248,11 @@ class _PostPageState extends State<PostPage> {
               children: [
                 InkWell(
                   onTap: () => _toggleLike(c),
-                  child: Row(
+                  child: AnimatedScale(
+                    scale: _pulsePid == pid ? 1.35 : 1.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutBack,
+                    child: Row(
                     children: [
                       Icon(
                         _liked.contains(pid)
@@ -9256,6 +9274,7 @@ class _PostPageState extends State<PostPage> {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 18),
