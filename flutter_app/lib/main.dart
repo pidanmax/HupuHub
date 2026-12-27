@@ -2425,6 +2425,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
 
 // ---------- 首页 ----------
 const _channels = [
+  ('myteam', '我的主队', ''),
   ('hot', '热榜', ''),
   ('recommend', '推荐', ''),
   ('nba', 'NBA', 'nba'),
@@ -2443,6 +2444,7 @@ const _channels = [
   ('ai', 'AI工坊', 'ai'),
 ];
 const _defaultChannelIds = [
+  'myteam',
   'hot',
   'recommend',
   'nba',
@@ -2457,7 +2459,7 @@ const _defaultChannelIds = [
   'digital',
   'games',
 ];
-const _coreChannelIds = {'hot', 'recommend', 'nba'};
+const _coreChannelIds = {'myteam', 'hot', 'recommend', 'nba'};
 
 /// 频道顺序/显隐（本地保存，频道管理页维护）
 List<(String, String, String)> visibleChannels() {
@@ -2480,9 +2482,12 @@ List<(String, String, String)> visibleChannels() {
       )
       .map((id) => byId[id]!)
       .toList();
-  return result.isEmpty
+  final list = result.isEmpty
       ? _defaultChannelIds.map((id) => byId[id]!).toList()
       : result;
+  // 我的主队固定频道条第一位（用户批准排版），不受频道管理顺序影响
+  list.removeWhere((c) => c.$1 == 'myteam');
+  return [byId['myteam']!, ...list];
 }
 
 const _channelTag = {
@@ -2505,6 +2510,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _ch = 2; // 默认 NBA
+  int _myTeamIdx = 0;
   List<(String, String, String)> get _chs => visibleChannels();
   List<Post> _posts = [];
   List<MatchItem> _matches = [];
@@ -2587,6 +2593,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
+      case 'myteam':
+        final teams = myTeams();
+        if (teams.isEmpty) return <Post>[];
+        final team = teams[_myTeamIdx.clamp(0, teams.length - 1)];
+        return myTeamNews(team, page: preCount ~/ 20 + 1);
       case 'hot':
         // 热榜 SSR 恒 30 条无分页，旧实现分页混入 NBA 资讯冒充热榜
         return preCount == 0 ? HupuApi.hot() : Future.value(<Post>[]);
@@ -2691,6 +2702,90 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Widget _myTeamBar(BuildContext context) {
+    final teams = myTeams();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        children: [
+          for (var i = 0; i < teams.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                avatar: teams[i]['logo']!.isEmpty
+                    ? null
+                    : CircleAvatar(
+                        backgroundImage: NetImageProvider(teams[i]['logo']!),
+                        backgroundColor: Colors.transparent,
+                      ),
+                label: Text(teams[i]['name']!),
+                selected: i == _myTeamIdx.clamp(0, teams.length - 1),
+                selectedColor: const Color(kRed),
+                labelStyle: TextStyle(
+                  color: i == _myTeamIdx.clamp(0, teams.length - 1)
+                      ? Colors.white
+                      : (dark ? Colors.white70 : Colors.black87),
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: (_) {
+                  setState(() => _myTeamIdx = i);
+                  _load();
+                },
+              ),
+            ),
+          ActionChip(
+            avatar: const Icon(Icons.add, size: 16),
+            label: const Text('选主队'),
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MyTeamPickPage()),
+              );
+              if (mounted) {
+                setState(() => _myTeamIdx = 0);
+                _load();
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _myTeamGuide(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sports_basketball,
+                  size: 48, color: Color(kRed)),
+              const SizedBox(height: 16),
+              const Text('还没有选择主队',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              const Text('选好后这里只显示主队相关新闻，篮球足球都可多选',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const MyTeamPickPage()),
+                  );
+                  if (mounted) _load();
+                },
+                child: const Text('去选主队'),
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2740,6 +2835,8 @@ class _HomePageState extends State<HomePage> {
             onDoubleTapSelected: _load,
             onTap: _switchChannel,
           ),
+          if (_chs[_ch.clamp(0, _chs.length - 1)].$1 == 'myteam')
+            _myTeamBar(context),
           if (_matches.isNotEmpty)
             // 赛程栏只在列表最顶端出现，上滑隐藏、停下不弹出
             Builder(
@@ -2843,7 +2940,11 @@ class _HomePageState extends State<HomePage> {
                   : _error != null
                       ? errorRetry(_error!, _load)
                       : _posts.isEmpty
-                          ? errorRetry('该频道暂无内容', _load)
+                          ? (_chs[_ch.clamp(0, _chs.length - 1)].$1 ==
+                                      'myteam' &&
+                                  myTeams().isEmpty
+                              ? _myTeamGuide(context)
+                              : errorRetry('该频道暂无内容', _load))
                           : RefreshIndicator(
                               onRefresh: _load,
                               color: const Color(kRed),
@@ -10397,6 +10498,25 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ]),
+              _section('我的主队', [
+                ListTile(
+                  leading: const Icon(Icons.sports_basketball,
+                      color: Color(kRed)),
+                  title: const Text('选择主队'),
+                  subtitle: Text(myTeams().isEmpty
+                      ? '未选择，首页「我的主队」频道显示选队引导'
+                      : myTeams().map((e) => e['name']).join('、')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const MyTeamPickPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ]),
               _section('账号安全', [
                 SwitchListTile(
                   title: const Text('允许网页写操作（有风控风险）'),
@@ -12398,4 +12518,197 @@ class _HotMapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HotMapPainter old) => old.zones != zones;
+}
+
+
+// ---------- 我的主队 ----------
+/// 已选主队：[{name, league, teamId, logo}]，本地持久化
+List<Map<String, String>> myTeams() {
+  final raw = Store.data['myTeams'];
+  if (raw is! List) return [];
+  return raw
+      .whereType<Map>()
+      .map((e) => {
+            'name': '${e['name'] ?? ''}',
+            'league': '${e['league'] ?? ''}',
+            'teamId': '${e['teamId'] ?? ''}',
+            'logo': '${e['logo'] ?? ''}',
+          })
+      .where((e) => e['name']!.isNotEmpty)
+      .toList();
+}
+
+void saveMyTeams(List<Map<String, String>> teams) {
+  Store.data['myTeams'] = teams;
+  Store.save();
+}
+
+/// 主队新闻：篮球走球队专区 newData，足球/无 teamId 走关键词搜索
+Future<List<Post>> myTeamNews(Map<String, String> team,
+    {int page = 1}) async {
+  final league = team['league'] ?? '';
+  final teamId = team['teamId'] ?? '';
+  if ((league == 'nba' || league == 'cba') && teamId.isNotEmpty) {
+    if (page > 1) return <Post>[];
+    try {
+      final entry = await ExtraApi.teamEntry(league, teamId);
+      final news = (entry['news'] as List?)?.cast<Post>() ?? <Post>[];
+      if (news.isNotEmpty) return news;
+    } catch (_) {}
+  }
+  return HupuApi.search(team['name'] ?? '', page: page);
+}
+
+class MyTeamPickPage extends StatefulWidget {
+  const MyTeamPickPage({super.key});
+  @override
+  State<MyTeamPickPage> createState() => _MyTeamPickPageState();
+}
+
+class _MyTeamPickPageState extends State<MyTeamPickPage> {
+  // (leagueId, 名称, dataId) 与 ExtraApi.leagues 对齐
+  static const _leagues = [
+    ('nba', 'NBA', 0),
+    ('cba', 'CBA', 235),
+    ('epl', '英超', 1),
+    ('spain', '西甲', 3),
+    ('italy', '意甲', 2),
+    ('germany', '德甲', 4),
+    ('france', '法甲', 10),
+  ];
+  final Map<String, List<Map<String, String>>> _teams = {};
+  final Map<String, Object> _errors = {};
+  late List<Map<String, String>> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = myTeams();
+    for (final (id, label, dataId) in _leagues) {
+      _loadLeague(id, label, dataId);
+    }
+  }
+
+  Future<void> _loadLeague(String id, String label, int dataId) async {
+    try {
+      final st = await ExtraApi.standings(id, label, dataId);
+      final seen = <String>{};
+      final rows = <Map<String, String>>[];
+      for (final g in l(st['groups'])) {
+        for (final r in l(m(g)['rows'])) {
+          final row = m(r);
+          final name = s(row['name']).trim();
+          if (name.isEmpty || !seen.add(name)) continue;
+          var teamId = s(row['teamId']);
+          if (teamId.isEmpty && (id == 'nba' || id == 'cba')) {
+            teamId = ExtraApi.resolveTeam(name, id)?.$2 ?? '';
+          }
+          rows.add({
+            'name': name,
+            'league': id,
+            'teamId': teamId,
+            'logo': s(row['logo']),
+          });
+        }
+      }
+      if (mounted) setState(() => _teams[id] = rows);
+    } catch (e) {
+      if (mounted) setState(() => _errors[id] = e);
+    }
+  }
+
+  bool _isSel(Map<String, String> t) => _selected.any(
+      (e) => e['name'] == t['name'] && e['league'] == t['league']);
+
+  void _toggle(Map<String, String> t) {
+    setState(() {
+      if (_isSel(t)) {
+        _selected.removeWhere(
+            (e) => e['name'] == t['name'] && e['league'] == t['league']);
+      } else {
+        _selected = [..._selected, t];
+      }
+    });
+    saveMyTeams(_selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar(context, '选择主队'),
+      body: wideCenter(
+        ListView(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                _selected.isEmpty
+                    ? '可多选，选好后首页「我的主队」只看主队新闻'
+                    : '已选：${_selected.map((e) => e['name']).join('、')}',
+              ),
+            ),
+            for (final (id, label, dataId) in _leagues) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              if (_errors.containsKey(id))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(children: [
+                    const Expanded(child: Text('球队列表加载失败')),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _errors.remove(id));
+                        _loadLeague(id, label, dataId);
+                      },
+                      child: const Text('重试'),
+                    ),
+                  ]),
+                )
+              else if (!_teams.containsKey(id))
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: LinearProgressIndicator(),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final t in _teams[id]!)
+                        FilterChip(
+                          avatar: t['logo']!.isEmpty
+                              ? null
+                              : CircleAvatar(
+                                  backgroundImage:
+                                      NetImageProvider(t['logo']!),
+                                  backgroundColor: Colors.transparent,
+                                ),
+                          label: Text(t['name']!),
+                          selected: _isSel(t),
+                          selectedColor: const Color(kRed),
+                          labelStyle: TextStyle(
+                            color: _isSel(t) ? Colors.white : null,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          checkmarkColor: Colors.white,
+                          onSelected: (_) => _toggle(t),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 24),
+          ],
+        ),
+        maxWidth: 880,
+      ),
+    );
+  }
 }
