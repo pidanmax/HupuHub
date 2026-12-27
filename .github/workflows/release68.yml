@@ -1,0 +1,51 @@
+name: Publish v1.0.68
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release68.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts from build runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dl/android dl/windows dl/mac dl/ios out
+          gh run download 52043121174 -R pidanmax/HupuHub -n HupuHub-Android -D dl/android
+          gh run download 52043121174 -R pidanmax/HupuHub -n HupuHub-Windows-Flutter -D dl/windows
+          gh run download 52043938433 -R pidanmax/HupuHub -n HupuHub-Flutter-Mac-Private -D dl/mac
+          gh run download 52043967605 -R pidanmax/HupuHub -n HupuHub-iOS-Unsigned -D dl/ios
+          find dl -type f | sort
+          cp "$(find dl/android -name '*.apk' | head -1)" out/HupuHub-Android-v1.0.68.apk
+          cp "$(find dl/windows -name '*.zip' | head -1)" out/HupuHub-Windows-v1.0.68.zip
+          cp "$(find dl/mac -name '*.zip' | head -1)" out/HupuHub-Mac-v1.0.68.zip
+          cp "$(find dl/ios -name '*.ipa' | head -1)" out/HupuHub-iOS-v1.0.68.ipa
+          ls -lh out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cat > notes.md <<'EOF'
+          # HupuHub v1.0.68 — 点亮风控深挖修复 + 点亮状态颜色修正
+
+          ## 修复
+          - **点亮仍被判「账号存在风险」**：深挖根源是数美风控 Cookie（smidV2）由网页 JS 生成、服务器不下发，旧版登录刚跳转就收 Cookie 必然缺失，v1.0.67 的纯 HTTP 预热也执行不了 JS 拿不到。本版：安卓网页登录后自动打开论坛页等安全校验 Cookie 生成再回带；已登录但缺该 Cookie 时，点亮/点赞前自动打开安全校验页补齐并保存，不用反复重新登录。写请求补齐 shumeiId，设备标识与风控标识统一（不再用自造 UUID 冒充设备标识）。
+          - **没点亮显示红色**：评论「亮了」与评分点赞颜色写死红色，且接口已点亮标记未读。本版未点亮灰色、已点亮虎扑红，点亮成功即时变红、取消恢复，状态未知按未点亮显示；用户回复/历史里的亮数改为灰色计数。
+
+          ## 下载
+          - Android：HupuHub-Android-v1.0.68.apk（arm64；v1.0.66 起新签名，覆盖升级；更旧版本须先卸载重装一次）
+          - Windows：HupuHub-Windows-v1.0.68.zip（解压运行 hupuhub.exe；缺运行库请装微软 VC++ 2015–2022 x64）
+          - macOS：HupuHub-Mac-v1.0.68.zip（Universal x86_64 + arm64；ad-hoc 签名，首次右键 App → 打开）
+          - iOS：HupuHub-iOS-v1.0.68.ipa（未签名，需 AltStore / SideStore 等自签）
+
+          ## 说明
+          - 桌面端若提示安全校验信息缺失，请粘贴含 smidV2 的完整 Cookie。
+          - 第三方非官方客户端，个人学习用途，与虎扑官方无关。
+          EOF
+          gh release create v1.0.68 -R pidanmax/HupuHub --title "HupuHub v1.0.68" --notes-file notes.md --latest out/HupuHub-Android-v1.0.68.apk out/HupuHub-Windows-v1.0.68.zip out/HupuHub-Mac-v1.0.68.zip out/HupuHub-iOS-v1.0.68.ipa
