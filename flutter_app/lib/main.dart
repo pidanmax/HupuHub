@@ -1275,6 +1275,37 @@ Future<String> webLoginNative() async {
   }
 }
 
+/// 安卓：打开虎扑网页让数美 JS 生成 smidV2 风控 Cookie 并回带
+/// 全部 Cookie（纯 HTTP 请求执行不了 JS，拿不到该 Cookie，
+/// 这是 v1.0.67 预热无效、点亮仍被判风险的根源）。
+Future<String> refreshRiskCookieNative() async {
+  try {
+    return await nativeChannel.invokeMethod<String>('refreshCookies') ?? '';
+  } catch (_) {
+    return '';
+  }
+}
+
+/// 写操作前确保风控 Cookie 在位：缺失时安卓自动网页补齐并
+/// 合并持久化；仍缺失返回 false，由调用方给明确引导。
+Future<bool> ensureRiskCookie() async {
+  if (ExtraApi.hasShumei) return true;
+  if (!Platform.isAndroid) return false;
+  final got = await refreshRiskCookieNative();
+  if (got.isNotEmpty) {
+    final merged = mergeSetCookies(HupuApi.cookie, got.split(';'));
+    if (merged != HupuApi.cookie) {
+      HupuApi.cookie = merged;
+      Store.data['cookie'] = merged;
+      Store.save();
+    }
+  }
+  return ExtraApi.hasShumei;
+}
+
+const kRiskCookieGuide =
+    '安全校验信息缺失：安卓请在「我的」重新网页登录一次；桌面请粘贴含 smidV2 的完整 Cookie';
+
 void snack(BuildContext context, String text) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
@@ -6173,9 +6204,18 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                                   ? Icons.thumb_up
                                                   : Icons.thumb_up_outlined,
                                               size: 16,
-                                              color: const Color(kRed),
+                                              color: c['hasLight'] == '1'
+                                                  ? const Color(kRed)
+                                                  : const Color(0xFF868D96),
                                             ),
-                                            label: Text(c['lights'] ?? '0'),
+                                            label: Text(
+                                              c['lights'] ?? '0',
+                                              style: TextStyle(
+                                                color: c['hasLight'] == '1'
+                                                    ? const Color(kRed)
+                                                    : const Color(0xFF868D96),
+                                              ),
+                                            ),
                                             onPressed: () async {
                                               final on = c['hasLight'] != '1';
                                               final err = await HupuApi
@@ -7529,7 +7569,8 @@ class _UserPageState extends State<UserPage> {
                                 ),
                                 trailing: Text(
                                   '亮了 ${r['lights'] ?? '0'}',
-                                  style: const TextStyle(color: Color(kRed)),
+                                  style: const TextStyle(
+                                      color: Color(0xFF868D96)),
                                 ),
                                 onTap: (r['tid'] ?? '').isEmpty
                                     ? null
@@ -8786,6 +8827,9 @@ class _PostPageState extends State<PostPage> {
       return;
     }
     setState(() => _liking = true);
+    if (!await ensureRiskCookie() && mounted) {
+      snack(context, kRiskCookieGuide);
+    }
     try {
       await ExtraApi.recommendThread(widget.post.tid, _fid, !_postLiked);
       if (!mounted) return;
@@ -8825,6 +8869,9 @@ class _PostPageState extends State<PostPage> {
       setState(() {
         _detail = d;
         _comments = comments;
+        for (final c in comments) {
+          if (c['hasLight'] == '1') _liked.add(c['pid'] ?? '');
+        }
         _commentPage = 1;
         _hasMoreComments = comments.length >= 10;
       });
@@ -8896,6 +8943,9 @@ class _PostPageState extends State<PostPage> {
     }
     final pid = comment['pid'] ?? '';
     final on = !_liked.contains(pid);
+    if (!await ensureRiskCookie() && mounted) {
+      snack(context, kRiskCookieGuide);
+    }
     try {
       await ExtraApi.lightReply(
         widget.post.tid,
@@ -8908,9 +8958,12 @@ class _PostPageState extends State<PostPage> {
       setState(() {
         if (on) {
           _liked.add(pid);
+          comment['hasLight'] = '1';
         } else {
           _liked.remove(pid);
+          comment['hasLight'] = '';
         }
+        comment['lights'] = '${i(comment['lights']) + (on ? 1 : -1)}';
       });
     } catch (e) {
       if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
@@ -9108,14 +9161,18 @@ class _PostPageState extends State<PostPage> {
                             ? Icons.thumb_up
                             : Icons.thumb_up_outlined,
                         size: 15,
-                        color: const Color(kRed),
+                        color: _liked.contains(pid)
+                            ? const Color(kRed)
+                            : const Color(0xFF868D96),
                       ),
                       const SizedBox(width: 4),
                       Text(
                         '亮了 ${c['lights'] ?? '0'}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(kRed),
+                          color: _liked.contains(pid)
+                              ? const Color(kRed)
+                              : const Color(0xFF868D96),
                         ),
                       ),
                     ],
@@ -10822,7 +10879,7 @@ class _MessagesPageState extends State<MessagesPage> {
                                                       '亮了 ${item['lights']}',
                                                       style: const TextStyle(
                                                         fontSize: 12,
-                                                        color: Color(kRed),
+                                                        color: Color(0xFF868D96),
                                                       ),
                                                     ),
                                                   ),
