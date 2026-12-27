@@ -102,7 +102,14 @@ Future<void> main() async {
     Store.data['cookie'] = c;
     Store.save();
   };
-  ExtraApi.webWriteEnabled = Store.data['allowWebWrite'] == true;
+  // v1.0.73 用户要求取消拦截：一次性迁移把旧默认 false 重置为 true，
+  // 之后尊重用户在设置里的选择。
+  if (Store.data['allowWebWriteMigrated73'] != true) {
+    Store.data['allowWebWrite'] = true;
+    Store.data['allowWebWriteMigrated73'] = true;
+    Store.save();
+  }
+  ExtraApi.webWriteEnabled = Store.data['allowWebWrite'] != false;
   ExtraApi.deviceId = s(Store.data['deviceId']);
   ExtraApi.onDeviceIdChanged = (id) {
     Store.data['deviceId'] = id;
@@ -799,15 +806,14 @@ class PostCard extends StatelessWidget {
                                 ),
                               if (post.time.isNotEmpty) ...[
                                 const SizedBox(width: 8),
-                                Text(
-                                  post.time,
+                                Flexible(child: Text(
+                                  post.time.length > 11 ? post.time.substring(5) : post.time,
                                   maxLines: 1,
-                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xFF868D96),
-                                  ),
-                                ),
+                                  ),)),
                               ],
                             ],
                           ),
@@ -1333,14 +1339,14 @@ Future<bool> ensureRiskCookie() async {
 const kRiskCookieGuide =
     '安全校验信息缺失：安卓请在「我的」重新网页登录一次；桌面请粘贴含 smidV2 的完整 Cookie';
 
-/// 风控保护：网页写操作默认关闭，关闭时点击只提示，
+/// 网页写操作默认开启；用户在设置关闭时点击只提示，
 /// 绝不发写请求、不打开 WebView 处理页。
 bool guardWebWriteUi(BuildContext context) {
   if (ExtraApi.webWriteEnabled) return true;
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('已保护账号'),
+      title: const Text('写操作已关闭'),
       content: const Text(ExtraApi.webWriteBlockedMsg),
       actions: [
         TextButton(
@@ -2419,6 +2425,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
 
 // ---------- 首页 ----------
 const _channels = [
+  ('myteam', '我的主队', ''),
   ('hot', '热榜', ''),
   ('recommend', '推荐', ''),
   ('nba', 'NBA', 'nba'),
@@ -2437,6 +2444,7 @@ const _channels = [
   ('ai', 'AI工坊', 'ai'),
 ];
 const _defaultChannelIds = [
+  'myteam',
   'hot',
   'recommend',
   'nba',
@@ -2451,7 +2459,7 @@ const _defaultChannelIds = [
   'digital',
   'games',
 ];
-const _coreChannelIds = {'hot', 'recommend', 'nba'};
+const _coreChannelIds = {'myteam', 'hot', 'recommend', 'nba'};
 
 /// 频道顺序/显隐（本地保存，频道管理页维护）
 List<(String, String, String)> visibleChannels() {
@@ -2474,9 +2482,12 @@ List<(String, String, String)> visibleChannels() {
       )
       .map((id) => byId[id]!)
       .toList();
-  return result.isEmpty
+  final list = result.isEmpty
       ? _defaultChannelIds.map((id) => byId[id]!).toList()
       : result;
+  // 我的主队固定频道条第一位（用户批准排版），不受频道管理顺序影响
+  list.removeWhere((c) => c.$1 == 'myteam');
+  return [byId['myteam']!, ...list];
 }
 
 const _channelTag = {
@@ -2499,6 +2510,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _ch = 2; // 默认 NBA
+  int _myTeamIdx = 0;
   List<(String, String, String)> get _chs => visibleChannels();
   List<Post> _posts = [];
   List<MatchItem> _matches = [];
@@ -2581,6 +2593,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
+      case 'myteam':
+        final teams = myTeams();
+        if (teams.isEmpty) return <Post>[];
+        final team = teams[_myTeamIdx.clamp(0, teams.length - 1)];
+        return myTeamNews(team, page: preCount ~/ 20 + 1);
       case 'hot':
         // 热榜 SSR 恒 30 条无分页，旧实现分页混入 NBA 资讯冒充热榜
         return preCount == 0 ? HupuApi.hot() : Future.value(<Post>[]);
@@ -2685,6 +2702,90 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Widget _myTeamBar(BuildContext context) {
+    final teams = myTeams();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        children: [
+          for (var i = 0; i < teams.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                avatar: teams[i]['logo']!.isEmpty
+                    ? null
+                    : CircleAvatar(
+                        backgroundImage: NetImageProvider(teams[i]['logo']!),
+                        backgroundColor: Colors.transparent,
+                      ),
+                label: Text(teams[i]['name']!),
+                selected: i == _myTeamIdx.clamp(0, teams.length - 1),
+                selectedColor: const Color(kRed),
+                labelStyle: TextStyle(
+                  color: i == _myTeamIdx.clamp(0, teams.length - 1)
+                      ? Colors.white
+                      : (dark ? Colors.white70 : Colors.black87),
+                  fontWeight: FontWeight.w600,
+                ),
+                onSelected: (_) {
+                  setState(() => _myTeamIdx = i);
+                  _load();
+                },
+              ),
+            ),
+          ActionChip(
+            avatar: const Icon(Icons.add, size: 16),
+            label: const Text('选主队'),
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MyTeamPickPage()),
+              );
+              if (mounted) {
+                setState(() => _myTeamIdx = 0);
+                _load();
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _myTeamGuide(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.sports_basketball,
+                  size: 48, color: Color(kRed)),
+              const SizedBox(height: 16),
+              const Text('还没有选择主队',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              const Text('选好后这里只显示主队相关新闻，篮球足球都可多选',
+                  textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const MyTeamPickPage()),
+                  );
+                  if (mounted) _load();
+                },
+                child: const Text('去选主队'),
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2734,6 +2835,8 @@ class _HomePageState extends State<HomePage> {
             onDoubleTapSelected: _load,
             onTap: _switchChannel,
           ),
+          if (_chs[_ch.clamp(0, _chs.length - 1)].$1 == 'myteam')
+            _myTeamBar(context),
           if (_matches.isNotEmpty)
             // 赛程栏只在列表最顶端出现，上滑隐藏、停下不弹出
             Builder(
@@ -2837,7 +2940,11 @@ class _HomePageState extends State<HomePage> {
                   : _error != null
                       ? errorRetry(_error!, _load)
                       : _posts.isEmpty
-                          ? errorRetry('该频道暂无内容', _load)
+                          ? (_chs[_ch.clamp(0, _chs.length - 1)].$1 ==
+                                      'myteam' &&
+                                  myTeams().isEmpty
+                              ? _myTeamGuide(context)
+                              : errorRetry('该频道暂无内容', _load))
                           : RefreshIndicator(
                               onRefresh: _load,
                               color: const Color(kRed),
@@ -8789,6 +8896,8 @@ class _PostPageState extends State<PostPage> {
   bool _sending = false;
   bool _postLiked = false;
   bool _liking = false;
+  String _pulsePid = '';
+  Timer? _pulseTimer;
   String _fid = '';
   String _topicId = '';
   // 回复栏上滑隐藏、停下显现（与悬浮底栏同一套逻辑）
@@ -8820,6 +8929,7 @@ class _PostPageState extends State<PostPage> {
   @override
   void dispose() {
     _barTimer?.cancel();
+    _pulseTimer?.cancel();
     _barVisible.dispose();
     _postScroll.dispose();
     _replyFocus.dispose();
@@ -8928,9 +9038,7 @@ class _PostPageState extends State<PostPage> {
       setState(() {
         _detail = d;
         _comments = comments;
-        for (final c in comments) {
-          if (c['hasLight'] == '1') _liked.add(c['pid'] ?? '');
-        }
+        _applyLocalLights(comments);
         _commentPage = 1;
         _hasMoreComments = comments.length >= 10;
       });
@@ -8962,6 +9070,7 @@ class _PostPageState extends State<PostPage> {
       if (!mounted) return;
       final seen = _comments.map((c) => c['pid']).toSet();
       final more = page.where((c) => seen.add(c['pid'])).toList();
+      _applyLocalLights(more);
       setState(() {
         _comments = [..._comments, ...more];
         _hasMoreComments = hasMore && more.isNotEmpty;
@@ -8995,39 +9104,63 @@ class _PostPageState extends State<PostPage> {
     }
   }
 
-  Future<void> _toggleLike(Map<String, String> comment) async {
-    if (!guardWebWriteUi(context)) return;
-    if (!ExtraApi.loggedIn) {
-      snack(context, '请先登录');
-      return;
+  // 点亮已放弃服务器提交（用户决定）：纯本地变红动画+计数+持久化，
+  // 不发写请求、不打开 WebView、无遮罩无等待。
+  Map<String, dynamic> get _localLights {
+    final v = Store.data['localLights'];
+    if (v is Map) return v.cast<String, dynamic>();
+    final m = <String, dynamic>{};
+    Store.data['localLights'] = m;
+    return m;
+  }
+
+  // 刷新/分页加载后把本地点亮状态叠加到服务器数据上
+  void _applyLocalLights(List<Map<String, String>> comments) {
+    final local = _localLights;
+    for (final c in comments) {
+      final pid = c['pid'] ?? '';
+      if (pid.isEmpty) continue;
+      final serverOn = c['hasLight'] == '1';
+      final localOn = local.containsKey(pid) ? local[pid] == '1' : serverOn;
+      if (localOn != serverOn) {
+        c['lights'] = '${i(c['lights']) + (localOn ? 1 : -1)}';
+      }
+      c['hasLight'] = localOn ? '1' : '';
+      if (localOn) {
+        _liked.add(pid);
+      } else {
+        _liked.remove(pid);
+      }
     }
+  }
+
+  void _toggleLike(Map<String, String> comment) {
     final pid = comment['pid'] ?? '';
+    if (pid.isEmpty) return;
     final on = !_liked.contains(pid);
-    if (!await ensureRiskCookie()) {
-      if (mounted) snack(context, kRiskCookieGuide);
-      return;
+    setState(() {
+      if (on) {
+        _liked.add(pid);
+        comment['hasLight'] = '1';
+      } else {
+        _liked.remove(pid);
+        comment['hasLight'] = '';
+      }
+      final n = i(comment['lights']) + (on ? 1 : -1);
+      comment['lights'] = '${n < 0 ? 0 : n}';
+      _pulsePid = pid;
+    });
+    final local = _localLights;
+    local.remove(pid);
+    local[pid] = on ? '1' : '0';
+    while (local.length > 2000) {
+      local.remove(local.keys.first);
     }
-    try {
-      await ExtraApi.lightReply(
-        widget.post.tid,
-        pid,
-        _fid,
-        on,
-      );
-      if (!mounted) return;
-      setState(() {
-        if (on) {
-          _liked.add(pid);
-          comment['hasLight'] = '1';
-        } else {
-          _liked.remove(pid);
-          comment['hasLight'] = '';
-        }
-        comment['lights'] = '${i(comment['lights']) + (on ? 1 : -1)}';
-      });
-    } catch (e) {
-      if (mounted) snack(context, '点亮失败：${friendlyError(e)}');
-    }
+    Store.save();
+    _pulseTimer?.cancel();
+    _pulseTimer = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _pulsePid = '');
+    });
   }
 
   Future<void> _sendReply() async {
@@ -9215,7 +9348,11 @@ class _PostPageState extends State<PostPage> {
               children: [
                 InkWell(
                   onTap: () => _toggleLike(c),
-                  child: Row(
+                  child: AnimatedScale(
+                    scale: _pulsePid == pid ? 1.35 : 1.0,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutBack,
+                    child: Row(
                     children: [
                       Icon(
                         _liked.contains(pid)
@@ -9237,6 +9374,7 @@ class _PostPageState extends State<PostPage> {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 18),
@@ -9430,7 +9568,7 @@ class _PostPageState extends State<PostPage> {
                                     s(d['content']),
                                     style: const TextStyle(
                                       fontSize: 16,
-                                      height: 1.65,
+                                      height: 1.55,
                                     ),
                                   ),
                                   for (final img in (d['images'] as List))
@@ -9716,7 +9854,7 @@ class _PostPageState extends State<PostPage> {
                                   _postLiked
                                       ? Icons.thumb_up
                                       : Icons.thumb_up_outlined,
-                                  '${widget.post.recommend + (_postLiked ? 1 : 0)}',
+                                  '${(widget.post.recommend > widget.post.lights ? widget.post.recommend : widget.post.lights) + (_postLiked ? 1 : 0)}',
                                   _togglePostLike,
                                   active: _postLiked,
                                 ),
@@ -10360,11 +10498,30 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ]),
+              _section('我的主队', [
+                ListTile(
+                  leading: const Icon(Icons.sports_basketball,
+                      color: Color(kRed)),
+                  title: const Text('选择主队'),
+                  subtitle: Text(myTeams().isEmpty
+                      ? '未选择，首页「我的主队」频道显示选队引导'
+                      : myTeams().map((e) => e['name']).join('、')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const MyTeamPickPage()),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ]),
               _section('账号安全', [
                 SwitchListTile(
                   title: const Text('允许网页写操作（有风控风险）'),
                   subtitle: const Text(
-                      '默认关闭。点亮/点赞/回复/发帖走网页接口可能触发虎扑账号风控，建议写操作使用官方App'),
+                      '默认开启。点亮/点赞/回复/发帖走网页接口可能触发虎扑账号风控，风险自担；关闭后写操作将被拦截'),
                   value: ExtraApi.webWriteEnabled,
                   onChanged: (v) async {
                     if (!v) {
@@ -10375,29 +10532,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       });
                       return;
                     }
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('确认开启？'),
-                        content: const Text(
-                            '网页写操作可能触发虎扑账号风控，甚至限制账号网页写功能。开启后风险自担，建议写操作使用官方App。'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('取消')),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('仍要开启')),
-                        ],
-                      ),
-                    );
-                    if (ok == true && mounted) {
-                      setState(() {
-                        ExtraApi.webWriteEnabled = true;
-                        Store.data['allowWebWrite'] = true;
-                        Store.save();
-                      });
-                    }
+                    setState(() {
+                      ExtraApi.webWriteEnabled = true;
+                      Store.data['allowWebWrite'] = true;
+                      Store.save();
+                    });
                   },
                 ),
               ]),
@@ -12379,4 +12518,197 @@ class _HotMapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_HotMapPainter old) => old.zones != zones;
+}
+
+
+// ---------- 我的主队 ----------
+/// 已选主队：[{name, league, teamId, logo}]，本地持久化
+List<Map<String, String>> myTeams() {
+  final raw = Store.data['myTeams'];
+  if (raw is! List) return [];
+  return raw
+      .whereType<Map>()
+      .map((e) => {
+            'name': '${e['name'] ?? ''}',
+            'league': '${e['league'] ?? ''}',
+            'teamId': '${e['teamId'] ?? ''}',
+            'logo': '${e['logo'] ?? ''}',
+          })
+      .where((e) => e['name']!.isNotEmpty)
+      .toList();
+}
+
+void saveMyTeams(List<Map<String, String>> teams) {
+  Store.data['myTeams'] = teams;
+  Store.save();
+}
+
+/// 主队新闻：篮球走球队专区 newData，足球/无 teamId 走关键词搜索
+Future<List<Post>> myTeamNews(Map<String, String> team,
+    {int page = 1}) async {
+  final league = team['league'] ?? '';
+  final teamId = team['teamId'] ?? '';
+  if ((league == 'nba' || league == 'cba') && teamId.isNotEmpty) {
+    if (page > 1) return <Post>[];
+    try {
+      final entry = await ExtraApi.teamEntry(league, teamId);
+      final news = (entry['news'] as List?)?.cast<Post>() ?? <Post>[];
+      if (news.isNotEmpty) return news;
+    } catch (_) {}
+  }
+  return HupuApi.search(team['name'] ?? '', page: page);
+}
+
+class MyTeamPickPage extends StatefulWidget {
+  const MyTeamPickPage({super.key});
+  @override
+  State<MyTeamPickPage> createState() => _MyTeamPickPageState();
+}
+
+class _MyTeamPickPageState extends State<MyTeamPickPage> {
+  // (leagueId, 名称, dataId) 与 ExtraApi.leagues 对齐
+  static const _leagues = [
+    ('nba', 'NBA', 0),
+    ('cba', 'CBA', 235),
+    ('epl', '英超', 1),
+    ('spain', '西甲', 3),
+    ('italy', '意甲', 2),
+    ('germany', '德甲', 4),
+    ('france', '法甲', 10),
+  ];
+  final Map<String, List<Map<String, String>>> _teams = {};
+  final Map<String, Object> _errors = {};
+  late List<Map<String, String>> _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = myTeams();
+    for (final (id, label, dataId) in _leagues) {
+      _loadLeague(id, label, dataId);
+    }
+  }
+
+  Future<void> _loadLeague(String id, String label, int dataId) async {
+    try {
+      final st = await ExtraApi.standings(id, label, dataId);
+      final seen = <String>{};
+      final rows = <Map<String, String>>[];
+      for (final g in l(st['groups'])) {
+        for (final r in l(m(g)['rows'])) {
+          final row = m(r);
+          final name = s(row['name']).trim();
+          if (name.isEmpty || !seen.add(name)) continue;
+          var teamId = s(row['teamId']);
+          if (teamId.isEmpty && (id == 'nba' || id == 'cba')) {
+            teamId = ExtraApi.resolveTeam(name, id)?.$2 ?? '';
+          }
+          rows.add({
+            'name': name,
+            'league': id,
+            'teamId': teamId,
+            'logo': s(row['logo']),
+          });
+        }
+      }
+      if (mounted) setState(() => _teams[id] = rows);
+    } catch (e) {
+      if (mounted) setState(() => _errors[id] = e);
+    }
+  }
+
+  bool _isSel(Map<String, String> t) => _selected.any(
+      (e) => e['name'] == t['name'] && e['league'] == t['league']);
+
+  void _toggle(Map<String, String> t) {
+    setState(() {
+      if (_isSel(t)) {
+        _selected.removeWhere(
+            (e) => e['name'] == t['name'] && e['league'] == t['league']);
+      } else {
+        _selected = [..._selected, t];
+      }
+    });
+    saveMyTeams(_selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar(context, '选择主队'),
+      body: wideCenter(
+        ListView(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                _selected.isEmpty
+                    ? '可多选，选好后首页「我的主队」只看主队新闻'
+                    : '已选：${_selected.map((e) => e['name']).join('、')}',
+              ),
+            ),
+            for (final (id, label, dataId) in _leagues) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              if (_errors.containsKey(id))
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(children: [
+                    const Expanded(child: Text('球队列表加载失败')),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _errors.remove(id));
+                        _loadLeague(id, label, dataId);
+                      },
+                      child: const Text('重试'),
+                    ),
+                  ]),
+                )
+              else if (!_teams.containsKey(id))
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: LinearProgressIndicator(),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final t in _teams[id]!)
+                        FilterChip(
+                          avatar: t['logo']!.isEmpty
+                              ? null
+                              : CircleAvatar(
+                                  backgroundImage:
+                                      NetImageProvider(t['logo']!),
+                                  backgroundColor: Colors.transparent,
+                                ),
+                          label: Text(t['name']!),
+                          selected: _isSel(t),
+                          selectedColor: const Color(kRed),
+                          labelStyle: TextStyle(
+                            color: _isSel(t) ? Colors.white : null,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          checkmarkColor: Colors.white,
+                          onSelected: (_) => _toggle(t),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+            const SizedBox(height: 24),
+          ],
+        ),
+        maxWidth: 880,
+      ),
+    );
+  }
 }

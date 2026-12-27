@@ -14,6 +14,9 @@ String s(dynamic v) => v == null ? '' : v.toString();
 /// 统一给可执行提示。所有写操作报错共用，避免只改一处。
 String friendlyError(Object e) {
   var msg = e.toString().trim();
+  if (msg.startsWith('PlatformException')) {
+    return msg.contains('busy') ? '操作进行中，请稍后再试' : '操作失败，请稍后再试';
+  }
   for (final p in const ['Exception: ', 'exception: ']) {
     if (msg.startsWith(p)) msg = msg.substring(p.length).trim();
   }
@@ -109,6 +112,8 @@ String stripHtml(String h) => h
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')
     .replaceAll('&quot;', '"')
+    .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+    .replaceAll(RegExp(r'\n{3,}'), '\n\n')
     .trim();
 
 class Post {
@@ -204,7 +209,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.72';
+const kAppVersion = '1.0.79';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -500,6 +505,7 @@ class HupuApi {
           img: normUrl(s(o['img'])),
           replies: i(o['replies']),
           lights: i(o['lights']),
+          recommend: i(o['recommendNum'] ?? o['recNum'] ?? o['lights']),
           pinned: pinned,
           time: s(o['publishTime']).length > 16
               ? s(o['publishTime']).substring(0, 16)
@@ -603,7 +609,7 @@ class HupuApi {
       label: s(o['forum_name'] ?? o['topicName']),
       replies: i(o['replies'] ?? o['replyNum']),
       lights: i(o['lights'] ?? o['lightNum']),
-      recommend: i(o['recommendNum'] ?? o['recNum']),
+      recommend: i(o['recommendNum'] ?? o['recNum'] ?? o['lights'] ?? o['lightNum']),
       pinned: o['isTop'] == true ||
           s(o['top']) == '1' ||
           s(o['is_top']) == '1' ||
@@ -1293,7 +1299,10 @@ class HupuApi {
         v = '${parts[0]}.${i(parts[1]) + 1}.${parts[2]}';
         continue;
       }
-      return msg.isEmpty ? '操作失败（code=$code）' : msg;
+      if (msg.contains('签名')) {
+        return '评分操作失败：服务器返回「$msg」（code=$code）。该接口需要官方App签名，当前无法完成，请在官方App操作';
+      }
+      return msg.isEmpty ? '操作失败（code=$code）' : '$msg（code=$code）';
     }
     return '操作失败';
   }
