@@ -12,13 +12,13 @@ const _desktopUA =
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 class ExtraApi {
-  /// 网页写操作总开关（风控保护）：默认关闭。真机证实账号网页
+  /// 网页写操作总开关：默认开启（用户明确要求不拦截）。真机证实账号网页
   /// 写操作已被虎扑限制（浏览器手动点亮同样报账号风险），反复
   /// 尝试可能加重风控。关闭时所有写方法在发任何请求前直接抛错，
   /// 不打开 WebView 处理页。由 main 从设置持久化值同步。
-  static bool webWriteEnabled = false;
+  static bool webWriteEnabled = true;
   static const webWriteBlockedMsg =
-      '网页写操作可能触发虎扑账号风控，已默认关闭；可在设置开启，风险自担，建议写操作使用官方App';
+      '网页写操作已在设置中关闭；可在设置→账号安全开启。网页写操作可能触发虎扑账号风控，风险自担';
   static void guardWebWrite() {
     if (!webWriteEnabled) throw Exception(webWriteBlockedMsg);
   }

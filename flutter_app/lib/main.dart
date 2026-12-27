@@ -102,7 +102,14 @@ Future<void> main() async {
     Store.data['cookie'] = c;
     Store.save();
   };
-  ExtraApi.webWriteEnabled = Store.data['allowWebWrite'] == true;
+  // v1.0.73 用户要求取消拦截：一次性迁移把旧默认 false 重置为 true，
+  // 之后尊重用户在设置里的选择。
+  if (Store.data['allowWebWriteMigrated73'] != true) {
+    Store.data['allowWebWrite'] = true;
+    Store.data['allowWebWriteMigrated73'] = true;
+    Store.save();
+  }
+  ExtraApi.webWriteEnabled = Store.data['allowWebWrite'] != false;
   ExtraApi.deviceId = s(Store.data['deviceId']);
   ExtraApi.onDeviceIdChanged = (id) {
     Store.data['deviceId'] = id;
@@ -1333,14 +1340,14 @@ Future<bool> ensureRiskCookie() async {
 const kRiskCookieGuide =
     '安全校验信息缺失：安卓请在「我的」重新网页登录一次；桌面请粘贴含 smidV2 的完整 Cookie';
 
-/// 风控保护：网页写操作默认关闭，关闭时点击只提示，
+/// 网页写操作默认开启；用户在设置关闭时点击只提示，
 /// 绝不发写请求、不打开 WebView 处理页。
 bool guardWebWriteUi(BuildContext context) {
   if (ExtraApi.webWriteEnabled) return true;
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('已保护账号'),
+      title: const Text('写操作已关闭'),
       content: const Text(ExtraApi.webWriteBlockedMsg),
       actions: [
         TextButton(
@@ -10364,7 +10371,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 SwitchListTile(
                   title: const Text('允许网页写操作（有风控风险）'),
                   subtitle: const Text(
-                      '默认关闭。点亮/点赞/回复/发帖走网页接口可能触发虎扑账号风控，建议写操作使用官方App'),
+                      '默认开启。点亮/点赞/回复/发帖走网页接口可能触发虎扑账号风控，风险自担；关闭后写操作将被拦截'),
                   value: ExtraApi.webWriteEnabled,
                   onChanged: (v) async {
                     if (!v) {
@@ -10375,29 +10382,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       });
                       return;
                     }
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('确认开启？'),
-                        content: const Text(
-                            '网页写操作可能触发虎扑账号风控，甚至限制账号网页写功能。开启后风险自担，建议写操作使用官方App。'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('取消')),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              child: const Text('仍要开启')),
-                        ],
-                      ),
-                    );
-                    if (ok == true && mounted) {
-                      setState(() {
-                        ExtraApi.webWriteEnabled = true;
-                        Store.data['allowWebWrite'] = true;
-                        Store.save();
-                      });
-                    }
+                    setState(() {
+                      ExtraApi.webWriteEnabled = true;
+                      Store.data['allowWebWrite'] = true;
+                      Store.save();
+                    });
                   },
                 ),
               ]),
