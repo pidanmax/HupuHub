@@ -58,6 +58,7 @@ jobs:
           SWIFT
           grep -E "PRODUCT_NAME|PRODUCT_BUNDLE_IDENTIFIER" macos/Runner/Configs/AppInfo.xcconfig
           grep "^version:" pubspec.yaml
+          python3 ../flutter/ci/patch-macos.py
       - name: Build macOS release
         working-directory: flutter_app
         run: |
