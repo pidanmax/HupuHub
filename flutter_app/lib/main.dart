@@ -240,6 +240,19 @@ ThemeData hupuTheme(bool dark) {
         borderSide: const BorderSide(color: Color(kRed), width: 1),
       ),
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Colors.white
+            : (dark ? const Color(0xFF9A9AA0) : Colors.white),
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? const Color(kRed)
+            : (dark ? const Color(0xFF2E2E33) : const Color(0xFFD8DADE)),
+      ),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+    ),
     cardTheme: CardThemeData(
       elevation: 0,
       color: dark ? const Color(0xFF0D0D0F) : Colors.white,
@@ -11410,6 +11423,7 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
           ],
         ),
         body: ReorderableListView.builder(
+          buildDefaultDragHandles: false,
           padding: const EdgeInsets.only(bottom: 112),
           itemCount: _order.length,
           onReorder: (oldIndex, newIndex) {
@@ -11427,17 +11441,21 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
             return Card(
               key: ValueKey(id),
               child: ListTile(
-                leading: const Icon(
-                  Icons.drag_handle,
-                  color: Color(0xFFB8BCC4),
-                ),
                 title: Text(channel.$2),
-                subtitle: core ? const Text('核心频道') : null,
-                trailing: Switch(
-                  value: !_hidden.contains(id),
-                  onChanged: core
-                      ? null
-                      : (v) {
+                subtitle: core ? const Text('核心频道 · 不可关闭') : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (core)
+                      Icon(
+                        Icons.lock_outline,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      )
+                    else
+                      Switch(
+                        value: !_hidden.contains(id),
+                        onChanged: (v) {
                           setState(() {
                             if (v) {
                               _hidden.remove(id);
@@ -11447,6 +11465,16 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
                           });
                           _save();
                         },
+                      ),
+                    const SizedBox(width: 4),
+                    ReorderableDragStartListener(
+                      index: n,
+                      child: Icon(
+                        Icons.drag_handle,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
