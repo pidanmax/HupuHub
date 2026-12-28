@@ -1,0 +1,47 @@
+name: Release v1.0.80
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release80.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WIN_RUN: '52261214377'
+      MAC_RUN: '52261621336'
+      IOS_RUN: '52262871869'
+    steps:
+      - name: Download artifacts
+        run: |
+          mkdir -p out dl/win dl/mac dl/ios
+          gh run download "$WIN_RUN" -R "$GITHUB_REPOSITORY" -n Windows-Flutter -D dl/win
+          gh run download "$WIN_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Flutter-Android -D dl/android
+          gh run download "$MAC_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Flutter-Mac-Private -D dl/mac
+          gh run download "$IOS_RUN" -R "$GITHUB_REPOSITORY" -n HupuHub-Flutter-iOS-Unsigned -D dl/ios
+          find dl -type f | sort
+      - name: Rename
+        run: |
+          cp "$(find dl/win -type f -name '*.zip' | head -1)" out/HupuHub-Windows-1.0.80.zip
+          cp "$(find dl/android -type f -name '*.apk' | head -1)" out/HupuHub-Android-1.0.80.apk
+          cp "$(find dl/mac -type f -name '*.zip' | head -1)" out/HupuHub-Mac-1.0.80.zip
+          cp "$(find dl/ios -type f -name '*.ipa' | head -1)" out/HupuHub-iOS-1.0.80-unsigned.ipa
+          ls -lh out
+      - name: Publish release
+        run: |
+          cat > notes.md <<'EOF'
+          ## 更新
+          - Mac / Windows 标题栏深浅色跟随修复：深色模式下标题栏变黑、浅色模式下变浅，跟随系统外观，不再恒为浅色
+          - 默认首页频道自定义：在频道管理中可把任一频道设为默认，打开应用第一页即该频道；不选则保持 NBA；默认频道被隐藏时自动回退
+          - 四端同步更新至 v1.0.80
+
+          ## 下载
+          - Android：HupuHub-Android-1.0.80.apk
+          - Windows：HupuHub-Windows-1.0.80.zip
+          - Mac：HupuHub-Mac-1.0.80.zip（解压后右键打开）
+          - iOS：HupuHub-iOS-1.0.80-unsigned.ipa（未签名，需自签安装）
+          EOF
+          gh release create v1.0.80 out/* --repo "$GITHUB_REPOSITORY" --title "HupuHub v1.0.80" --notes-file notes.md --target macos-swift --latest
