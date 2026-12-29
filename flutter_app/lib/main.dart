@@ -818,10 +818,12 @@ class PostCard extends StatelessWidget {
           context,
           MaterialPageRoute(
             // 热榜话题无帖子详情，点进搜索该话题的相关帖子
-            builder: (_) => post.tid.startsWith('hot:') ||
-                    post.tid.startsWith('search:')
-                ? SearchPage(initialQuery: post.title)
-                : PostPage(post),
+            builder: (_) => post.tid.startsWith('subject:')
+                ? SubjectPage(post)
+                : post.tid.startsWith('hot:') ||
+                        post.tid.startsWith('search:')
+                    ? SearchPage(initialQuery: post.title)
+                    : PostPage(post),
           ),
         ),
         child: Padding(
@@ -8598,6 +8600,146 @@ class ImagePage extends StatelessWidget {
 }
 
 // ---------- 搜索 ----------
+
+/// 专题内容页（置顶专题条 type=SUBJECT）：官方专题无公开详情接口
+/// （实测 news/v2 下 subject/topic/detail 等均无此资源），故原生专题页：
+/// 头图+标题+时间+评论/点亮，下方专题相关资讯（同频道资讯流剔除
+/// 本条与活动卡）+ 标题相关讨论（内部取数，不跳搜索页、不空白）。
+class SubjectPage extends StatefulWidget {
+  final Post post;
+  const SubjectPage(this.post, {super.key});
+  @override
+  State<SubjectPage> createState() => _SubjectPageState();
+}
+
+class _SubjectPageState extends State<SubjectPage> {
+  List<Post> _related = [];
+  bool _loading = true;
+  Object? _error;
+  String get _channel {
+    final parts = widget.post.tid.split(':');
+    return parts.length > 2 && parts[2].isNotEmpty ? parts[2] : 'nba';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        HupuApi.news(_channel).catchError((_) => <Post>[]),
+        HupuApi.search(widget.post.title).catchError((_) => <Post>[]),
+      ]);
+      final seen = <String>{widget.post.tid};
+      final out = <Post>[];
+      for (final p in [...results[1], ...results[0]]) {
+        if (p.tid.startsWith('subject:') || p.tid.startsWith('search:')) {
+          continue;
+        }
+        if (seen.add(p.tid)) out.add(p);
+      }
+      if (mounted) {
+        setState(() {
+          _related = out;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final post = widget.post;
+    return Scaffold(
+      appBar: AppBar(title: const Text('专题')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            if (post.img.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: netImg(post.img, w: 720, h: 405),
+                ),
+              ),
+            const SizedBox(height: 14),
+            officialBadge('专题'),
+            const SizedBox(height: 8),
+            Text(
+              post.title,
+              style: const TextStyle(
+                fontSize: 21,
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              [
+                if (post.time.isNotEmpty) post.time,
+                '评论 ${post.replies}',
+                '点亮 ${post.lights}',
+              ].join('  ·  '),
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF868D96)),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              '专题相关资讯',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Column(
+                  children: [
+                    Text('加载失败：${friendlyError(_error!)}'),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _load, child: const Text('重试')),
+                  ],
+                ),
+              )
+            else if (_related.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: Text('暂无相关资讯，下拉刷新试试')),
+              )
+            else
+              for (final p in _related)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: PostCard(p),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SearchPage extends StatefulWidget {
   final String initialQuery;
   const SearchPage({super.key, this.initialQuery = ''});

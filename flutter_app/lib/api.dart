@@ -209,7 +209,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.82';
+const kAppVersion = '1.0.83';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -496,12 +496,17 @@ class HupuApi {
       if (tid.isEmpty) {
         // 根源：置顶专题条 type=SUBJECT、link=huputiyu://news/topic/<专题id>、
         // tid 为空，旧正则抓第一个数字把专题 id 当帖子 tid，详情必空。
-        // 只认 bbs 帖子链接里的 id；专题/话题条转搜索标题，不进空详情。
+        // 只认 bbs 帖子链接里的 id；专题条保留专题 id+频道，进专题内容页，
+        // 不能跳搜索（用户 v1.0.82 真机反馈）、不能当帖子进空详情。
         tid = RegExp(r'(?:bbs/topic/|bbs/)(\d{5,})').firstMatch(link)?.group(1) ?? '';
         if (tid.isEmpty &&
             (s(o['type']).toUpperCase() == 'SUBJECT' ||
                 link.contains('news/topic/'))) {
-          tid = 'search:${s(o['title']).trim()}';
+          final sid = RegExp(r'news/topic/(\d+)').firstMatch(link)?.group(1) ??
+              s(o['nid']);
+          final en = RegExp(r'enName=([A-Za-z0-9_-]+)').firstMatch(link)?.group(1) ??
+              tagCode;
+          tid = 'subject:$sid:$en';
         }
       }
       final title = s(o['title']).trim();
