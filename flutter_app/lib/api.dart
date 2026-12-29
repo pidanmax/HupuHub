@@ -209,7 +209,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.81';
+const kAppVersion = '1.0.84';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -494,7 +494,20 @@ class HupuApi {
       if (ad) continue;
       var tid = s(o['tid']);
       if (tid.isEmpty) {
-        tid = RegExp(r'(\d{5,})').firstMatch(link)?.group(1) ?? '';
+        // 根源：置顶专题条 type=SUBJECT、link=huputiyu://news/topic/<专题id>、
+        // tid 为空，旧正则抓第一个数字把专题 id 当帖子 tid，详情必空。
+        // 只认 bbs 帖子链接里的 id；专题条保留专题 id+频道，进专题内容页，
+        // 不能跳搜索（用户 v1.0.82 真机反馈）、不能当帖子进空详情。
+        tid = RegExp(r'(?:bbs/topic/|bbs/)(\d{5,})').firstMatch(link)?.group(1) ?? '';
+        if (tid.isEmpty &&
+            (s(o['type']).toUpperCase() == 'SUBJECT' ||
+                link.contains('news/topic/'))) {
+          final sid = RegExp(r'news/topic/(\d+)').firstMatch(link)?.group(1) ??
+              s(o['nid']);
+          final en = RegExp(r'enName=([A-Za-z0-9_-]+)').firstMatch(link)?.group(1) ??
+              tagCode;
+          tid = 'subject:$sid:$en';
+        }
       }
       final title = s(o['title']).trim();
       if (tid.isEmpty || title.isEmpty || !seen.add(tid)) continue;
@@ -514,6 +527,22 @@ class HupuApi {
       );
     }
     return out;
+  }
+
+  /// 官方专题页真实数据（v1.0.84 实测）：subjectNews?newsId=<专题nid>
+  /// 返回 signboard/title/img/replies/lights/newsCount 与 groups[]
+  /// （每组 title=比赛比分，news[] 为专题内资讯，首条常为 MATCH
+  /// 比赛评分入口，其余 tid 帖子）。旧版拼同频道流+搜索，逻辑不对。
+  static Future<Map<String, dynamic>> subjectNews(String newsId) async {
+    final body = await get(
+      'https://games.mobileapi.hupu.com/1/8.2.99/basketballapi/news/v2/subjectNews?newsId=$newsId',
+      app: true,
+    );
+    final r = m(m(jsonDecode(body))['result']);
+    if (r.isEmpty || l(r['groups']).isEmpty) {
+      throw Exception('专题数据为空');
+    }
+    return r;
   }
 
   static Future<List<Post>> homeFeed() async {

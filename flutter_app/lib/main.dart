@@ -78,6 +78,57 @@ void syncWindowDark(bool dark) {
   nativeChannel.invokeMethod('setWindowDark', dark).catchError((_) => null);
 }
 final fontScale = ValueNotifier<double>(1.0);
+final titleBold = ValueNotifier<bool>(true); // 帖子标题加粗开关
+final hideUnreadBadge = ValueNotifier<bool>(false); // 屏蔽未读红点与数字
+
+/// 动效测试（v1.0.82 仅用户测试）：统一贝塞尔缓动 cubic-bezier(0.22,1,0.36,1)
+const kMotionCurve = Cubic(0.22, 1, 0.36, 1);
+const kBounceCurve = Cubic(0.34, 1.4, 0.64, 1); // 轻微 overshoot 回弹
+
+/// NumberFlow 式数字滚动：值变化时新数字自下滚入，流畅优先、零依赖。
+class RollingNumber extends StatelessWidget {
+  final String text;
+  final TextStyle? style;
+  const RollingNumber(this.text, {super.key, this.style});
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        switchInCurve: kMotionCurve,
+        switchOutCurve: kMotionCurve,
+        transitionBuilder: (child, anim) => ClipRect(
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.6), end: Offset.zero)
+                .animate(anim),
+            child: FadeTransition(opacity: anim, child: child),
+          ),
+        ),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.center,
+          children: [...previous, if (current != null) current],
+        ),
+        child: Text(text,
+            key: ValueKey(text),
+            style: (style ?? const TextStyle())
+                .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+      );
+}
+
+/// Animate UI 式开关回弹：切换时开关轻微缩放回弹。
+class BounceSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const BounceSwitch({super.key, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.92, end: 1.0),
+        duration: const Duration(milliseconds: 320),
+        curve: kBounceCurve,
+        key: ValueKey(value),
+        builder: (_, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: Switch(value: value, onChanged: onChanged),
+      );
+}
 final unread = ValueNotifier<int>(0);
 final accountProfile = ValueNotifier<Map<String, String>>({});
 final bottomStyle = ValueNotifier<String>('frosted');
@@ -95,6 +146,16 @@ Future<void> main() async {
       ? 'frosted'
       : s(Store.data['bottomStyle']);
   bottomBarAlways.value = Store.data['bottomBarAlways'] == true;
+  // 主题/字号重启不保存根源：旧版设置只改 notifier、启动从不读取。现持久化恢复。
+  themeMode.value = switch (s(Store.data['themeMode'])) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+  final fs = Store.data['fontScale'];
+  if (fs is num && fs >= 0.8 && fs <= 1.3) fontScale.value = fs.toDouble();
+  titleBold.value = Store.data['titleBold'] != false;
+  hideUnreadBadge.value = Store.data['hideUnreadBadge'] == true;
   if (bottomBarAlways.value) bottomBarVisible.value = true;
   displayMode.value = s(Store.data['displayMode']).isEmpty
       ? 'auto'
@@ -745,6 +806,46 @@ Widget officialBadge(String text) => Container(
       ),
     );
 
+/// 不透明整页推入转场：旧 MaterialPageRoute 中间帧新旧页文字重叠拖影
+/// （专题页真机反馈）。新页带不透明背景整页滑入，旧页同步左移变暗，
+/// 中间帧零重叠。
+Route<T> pushRoute<T>(Widget page) => PageRouteBuilder<T>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 280),
+      reverseTransitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (_, __, ___) => ColoredBox(
+        color: Colors.transparent,
+        child: page,
+      ),
+      transitionsBuilder: (context, anim, secondary, child) {
+        final curved = CurvedAnimation(parent: anim, curve: kMotionCurve);
+        final bg = Theme.of(context).scaffoldBackgroundColor;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: SlideTransition(
+                position: Tween(
+                  begin: Offset.zero,
+                  end: const Offset(-0.18, 0),
+                ).animate(CurvedAnimation(
+                  parent: secondary,
+                  curve: kMotionCurve,
+                )),
+                child: ColoredBox(color: bg),
+              ),
+            ),
+            SlideTransition(
+              position: Tween(
+                begin: const Offset(1, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ColoredBox(color: bg, child: child),
+            ),
+          ],
+        );
+      },
+    );
+
 class PostCard extends StatelessWidget {
   final Post post;
   final bool fill;
@@ -759,11 +860,13 @@ class PostCard extends StatelessWidget {
         hoverColor: const Color(kRed).withValues(alpha: 0.04),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(
-            // 热榜话题无帖子详情，点进搜索该话题的相关帖子
-            builder: (_) => post.tid.startsWith('hot:')
-                ? SearchPage(initialQuery: post.title)
-                : PostPage(post),
+          pushRoute(
+            post.tid.startsWith('subject:')
+                ? SubjectPage(post)
+                : post.tid.startsWith('hot:') ||
+                        post.tid.startsWith('search:')
+                    ? SearchPage(initialQuery: post.title)
+                    : PostPage(post),
           ),
         ),
         child: Padding(
@@ -780,15 +883,19 @@ class PostCard extends StatelessWidget {
                       officialBadge(post.pinned ? '置顶' : post.label),
                       const SizedBox(height: 6),
                     ],
-                    Text(
-                      post.title,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        height: 1.38,
-                        fontWeight: FontWeight.w600,
+                    ValueListenableBuilder<bool>(
+                      valueListenable: titleBold,
+                      builder: (_, bold, __) => Text(
+                        post.title,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          height: 1.38,
+                          fontWeight:
+                              bold ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                        maxLines: fill ? 2 : 3,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: fill ? 2 : 3,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     if (fill) const Spacer() else const SizedBox(height: 9),
                     Row(
@@ -822,7 +929,7 @@ class PostCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (!post.tid.startsWith('hot:')) ...[
+                        if (!post.tid.startsWith('hot:') && !post.tid.startsWith('search:')) ...[
                           const SizedBox(width: 12),
                           const Icon(
                             Icons.mode_comment_outlined,
@@ -941,8 +1048,12 @@ class PostCard extends StatelessWidget {
                     const SizedBox(height: 9),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: barFrac.clamp(0.04, 1.0),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: barFrac.clamp(0.04, 1.0)),
+                        duration: const Duration(milliseconds: 650),
+                        curve: kMotionCurve,
+                        builder: (_, v, __) => LinearProgressIndicator(
+                        value: v,
                         minHeight: 5,
                         backgroundColor: dark
                             ? const Color(0xFF26262B)
@@ -950,6 +1061,7 @@ class PostCard extends StatelessWidget {
                         valueColor: AlwaysStoppedAnimation(
                           const Color(kRed).withValues(
                               alpha: rank > 0 && rank <= 3 ? 0.9 : 0.45),
+                        ),
                         ),
                       ),
                     ),
@@ -969,7 +1081,7 @@ class PostCard extends StatelessWidget {
                           color: const Color(kRed)
                               .withValues(alpha: 0.85)),
                       const SizedBox(width: 3),
-                      Text(
+                      RollingNumber(
                         heatText,
                         style: TextStyle(
                           fontSize: 16,
@@ -1166,16 +1278,23 @@ class _TabSwipeState extends State<TabSwipe>
   double _from = 0;
   double _to = 0;
   bool _followTabs = true; // 切页后下划线已到新标签，不再跟随位移
-  late final AnimationController _anim = AnimationController(vsync: this)
-    ..addListener(() {
+  // 根源：late final 懒初始化，未滑动就退出时 dispose 才首次访问 _anim，
+  // 在 dispose 里创建 AnimationController 抛初始化异常。改 initState 创建。
+  late final AnimationController _anim;
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(vsync: this)
+      ..addListener(() {
       if (!mounted) return;
-      final t = Curves.easeOutCubic.transform(_anim.value);
+      final t = kMotionCurve.transform(_anim.value); // Motion 弹簧布局缓动
       setState(() => _offset = _from + (_to - _from) * t);
       if (_followTabs) {
         final w = MediaQuery.of(context).size.width;
-        tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
-      }
-    });
+          tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
+        }
+      });
+  }
 
   @override
   void dispose() {
@@ -1808,7 +1927,7 @@ class _RootPageState extends State<RootPage> {
                                           leading: ValueListenableBuilder<int>(
                                             valueListenable: unread,
                                             builder: (_, v, __) => Badge(
-                                              isLabelVisible: n == 3 && v > 0,
+                                              isLabelVisible: n == 3 && v > 0 && !hideUnreadBadge.value,
                                               label:
                                                   Text(v > 99 ? '99+' : '$v'),
                                               child: Container(
@@ -2002,7 +2121,7 @@ class _SidebarAccountCard extends StatelessWidget {
                 ? '登录后同步关注与消息'
                 : [
                     if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
-                    if (unreadCount > 0)
+                    if (unreadCount > 0 && !hideUnreadBadge.value)
                       '未读 ${unreadCount > 99 ? '99+' : unreadCount}',
                   ].join(' · ');
             final avatar = Container(
@@ -2060,7 +2179,7 @@ class _SidebarAccountCard extends StatelessWidget {
                         child: rail
                             ? Center(
                                 child: Badge(
-                                  isLabelVisible: unreadCount > 0,
+                                  isLabelVisible: unreadCount > 0 && !hideUnreadBadge.value,
                                   label: Text(unreadCount > 99
                                       ? '99+'
                                       : '$unreadCount'),
@@ -2070,7 +2189,7 @@ class _SidebarAccountCard extends StatelessWidget {
                             : Row(
                                 children: [
                                   Badge(
-                                    isLabelVisible: unreadCount > 0,
+                                    isLabelVisible: unreadCount > 0 && !hideUnreadBadge.value,
                                     label: Text(unreadCount > 99
                                         ? '99+'
                                         : '$unreadCount'),
@@ -2410,7 +2529,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
           ValueListenableBuilder<int>(
             valueListenable: unread,
             builder: (_, v, __) => Badge(
-              isLabelVisible: n == 3 && v > 0,
+              isLabelVisible: n == 3 && v > 0 && !hideUnreadBadge.value,
               label: Text(v > 99 ? '99+' : '$v'),
               child:
                   Icon(sel ? _iconsOn[n] : _icons[n], size: 23, color: color),
@@ -5463,7 +5582,7 @@ class _MatchPageState extends State<MatchPage> {
                             final win =
                                 (int.tryParse(s(_d[scoreK])) ?? 0) >
                                     (int.tryParse(s(_d[otherK])) ?? 0);
-                            return Text(
+                            return RollingNumber(
                               s(_d[scoreK]).isEmpty ? '-' : s(_d[scoreK]),
                               style: TextStyle(
                                 fontSize: 34,
@@ -5539,7 +5658,9 @@ class _MatchPageState extends State<MatchPage> {
                                           ],
                                         ),
                                         const SizedBox(height: 4),
-                                        Row(
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Row(
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           crossAxisAlignment:
@@ -5547,7 +5668,7 @@ class _MatchPageState extends State<MatchPage> {
                                           children: [
                                             scoreText(
                                                 'awayScore', 'homeScore'),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(width: 8),
                                             Column(
                                               children: [
                                                 if (dateText.isNotEmpty)
@@ -5570,10 +5691,11 @@ class _MatchPageState extends State<MatchPage> {
                                                   ),
                                               ],
                                             ),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(width: 8),
                                             scoreText(
                                                 'homeScore', 'awayScore'),
                                           ],
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -8524,6 +8646,271 @@ class ImagePage extends StatelessWidget {
 }
 
 // ---------- 搜索 ----------
+
+/// 专题内容页（置顶专题条 type=SUBJECT）：官方专题无公开详情接口
+/// （实测 news/v2 下 subject/topic/detail 等均无此资源），故原生专题页：
+/// 头图+标题+时间+评论/点亮，下方专题相关资讯（同频道资讯流剔除
+/// 官方专题页（v1.0.84 按官方逻辑重做）：头图+专题徽标+标题+时间+
+/// 评论/点亮数，下方 groups 分组（组标题=比赛比分）专题内资讯列表，
+/// 条目带来源（组标题）/时间/评论数，帖子条进帖子、MATCH 条进比赛页。
+/// 数据走官方 subjectNews 接口，不拼同频道流、不跳搜索。
+class SubjectPage extends StatefulWidget {
+  final Post post;
+  const SubjectPage(this.post, {super.key});
+  @override
+  State<SubjectPage> createState() => _SubjectPageState();
+}
+
+class _SubjectPageState extends State<SubjectPage> {
+  Map<String, dynamic> _d = {};
+  bool _loading = true;
+  Object? _error;
+  String get _newsId {
+    final parts = widget.post.tid.split(':');
+    return parts.length > 1 ? parts[1] : '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final d = await HupuApi.subjectNews(_newsId);
+      if (mounted) {
+        setState(() {
+          _d = d;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Post _itemPost(Map<String, dynamic> o, String groupTitle) {
+    final link = s(o['link']);
+    var tid = s(o['tid']);
+    if (tid.isEmpty) {
+      tid = RegExp(r'(?:bbs/topic/|bbs/)(\d{5,})').firstMatch(link)?.group(1) ??
+          '';
+    }
+    if (tid.isEmpty && s(o['linkType']).toUpperCase() == 'MATCH') {
+      final mid =
+          RegExp(r'matchId=(\d+)').firstMatch(link)?.group(1) ?? '';
+      if (mid.isNotEmpty) tid = 'match:$mid:$groupTitle';
+    }
+    return Post(
+      tid,
+      s(o['title']).trim(),
+      img: normUrl(s(o['img'])),
+      author: groupTitle,
+      replies: i(o['replies']),
+      lights: i(o['lights']),
+      recommend: i(o['lights']),
+      time: s(o['publishTime']).length > 16
+          ? s(o['publishTime']).substring(0, 16)
+          : s(o['publishTime']),
+    );
+  }
+
+  void _openMatch(Post p) {
+    // tid=match:<matchId>:<组标题 如 凯尔特人134-120骑士>
+    final rest = p.tid.substring(6);
+    final sep = rest.indexOf(':');
+    final mid = sep > 0 ? rest.substring(0, sep) : rest;
+    final group = sep > 0 ? rest.substring(sep + 1) : '';
+    final mm =
+        RegExp(r'^(.+?)(\d+)-(\d+)(.+)$').firstMatch(group.trim());
+    final sides = mm == null
+        ? <Map<String, String>>[]
+        : [
+            {'name': mm.group(1)!, 'logo': '', 'score': mm.group(2)!},
+            {'name': mm.group(4)!, 'logo': '', 'score': mm.group(3)!},
+          ];
+    Navigator.push(
+      context,
+      pushRoute(MatchPage(MatchItem(
+        mid,
+        '已结束',
+        'NBA常规赛',
+        p.time,
+        sides,
+        '',
+        '',
+        '',
+        '',
+        businessType: 'basketball',
+        subBusinessType: 'basketball',
+      ))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final post = widget.post;
+    final title = s(_d['title']).isEmpty ? post.title : s(_d['title']);
+    final img = normUrl(s(_d['img'])).isEmpty ? post.img : normUrl(s(_d['img']));
+    final replies = _d.isEmpty ? post.replies : i(_d['replies']);
+    final lights = _d.isEmpty ? post.lights : i(_d['lights']);
+    final groups = l(_d['groups']);
+    return Scaffold(
+      appBar: AppBar(title: const Text('专题')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            if (img.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: netImg(img, w: 720, h: 405),
+                ),
+              ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                officialBadge(
+                    s(_d['signboard']).isEmpty ? '专题' : s(_d['signboard'])),
+                if (i(_d['newsCount']) > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '共 ${i(_d['newsCount'])} 条资讯',
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF868D96)),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 21,
+                height: 1.4,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              [
+                if (post.time.isNotEmpty) post.time,
+                '评论 $replies',
+                '点亮 $lights',
+              ].join('  ·  '),
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF868D96)),
+            ),
+            const SizedBox(height: 20),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Column(
+                  children: [
+                    Text('专题加载失败：${friendlyError(_error!)}'),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _load, child: const Text('重试')),
+                  ],
+                ),
+              )
+            else if (groups.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Center(child: Text('专题暂无资讯，下拉刷新试试')),
+              )
+            else
+              for (final g in groups) ...[
+                if (s(m(g)['title']).isNotEmpty) ...[
+                  Text(
+                    s(m(g)['title']),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                for (final e in l(m(g)['news']))
+                  Builder(builder: (context) {
+                    final p = _itemPost(m(e), s(m(g)['title']));
+                    if (p.tid.isEmpty || p.title.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    if (p.tid.startsWith('match:')) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _openMatch(p),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 13, 16, 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        officialBadge('比赛评分'),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          p.title,
+                                          style: const TextStyle(
+                                              fontSize: 16.5, height: 1.38),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          [p.author, p.time]
+                                              .where((x) => x.isNotEmpty)
+                                              .join('  ·  '),
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF868D96)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.chevron_right,
+                                      color: Color(0xFF8A9099)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: PostCard(p),
+                    );
+                  }),
+                const SizedBox(height: 14),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SearchPage extends StatefulWidget {
   final String initialQuery;
   const SearchPage({super.key, this.initialQuery = ''});
@@ -9083,6 +9470,13 @@ class _PostPageState extends State<PostPage> {
     try {
       final d = await HupuApi.postDetail(widget.post.tid);
       if (!mounted) return;
+      if (s(d['title']).isEmpty &&
+          s(d['content']).isEmpty &&
+          (d['images'] as List).isEmpty) {
+        // 详情兜底：解析全空不显示空白页，给错误重试
+        setState(() => _error = Exception('该内容暂时无法打开，请重试'));
+        return;
+      }
       final seen = <String>{};
       final comments = <Map<String, String>>[
         ...(d['light'] as List).cast<Map<String, String>>(),
@@ -10070,7 +10464,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       leading: ValueListenableBuilder<int>(
                         valueListenable: unread,
                         builder: (_, v, __) => Badge(
-                          isLabelVisible: v > 0,
+                          isLabelVisible: v > 0 && !hideUnreadBadge.value,
                           label: Text(v > 99 ? '99+' : '$v'),
                           child: const Icon(
                             Icons.notifications_outlined,
@@ -10382,8 +10776,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
                     ],
                     selected: {themeMode.value},
-                    onSelectionChanged: (v) =>
-                        setState(() => themeMode.value = v.first),
+                    onSelectionChanged: (v) => setState(() {
+                      themeMode.value = v.first;
+                      Store.data['themeMode'] = v.first.name;
+                      Store.save();
+                    }),
                   ),
                 ),
                 ListTile(
@@ -10395,9 +10792,33 @@ class _SettingsPageState extends State<SettingsPage> {
                       ButtonSegment(value: 1.15, label: Text('大')),
                     ],
                     selected: {fontScale.value},
-                    onSelectionChanged: (v) =>
-                        setState(() => fontScale.value = v.first),
+                    onSelectionChanged: (v) => setState(() {
+                      fontScale.value = v.first;
+                      Store.data['fontScale'] = v.first;
+                      Store.save();
+                    }),
                   ),
+                ),
+              ]),
+              _section('阅读与消息', [
+                ListTile(
+                  title: const Text('帖子标题加粗'),
+                  subtitle: const Text('关闭后列表标题用常规字重'),
+                  trailing: BounceSwitch(value: titleBold.value, onChanged: (v) => setState(() {
+                    titleBold.value = v;
+                    Store.data['titleBold'] = v;
+                    Store.save();
+                  }),),
+                ),
+                ListTile(
+                  title: const Text('屏蔽未读红点'),
+                  subtitle: const Text('隐藏消息未读红点与数字角标'),
+                  trailing: BounceSwitch(value: hideUnreadBadge.value, onChanged: (v) => setState(() {
+                    hideUnreadBadge.value = v;
+                    unread.value = unread.value; // 触发角标重建
+                    Store.data['hideUnreadBadge'] = v;
+                    Store.save();
+                  }),),
                 ),
               ]),
               _section('显示模式', [
@@ -10457,47 +10878,43 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ]),
               _section('比赛提醒', [
-                SwitchListTile(
+                ListTile(
                   title: const Text('开赛提醒'),
                   subtitle: const Text('开赛前 10 分钟提醒，只推比赛不推新闻'),
-                  value: Store.data['notifyKickoff'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyKickoff'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyKickoff'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('完赛比分'),
                   subtitle: const Text('比赛结束后推送比分'),
-                  value: Store.data['notifyFinal'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyFinal'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyFinal'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('只提醒我的主队'),
                   subtitle: Text(myTeams().isEmpty
                       ? '尚未选择主队，先到下方「我的主队」选择'
                       : '只提醒 ${myTeams().map((e) => e['name']).join('、')} 的比赛'),
-                  value: Store.data['notifyMyTeamOnly'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyMyTeamOnly'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyMyTeamOnly'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('夜间免打扰'),
                   subtitle: const Text('23:00-08:00 不推送'),
-                  value: Store.data['notifyNightDnd'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyNightDnd'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyNightDnd'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
                 ListTile(
                   leading: const Icon(Icons.notifications_outlined,
