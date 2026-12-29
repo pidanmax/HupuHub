@@ -80,6 +80,51 @@ void syncWindowDark(bool dark) {
 final fontScale = ValueNotifier<double>(1.0);
 final titleBold = ValueNotifier<bool>(true); // 帖子标题加粗开关
 final hideUnreadBadge = ValueNotifier<bool>(false); // 屏蔽未读红点与数字
+
+/// 动效测试（v1.0.82 仅用户测试）：统一贝塞尔缓动 cubic-bezier(0.22,1,0.36,1)
+const kMotionCurve = Cubic(0.22, 1, 0.36, 1);
+const kBounceCurve = Cubic(0.34, 1.4, 0.64, 1); // 轻微 overshoot 回弹
+
+/// NumberFlow 式数字滚动：值变化时新数字自下滚入，流畅优先、零依赖。
+class RollingNumber extends StatelessWidget {
+  final String text;
+  final TextStyle? style;
+  const RollingNumber(this.text, {super.key, this.style});
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 450),
+        switchInCurve: kMotionCurve,
+        switchOutCurve: kMotionCurve,
+        transitionBuilder: (child, anim) => ClipRect(
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.6), end: Offset.zero)
+                .animate(anim),
+            child: FadeTransition(opacity: anim, child: child),
+          ),
+        ),
+        child: Text(text,
+            key: ValueKey(text),
+            style: (style ?? const TextStyle())
+                .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+      );
+}
+
+/// Animate UI 式开关回弹：切换时开关轻微缩放回弹。
+class BounceSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const BounceSwitch({super.key, required this.value, required this.onChanged});
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.92, end: 1.0),
+        duration: const Duration(milliseconds: 320),
+        curve: kBounceCurve,
+        key: ValueKey(value),
+        builder: (_, scale, child) =>
+            Transform.scale(scale: scale, child: child),
+        child: Switch(value: value, onChanged: onChanged),
+      );
+}
 final unread = ValueNotifier<int>(0);
 final accountProfile = ValueNotifier<Map<String, String>>({});
 final bottomStyle = ValueNotifier<String>('frosted');
@@ -958,8 +1003,12 @@ class PostCard extends StatelessWidget {
                     const SizedBox(height: 9),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: barFrac.clamp(0.04, 1.0),
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: barFrac.clamp(0.04, 1.0)),
+                        duration: const Duration(milliseconds: 650),
+                        curve: kMotionCurve,
+                        builder: (_, v, __) => LinearProgressIndicator(
+                        value: v,
                         minHeight: 5,
                         backgroundColor: dark
                             ? const Color(0xFF26262B)
@@ -967,6 +1016,7 @@ class PostCard extends StatelessWidget {
                         valueColor: AlwaysStoppedAnimation(
                           const Color(kRed).withValues(
                               alpha: rank > 0 && rank <= 3 ? 0.9 : 0.45),
+                        ),
                         ),
                       ),
                     ),
@@ -986,7 +1036,7 @@ class PostCard extends StatelessWidget {
                           color: const Color(kRed)
                               .withValues(alpha: 0.85)),
                       const SizedBox(width: 3),
-                      Text(
+                      RollingNumber(
                         heatText,
                         style: TextStyle(
                           fontSize: 16,
@@ -1192,7 +1242,7 @@ class _TabSwipeState extends State<TabSwipe>
     _anim = AnimationController(vsync: this)
       ..addListener(() {
       if (!mounted) return;
-      final t = Curves.easeOutCubic.transform(_anim.value);
+      final t = kMotionCurve.transform(_anim.value); // Motion 弹簧布局缓动
       setState(() => _offset = _from + (_to - _from) * t);
       if (_followTabs) {
         final w = MediaQuery.of(context).size.width;
@@ -5487,7 +5537,7 @@ class _MatchPageState extends State<MatchPage> {
                             final win =
                                 (int.tryParse(s(_d[scoreK])) ?? 0) >
                                     (int.tryParse(s(_d[otherK])) ?? 0);
-                            return Text(
+                            return RollingNumber(
                               s(_d[scoreK]).isEmpty ? '-' : s(_d[scoreK]),
                               style: TextStyle(
                                 fontSize: 34,
@@ -10438,26 +10488,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ]),
               _section('阅读与消息', [
-                SwitchListTile(
+                ListTile(
                   title: const Text('帖子标题加粗'),
                   subtitle: const Text('关闭后列表标题用常规字重'),
-                  value: titleBold.value,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: titleBold.value, onChanged: (v) => setState(() {
                     titleBold.value = v;
                     Store.data['titleBold'] = v;
                     Store.save();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('屏蔽未读红点'),
                   subtitle: const Text('隐藏消息未读红点与数字角标'),
-                  value: hideUnreadBadge.value,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: hideUnreadBadge.value, onChanged: (v) => setState(() {
                     hideUnreadBadge.value = v;
                     unread.value = unread.value; // 触发角标重建
                     Store.data['hideUnreadBadge'] = v;
                     Store.save();
-                  }),
+                  }),),
                 ),
               ]),
               _section('显示模式', [
@@ -10517,47 +10565,43 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ]),
               _section('比赛提醒', [
-                SwitchListTile(
+                ListTile(
                   title: const Text('开赛提醒'),
                   subtitle: const Text('开赛前 10 分钟提醒，只推比赛不推新闻'),
-                  value: Store.data['notifyKickoff'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyKickoff'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyKickoff'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('完赛比分'),
                   subtitle: const Text('比赛结束后推送比分'),
-                  value: Store.data['notifyFinal'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyFinal'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyFinal'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('只提醒我的主队'),
                   subtitle: Text(myTeams().isEmpty
                       ? '尚未选择主队，先到下方「我的主队」选择'
                       : '只提醒 ${myTeams().map((e) => e['name']).join('、')} 的比赛'),
-                  value: Store.data['notifyMyTeamOnly'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyMyTeamOnly'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyMyTeamOnly'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
-                SwitchListTile(
+                ListTile(
                   title: const Text('夜间免打扰'),
                   subtitle: const Text('23:00-08:00 不推送'),
-                  value: Store.data['notifyNightDnd'] != false,
-                  onChanged: (v) => setState(() {
+                  trailing: BounceSwitch(value: Store.data['notifyNightDnd'] != false, onChanged: (v) => setState(() {
                     Store.data['notifyNightDnd'] = v;
                     Store.save();
                     refreshMatchNotify();
-                  }),
+                  }),),
                 ),
                 ListTile(
                   leading: const Icon(Icons.notifications_outlined,
