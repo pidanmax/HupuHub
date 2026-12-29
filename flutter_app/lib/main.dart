@@ -78,6 +78,8 @@ void syncWindowDark(bool dark) {
   nativeChannel.invokeMethod('setWindowDark', dark).catchError((_) => null);
 }
 final fontScale = ValueNotifier<double>(1.0);
+final titleBold = ValueNotifier<bool>(true); // 帖子标题加粗开关
+final hideUnreadBadge = ValueNotifier<bool>(false); // 屏蔽未读红点与数字
 final unread = ValueNotifier<int>(0);
 final accountProfile = ValueNotifier<Map<String, String>>({});
 final bottomStyle = ValueNotifier<String>('frosted');
@@ -95,6 +97,16 @@ Future<void> main() async {
       ? 'frosted'
       : s(Store.data['bottomStyle']);
   bottomBarAlways.value = Store.data['bottomBarAlways'] == true;
+  // 主题/字号重启不保存根源：旧版设置只改 notifier、启动从不读取。现持久化恢复。
+  themeMode.value = switch (s(Store.data['themeMode'])) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+  final fs = Store.data['fontScale'];
+  if (fs is num && fs >= 0.8 && fs <= 1.3) fontScale.value = fs.toDouble();
+  titleBold.value = Store.data['titleBold'] != false;
+  hideUnreadBadge.value = Store.data['hideUnreadBadge'] == true;
   if (bottomBarAlways.value) bottomBarVisible.value = true;
   displayMode.value = s(Store.data['displayMode']).isEmpty
       ? 'auto'
@@ -761,7 +773,8 @@ class PostCard extends StatelessWidget {
           context,
           MaterialPageRoute(
             // 热榜话题无帖子详情，点进搜索该话题的相关帖子
-            builder: (_) => post.tid.startsWith('hot:')
+            builder: (_) => post.tid.startsWith('hot:') ||
+                    post.tid.startsWith('search:')
                 ? SearchPage(initialQuery: post.title)
                 : PostPage(post),
           ),
@@ -780,15 +793,19 @@ class PostCard extends StatelessWidget {
                       officialBadge(post.pinned ? '置顶' : post.label),
                       const SizedBox(height: 6),
                     ],
-                    Text(
-                      post.title,
-                      style: const TextStyle(
-                        fontSize: 16.5,
-                        height: 1.38,
-                        fontWeight: FontWeight.w600,
+                    ValueListenableBuilder<bool>(
+                      valueListenable: titleBold,
+                      builder: (_, bold, __) => Text(
+                        post.title,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          height: 1.38,
+                          fontWeight:
+                              bold ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                        maxLines: fill ? 2 : 3,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: fill ? 2 : 3,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     if (fill) const Spacer() else const SizedBox(height: 9),
                     Row(
@@ -822,7 +839,7 @@ class PostCard extends StatelessWidget {
                             ],
                           ),
                         ),
-                        if (!post.tid.startsWith('hot:')) ...[
+                        if (!post.tid.startsWith('hot:') && !post.tid.startsWith('search:')) ...[
                           const SizedBox(width: 12),
                           const Icon(
                             Icons.mode_comment_outlined,
@@ -1166,16 +1183,23 @@ class _TabSwipeState extends State<TabSwipe>
   double _from = 0;
   double _to = 0;
   bool _followTabs = true; // 切页后下划线已到新标签，不再跟随位移
-  late final AnimationController _anim = AnimationController(vsync: this)
-    ..addListener(() {
+  // 根源：late final 懒初始化，未滑动就退出时 dispose 才首次访问 _anim，
+  // 在 dispose 里创建 AnimationController 抛初始化异常。改 initState 创建。
+  late final AnimationController _anim;
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(vsync: this)
+      ..addListener(() {
       if (!mounted) return;
       final t = Curves.easeOutCubic.transform(_anim.value);
       setState(() => _offset = _from + (_to - _from) * t);
       if (_followTabs) {
         final w = MediaQuery.of(context).size.width;
-        tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
-      }
-    });
+          tabSwipeProgress.value = (-_offset / w).clamp(-1.0, 1.0);
+        }
+      });
+  }
 
   @override
   void dispose() {
@@ -1808,7 +1832,7 @@ class _RootPageState extends State<RootPage> {
                                           leading: ValueListenableBuilder<int>(
                                             valueListenable: unread,
                                             builder: (_, v, __) => Badge(
-                                              isLabelVisible: n == 3 && v > 0,
+                                              isLabelVisible: n == 3 && v > 0 && !hideUnreadBadge.value,
                                               label:
                                                   Text(v > 99 ? '99+' : '$v'),
                                               child: Container(
@@ -2002,7 +2026,7 @@ class _SidebarAccountCard extends StatelessWidget {
                 ? '登录后同步关注与消息'
                 : [
                     if ((p['fans'] ?? '').isNotEmpty) '粉丝 ${p['fans']}',
-                    if (unreadCount > 0)
+                    if (unreadCount > 0 && !hideUnreadBadge.value)
                       '未读 ${unreadCount > 99 ? '99+' : unreadCount}',
                   ].join(' · ');
             final avatar = Container(
@@ -2060,7 +2084,7 @@ class _SidebarAccountCard extends StatelessWidget {
                         child: rail
                             ? Center(
                                 child: Badge(
-                                  isLabelVisible: unreadCount > 0,
+                                  isLabelVisible: unreadCount > 0 && !hideUnreadBadge.value,
                                   label: Text(unreadCount > 99
                                       ? '99+'
                                       : '$unreadCount'),
@@ -2070,7 +2094,7 @@ class _SidebarAccountCard extends StatelessWidget {
                             : Row(
                                 children: [
                                   Badge(
-                                    isLabelVisible: unreadCount > 0,
+                                    isLabelVisible: unreadCount > 0 && !hideUnreadBadge.value,
                                     label: Text(unreadCount > 99
                                         ? '99+'
                                         : '$unreadCount'),
@@ -2410,7 +2434,7 @@ class _GlassBottomBarState extends State<_GlassBottomBar> {
           ValueListenableBuilder<int>(
             valueListenable: unread,
             builder: (_, v, __) => Badge(
-              isLabelVisible: n == 3 && v > 0,
+              isLabelVisible: n == 3 && v > 0 && !hideUnreadBadge.value,
               label: Text(v > 99 ? '99+' : '$v'),
               child:
                   Icon(sel ? _iconsOn[n] : _icons[n], size: 23, color: color),
@@ -9083,6 +9107,13 @@ class _PostPageState extends State<PostPage> {
     try {
       final d = await HupuApi.postDetail(widget.post.tid);
       if (!mounted) return;
+      if (s(d['title']).isEmpty &&
+          s(d['content']).isEmpty &&
+          (d['images'] as List).isEmpty) {
+        // 详情兜底：解析全空不显示空白页，给错误重试
+        setState(() => _error = Exception('该内容暂时无法打开，请重试'));
+        return;
+      }
       final seen = <String>{};
       final comments = <Map<String, String>>[
         ...(d['light'] as List).cast<Map<String, String>>(),
@@ -10070,7 +10101,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       leading: ValueListenableBuilder<int>(
                         valueListenable: unread,
                         builder: (_, v, __) => Badge(
-                          isLabelVisible: v > 0,
+                          isLabelVisible: v > 0 && !hideUnreadBadge.value,
                           label: Text(v > 99 ? '99+' : '$v'),
                           child: const Icon(
                             Icons.notifications_outlined,
@@ -10382,8 +10413,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
                     ],
                     selected: {themeMode.value},
-                    onSelectionChanged: (v) =>
-                        setState(() => themeMode.value = v.first),
+                    onSelectionChanged: (v) => setState(() {
+                      themeMode.value = v.first;
+                      Store.data['themeMode'] = v.first.name;
+                      Store.save();
+                    }),
                   ),
                 ),
                 ListTile(
@@ -10395,9 +10429,35 @@ class _SettingsPageState extends State<SettingsPage> {
                       ButtonSegment(value: 1.15, label: Text('大')),
                     ],
                     selected: {fontScale.value},
-                    onSelectionChanged: (v) =>
-                        setState(() => fontScale.value = v.first),
+                    onSelectionChanged: (v) => setState(() {
+                      fontScale.value = v.first;
+                      Store.data['fontScale'] = v.first;
+                      Store.save();
+                    }),
                   ),
+                ),
+              ]),
+              _section('阅读与消息', [
+                SwitchListTile(
+                  title: const Text('帖子标题加粗'),
+                  subtitle: const Text('关闭后列表标题用常规字重'),
+                  value: titleBold.value,
+                  onChanged: (v) => setState(() {
+                    titleBold.value = v;
+                    Store.data['titleBold'] = v;
+                    Store.save();
+                  }),
+                ),
+                SwitchListTile(
+                  title: const Text('屏蔽未读红点'),
+                  subtitle: const Text('隐藏消息未读红点与数字角标'),
+                  value: hideUnreadBadge.value,
+                  onChanged: (v) => setState(() {
+                    hideUnreadBadge.value = v;
+                    unread.value = unread.value; // 触发角标重建
+                    Store.data['hideUnreadBadge'] = v;
+                    Store.save();
+                  }),
                 ),
               ]),
               _section('显示模式', [
