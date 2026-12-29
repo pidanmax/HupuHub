@@ -25,6 +25,13 @@ import android.graphics.Color
 import android.view.Gravity
 import android.content.res.Configuration
 import org.json.JSONObject
+import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
@@ -170,6 +177,112 @@ class MainActivity : FlutterActivity() {
                         } catch (e: Exception) {
                             result.success(false)
                         }
+                    }
+                    "requestNotificationPermission" -> {
+                        if (Build.VERSION.SDK_INT < 33 ||
+                            ContextCompat.checkSelfPermission(
+                                this, Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else {
+                            pendingResult = result
+                            pendingKind = "notify"
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                4103
+                            )
+                        }
+                    }
+                    "openNotificationSettings" -> {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                ).putExtra(
+                                    Settings.EXTRA_APP_PACKAGE, packageName
+                                )
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "showNotification" -> {
+                        MatchNotifyReceiver.show(
+                            this,
+                            call.argument<Int>("id") ?: 0,
+                            call.argument<String>("title") ?: "比赛提醒",
+                            call.argument<String>("body") ?: ""
+                        )
+                        result.success(true)
+                    }
+                    "scheduleNotifications" -> {
+                        // 全量重排：先取消旧闹钟（id 列表存 prefs），再排新的
+                        val prefs = getSharedPreferences(
+                            "match_notify", Context.MODE_PRIVATE)
+                        val alarm = getSystemService(Context.ALARM_SERVICE)
+                            as AlarmManager
+                        prefs.getStringSet("ids", emptySet())?.forEach { old ->
+                            val pi = PendingIntent.getBroadcast(
+                                this, old.toIntOrNull() ?: 0,
+                                Intent(this, MatchNotifyReceiver::class.java),
+                                PendingIntent.FLAG_NO_CREATE or
+                                    PendingIntent.FLAG_IMMUTABLE
+                            )
+                            if (pi != null) {
+                                alarm.cancel(pi)
+                                pi.cancel()
+                            }
+                        }
+                        val ids = mutableSetOf<String>()
+                        val list = call.arguments as? List<*> ?: emptyList<Any>()
+                        for (item in list) {
+                            val map = item as? Map<*, *> ?: continue
+                            val id = (map["id"] as? Number)?.toInt() ?: continue
+                            val at = (map["at"] as? Number)?.toLong() ?: continue
+                            if (at <= System.currentTimeMillis()) continue
+                            val intent = Intent(
+                                this, MatchNotifyReceiver::class.java
+                            ).apply {
+                                putExtra("id", id)
+                                putExtra("title", map["title"]?.toString())
+                                putExtra("body", map["body"]?.toString())
+                            }
+                            val pi = PendingIntent.getBroadcast(
+                                this, id, intent,
+                                PendingIntent.FLAG_UPDATE_CURRENT or
+                                    PendingIntent.FLAG_IMMUTABLE
+                            )
+                            // 非精确闹钟：免 SCHEDULE_EXACT_ALARM 权限，
+                            // 开赛前 10 分钟提醒允许系统小幅合并延迟
+                            alarm.setAndAllowWhileIdle(
+                                AlarmManager.RTC_WAKEUP, at, pi)
+                            ids.add(id.toString())
+                        }
+                        prefs.edit().putStringSet("ids", ids).apply()
+                        result.success(true)
+                    }
+                    "cancelNotifications" -> {
+                        val prefs = getSharedPreferences(
+                            "match_notify", Context.MODE_PRIVATE)
+                        val alarm = getSystemService(Context.ALARM_SERVICE)
+                            as AlarmManager
+                        prefs.getStringSet("ids", emptySet())?.forEach { old ->
+                            val pi = PendingIntent.getBroadcast(
+                                this, old.toIntOrNull() ?: 0,
+                                Intent(this, MatchNotifyReceiver::class.java),
+                                PendingIntent.FLAG_NO_CREATE or
+                                    PendingIntent.FLAG_IMMUTABLE
+                            )
+                            if (pi != null) {
+                                alarm.cancel(pi)
+                                pi.cancel()
+                            }
+                        }
+                        prefs.edit().remove("ids").apply()
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
@@ -405,6 +518,23 @@ class MainActivity : FlutterActivity() {
             }
         }
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 4103 && pendingKind == "notify") {
+            val result = pendingResult
+            pendingResult = null
+            pendingKind = ""
+            result?.success(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+        }
     }
 
     @Deprecated("Deprecated in Java")
