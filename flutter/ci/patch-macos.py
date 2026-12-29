@@ -12,16 +12,16 @@ anchor = "RegisterGeneratedPlugins(registry: flutterViewController)"
 assert anchor in s, "MainFlutterWindow.swift anchor not found"
 inject = anchor + '''
     let nativeChannel = FlutterMethodChannel(
-        name: "hupuhub/native",
-        binaryMessenger: flutterViewController.engine.binaryMessenger)
+      name: "hupuhub/native",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
     nativeChannel.setMethodCallHandler { [weak self] call, result in
-        if call.method == "setWindowDark" {
-            let dark = (call.arguments as? Bool) ?? false
-            self?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            result(nil)
-        } else {
-            result(FlutterMethodNotImplemented)
-        }
+      if call.method == "setWindowDark" {
+        let dark = (call.arguments as? Bool) ?? false
+        self?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
     }'''
 s = s.replace(anchor, inject, 1)
 p.write_text(s)

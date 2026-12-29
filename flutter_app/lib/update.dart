@@ -65,10 +65,16 @@ class ReleaseInfo {
   /// 当前平台对应资产（文件名，资产）；无匹配返回 null。
   (String, ReleaseAsset)? get platformAsset {
     final patterns = <RegExp>[
-      if (Platform.isAndroid) RegExp(r'^HupuHub-Android-v.+\.apk$'),
-      if (Platform.isWindows) RegExp(r'^HupuHub-Windows-v.+\.zip$'),
-      if (Platform.isMacOS) RegExp(r'^HupuHub-Mac-v.+\.zip$'),
-      if (Platform.isIOS) RegExp(r'^HupuHub-iOS-v.+\.ipa$'),
+      // 资产命名兼容带 v / 不带 v（v1.0.80 发行版为 -1.0.80 形式，
+      // 旧规则要求 -v 导致找不到安装包）、Mac/macOS、iOS unsigned。
+      if (Platform.isAndroid)
+        RegExp(r'^HupuHub-Android-v?.+\.apk$', caseSensitive: false),
+      if (Platform.isWindows)
+        RegExp(r'^HupuHub-Windows-v?.+\.zip$', caseSensitive: false),
+      if (Platform.isMacOS)
+        RegExp(r'^HupuHub-(?:Mac|macOS)-v?.+\.zip$', caseSensitive: false),
+      if (Platform.isIOS)
+        RegExp(r'^HupuHub-iOS-v?.+\.ipa$', caseSensitive: false),
     ];
     for (final p in patterns) {
       for (final e in assets.entries) {

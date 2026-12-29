@@ -81,6 +81,7 @@ final fontScale = ValueNotifier<double>(1.0);
 final unread = ValueNotifier<int>(0);
 final accountProfile = ValueNotifier<Map<String, String>>({});
 final bottomStyle = ValueNotifier<String>('frosted');
+final bottomBarAlways = ValueNotifier<bool>(false); // true 常驻 / false 自动隐藏
 final displayMode = ValueNotifier<String>('auto'); // auto/landscape/portrait
 final tabSwipeProgress = ValueNotifier<double>(0);
 final bottomBarVisible = ValueNotifier<bool>(
@@ -93,6 +94,8 @@ Future<void> main() async {
   bottomStyle.value = s(Store.data['bottomStyle']).isEmpty
       ? 'frosted'
       : s(Store.data['bottomStyle']);
+  bottomBarAlways.value = Store.data['bottomBarAlways'] == true;
+  if (bottomBarAlways.value) bottomBarVisible.value = true;
   displayMode.value = s(Store.data['displayMode']).isEmpty
       ? 'auto'
       : s(Store.data['displayMode']);
@@ -119,6 +122,7 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSizeBytes = 256 << 20;
   runApp(const HupuHubApp());
   initWindowMemory();
+  startMatchNotify();
   // 启动静默检查更新（设置可关）：有新版才弹窗，失败不打扰
   if (Store.data['autoUpdateCheck'] != false) {
     Future<void>.delayed(const Duration(seconds: 4), () {
@@ -1666,6 +1670,10 @@ class _RootPageState extends State<RootPage> {
     final body = NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n.metrics.axis != Axis.vertical) return false;
+        if (bottomBarAlways.value) {
+          bottomBarVisible.value = true;
+          return false;
+        }
         if (n is UserScrollNotification) {
           // 上滑（内容向末尾滚）隐藏，下滑恢复
           if (n.direction == ScrollDirection.reverse) {
@@ -2552,7 +2560,10 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    final idx = _chs.indexWhere((c) => c.$1 == 'nba');
+    // 默认首页频道（频道管理可自定义）；未设置/已被隐藏时回退 NBA
+    final defId = Store.data['defaultChannel'] as String? ?? 'nba';
+    var idx = _chs.indexWhere((c) => c.$1 == defId);
+    if (idx < 0) idx = _chs.indexWhere((c) => c.$1 == 'nba');
     if (idx >= 0) _ch = idx;
     _liveTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
       if (!_matches.any((m) => m.live)) return;
@@ -4461,6 +4472,17 @@ class _MatchPageState extends State<MatchPage> {
   Widget _scoreList() {
     final board = m(_d['board']);
     final items = _maps(board['items']);
+    // 未上场球员（技术统计 dnp=1）：评分页加胶囊提示，评分照常显示可点
+    final dnpKeys = <String>{};
+    for (final x in [..._maps(_d['awayBox']), ..._maps(_d['homeBox'])]) {
+      if (x['dnp'] == '1') {
+        if ((x['playerId'] ?? '').isNotEmpty) dnpKeys.add(x['playerId']!);
+        if ((x['name'] ?? '').isNotEmpty) dnpKeys.add(x['name']!);
+        if ((x['alias'] ?? '').isNotEmpty) dnpKeys.add(x['alias']!);
+      }
+    }
+    bool isDnp(Map<String, String> it) =>
+        dnpKeys.contains(it['itemId']) || dnpKeys.contains(it['name']);
     var groups = _maps(board['groups'])
         .where((g) => items.any((it) => it['teamId'] == g['teamId']))
         .toList();
@@ -4516,14 +4538,41 @@ class _MatchPageState extends State<MatchPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                it['name'] ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      it['name'] ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isDnp(it)) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                            color: const Color(0xFFB7BCC4)),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: const Text(
+                                        '未上场',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF8A9099),
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               if ((it['stats'] ?? '').isNotEmpty) ...[
                                 const SizedBox(height: 4),
@@ -5072,6 +5121,20 @@ class _MatchPageState extends State<MatchPage> {
   /// 比赛技术统计（官方 App 写法）：姓氏短名（alias）不截断、名字前不加
   /// “首发”二字；前五首发橙色球衣号、替补浅蓝灰球衣号、中间分隔线；
   /// 表头齐全可横滑；底部总计/命中率/本场未出场。
+  Widget _boxSectionLabel(String label, bool dark) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+        color: dark ? const Color(0xFF101013) : const Color(0xFFF0F1F3),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF868D96),
+          ),
+        ),
+      );
+
   Widget _boxTable(String title, List<Map<String, String>> box) {
     if (box.isEmpty) return const SizedBox.shrink();
     final boardItems = _maps(m(_d['board'])['items']);
@@ -5184,17 +5247,21 @@ class _MatchPageState extends State<MatchPage> {
               final zebra = dark
                   ? const Color(0xFF17171A)
                   : const Color(0xFFF5F6F8);
-              Widget jersey(String number, bool starter) => ClipPath(
+              Widget jersey(String number, bool starter, {bool grey = false}) => ClipPath(
                     clipper: const _JerseyClipper(),
                     child: Container(
                       width: 30,
                       height: 26,
                       alignment: Alignment.center,
-                      color: starter
-                          ? const Color(0xFFF08A1D)
-                          : (dark
-                              ? const Color(0xFF3A424E)
-                              : const Color(0xFFD7DEE8)),
+                      color: grey
+                          ? (dark
+                              ? const Color(0xFF2A2A2E)
+                              : const Color(0xFFE3E6EA))
+                          : starter
+                              ? const Color(0xFFF08A1D)
+                              : (dark
+                                  ? const Color(0xFF3A424E)
+                                  : const Color(0xFFD7DEE8)),
                       child: Padding(
                         padding: const EdgeInsets.only(top: 5),
                         child: Text(
@@ -5203,11 +5270,13 @@ class _MatchPageState extends State<MatchPage> {
                             fontSize: 11,
                             height: 1,
                             fontWeight: FontWeight.w800,
-                            color: starter
-                                ? Colors.white
-                                : (dark
-                                    ? const Color(0xFFD7DEE8)
-                                    : const Color(0xFF4A5568)),
+                            color: grey
+                                ? const Color(0xFF9AA1AA)
+                                : starter
+                                    ? Colors.white
+                                    : (dark
+                                        ? const Color(0xFFD7DEE8)
+                                        : const Color(0xFF4A5568)),
                           ),
                         ),
                       ),
@@ -5217,6 +5286,7 @@ class _MatchPageState extends State<MatchPage> {
                   {Map<String, String>? player,
                   bool header = false,
                   bool bold = false,
+                  bool grey = false,
                   Color? bg}) {
                 return InkWell(
                   onTap: player == null ? null : () => openPlayer(player),
@@ -5233,16 +5303,20 @@ class _MatchPageState extends State<MatchPage> {
                                 ? Row(
                                     children: [
                                       jersey(player['number'] ?? '',
-                                          player['starter'] == '首发'),
+                                          player['starter'] == '首发',
+                                          grey: grey),
                                       const SizedBox(width: 7),
                                       Expanded(
                                         child: Text(
                                           cs[c],
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                               fontSize: 13.5,
-                                              fontWeight: FontWeight.w600),
+                                              fontWeight: FontWeight.w600,
+                                              color: grey
+                                                  ? const Color(0xFF9AA1AA)
+                                                  : null),
                                         ),
                                       ),
                                     ],
@@ -5259,6 +5333,9 @@ class _MatchPageState extends State<MatchPage> {
                                         fontWeight: header || bold
                                             ? FontWeight.w700
                                             : FontWeight.w500,
+                                        color: grey
+                                            ? const Color(0xFF9AA1AA)
+                                            : null,
                                       ),
                                     ),
                                   ),
@@ -5280,57 +5357,33 @@ class _MatchPageState extends State<MatchPage> {
                     child: Column(
                       children: [
                         row(headers, header: true),
-                        for (var r = 0; r < ordered.length; r++) ...[
-                          if (r == starters.length && bench.isNotEmpty)
-                            Divider(
-                              height: 1,
-                              thickness: 0.8,
-                              color: dark
-                                  ? const Color(0xFF2E2E33)
-                                  : const Color(0xFFD9DCE1),
-                            ),
-                          row(
-                            cells(ordered[r]),
-                            player: ordered[r],
-                            bg: r.isOdd ? zebra : null,
-                          ),
-                        ],
+                        if (starters.isNotEmpty)
+                          _boxSectionLabel('首发', dark),
+                        for (var r = 0; r < starters.length; r++)
+                          row(cells(starters[r]),
+                              player: starters[r],
+                              bg: r.isOdd ? zebra : null),
+                        if (bench.isNotEmpty) _boxSectionLabel('替补', dark),
+                        for (var r = 0; r < bench.length; r++)
+                          row(cells(bench[r]),
+                              player: bench[r],
+                              bg: r.isOdd ? zebra : null),
                         row(totalCells, bold: true, bg: zebra),
                         row(pctCells),
-                        if (dnp.isNotEmpty)
-                          ExpansionTile(
-                            tilePadding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                            title: Text(
-                              '本场${dnp.length}人未出场',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: Color(0xFF868D96),
-                              ),
+                        if (dnp.isNotEmpty) ...[
+                          _boxSectionLabel('未上场', dark),
+                          for (final x in dnp)
+                            row(
+                              [
+                                shortName(x),
+                                'DNP',
+                                ...List.filled(headers.length - 3, '-'),
+                                '未上场',
+                              ],
+                              player: x,
+                              grey: true,
                             ),
-                            children: [
-                              for (final x in dnp)
-                                InkWell(
-                                  onTap: () => openPlayer(x),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                        12, 4, 12, 4),
-                                    child: Row(
-                                      children: [
-                                        jersey(x['number'] ?? '', false),
-                                        const SizedBox(width: 7),
-                                        Text(
-                                          shortName(x),
-                                          style: const TextStyle(
-                                              fontSize: 13.5),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(height: 6),
-                            ],
-                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -10383,6 +10436,77 @@ class _SettingsPageState extends State<SettingsPage> {
                     }),
                   ),
                 ),
+                ListTile(
+                  title: const Text('底栏显示'),
+                  subtitle: const Text('常驻显示 / 上滑自动隐藏、停下显现'),
+                  trailing: SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'always', label: Text('常驻')),
+                      ButtonSegment(value: 'auto', label: Text('隐藏')),
+                    ],
+                    selected: {bottomBarAlways.value ? 'always' : 'auto'},
+                    onSelectionChanged: (v) => setState(() {
+                      bottomBarAlways.value = v.first == 'always';
+                      if (bottomBarAlways.value) {
+                        bottomBarVisible.value = true;
+                      }
+                      Store.data['bottomBarAlways'] = bottomBarAlways.value;
+                      Store.save();
+                    }),
+                  ),
+                ),
+              ]),
+              _section('比赛提醒', [
+                SwitchListTile(
+                  title: const Text('开赛提醒'),
+                  subtitle: const Text('开赛前 10 分钟提醒，只推比赛不推新闻'),
+                  value: Store.data['notifyKickoff'] != false,
+                  onChanged: (v) => setState(() {
+                    Store.data['notifyKickoff'] = v;
+                    Store.save();
+                    refreshMatchNotify();
+                  }),
+                ),
+                SwitchListTile(
+                  title: const Text('完赛比分'),
+                  subtitle: const Text('比赛结束后推送比分'),
+                  value: Store.data['notifyFinal'] != false,
+                  onChanged: (v) => setState(() {
+                    Store.data['notifyFinal'] = v;
+                    Store.save();
+                    refreshMatchNotify();
+                  }),
+                ),
+                SwitchListTile(
+                  title: const Text('只提醒我的主队'),
+                  subtitle: Text(myTeams().isEmpty
+                      ? '尚未选择主队，先到下方「我的主队」选择'
+                      : '只提醒 ${myTeams().map((e) => e['name']).join('、')} 的比赛'),
+                  value: Store.data['notifyMyTeamOnly'] != false,
+                  onChanged: (v) => setState(() {
+                    Store.data['notifyMyTeamOnly'] = v;
+                    Store.save();
+                    refreshMatchNotify();
+                  }),
+                ),
+                SwitchListTile(
+                  title: const Text('夜间免打扰'),
+                  subtitle: const Text('23:00-08:00 不推送'),
+                  value: Store.data['notifyNightDnd'] != false,
+                  onChanged: (v) => setState(() {
+                    Store.data['notifyNightDnd'] = v;
+                    Store.save();
+                    refreshMatchNotify();
+                  }),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.notifications_outlined,
+                      color: Color(kRed)),
+                  title: const Text('通知权限'),
+                  subtitle: const Text('未授权时点此申请；被拒绝可去系统设置开启'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => requestNotifyPermission(context),
+                ),
               ]),
               _section('存储', [
                 ListTile(
@@ -11357,12 +11481,14 @@ class ChannelManagePage extends StatefulWidget {
 class _ChannelManagePageState extends State<ChannelManagePage> {
   late List<String> _order;
   late Set<String> _hidden;
+  late String _defaultId;
 
   @override
   void initState() {
     super.initState();
     _order = List<String>.from(Store.data['channelOrder'] ?? []);
     _hidden = List<String>.from(Store.data['channelHidden'] ?? []).toSet();
+    _defaultId = Store.data['defaultChannel'] as String? ?? 'nba';
     for (final id in _defaultChannelIds) {
       if (!_order.contains(id)) _order.add(id);
     }
@@ -11377,6 +11503,7 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
   void _save() {
     Store.data['channelOrder'] = _order;
     Store.data['channelHidden'] = _hidden.toList();
+    Store.data['defaultChannel'] = _defaultId;
     Store.save();
   }
 
@@ -11402,6 +11529,7 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
                       .map((c) => c.$1)
                       .where((id) => !_defaultChannelIds.contains(id))
                       .toSet();
+                  _defaultId = 'nba';
                 });
                 _save();
               },
@@ -11433,20 +11561,56 @@ class _ChannelManagePageState extends State<ChannelManagePage> {
                 ),
                 title: Text(channel.$2),
                 subtitle: core ? const Text('核心频道') : null,
-                trailing: Switch(
-                  value: !_hidden.contains(id),
-                  onChanged: core
-                      ? null
-                      : (v) {
-                          setState(() {
-                            if (v) {
-                              _hidden.remove(id);
-                            } else {
-                              _hidden.add(id);
-                            }
-                          });
-                          _save();
-                        },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: _hidden.contains(id)
+                          ? null
+                          : () {
+                              setState(() => _defaultId = id);
+                              _save();
+                            },
+                      child: Text(
+                        _defaultId == id ? '默认首页' : '设为默认',
+                        style: TextStyle(
+                          color: _defaultId == id
+                              ? const Color(0xFFEA0E20)
+                              : null,
+                          fontWeight: _defaultId == id
+                              ? FontWeight.bold
+                              : null,
+                        ),
+                      ),
+                    ),
+                    Switch(
+                      value: !_hidden.contains(id),
+                      onChanged: core
+                          ? null
+                          : (v) {
+                              var fellBack = false;
+                              setState(() {
+                                if (v) {
+                                  _hidden.remove(id);
+                                } else {
+                                  _hidden.add(id);
+                                  if (_defaultId == id) {
+                                    _defaultId = 'nba';
+                                    fellBack = true;
+                                  }
+                                }
+                              });
+                              _save();
+                              if (fellBack && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('默认首页已隐藏，已回退为 NBA'),
+                                  ),
+                                );
+                              }
+                            },
+                    ),
+                  ],
                 ),
               ),
             );
@@ -12711,4 +12875,248 @@ class _MyTeamPickPageState extends State<MyTeamPickPage> {
       ),
     );
   }
+}
+
+// ---------- 比赛提醒推送（克制版，本地通知） ----------
+// 只推两类：主队/关注球队开赛前 10 分钟、完赛比分。
+// 不推新闻/热榜/广告。设置每类可关，夜间免打扰与只提醒主队默认开。
+// 安卓开赛提醒走原生 AlarmManager（关掉 App 也能提醒）；
+// 完赛比分与桌面端靠 App 运行期间定时检查（无服务器推送）。
+Timer? _notifyTimer;
+
+bool get _notifyKickoff => Store.data['notifyKickoff'] != false;
+bool get _notifyFinal => Store.data['notifyFinal'] != false;
+bool get _notifyMyTeamOnly => Store.data['notifyMyTeamOnly'] != false;
+bool get _notifyNightDnd => Store.data['notifyNightDnd'] != false;
+
+bool _inNightDnd(DateTime t) =>
+    _notifyNightDnd && (t.hour >= 23 || t.hour < 8);
+
+/// 主队名匹配：赛程队名与选队名可能带城市/简称差异，做双向包含。
+bool _isMyTeamMatch(MatchItem match) {
+  final teams = myTeams();
+  if (teams.isEmpty) return false;
+  for (final side in match.sides) {
+    final name = side['name'] ?? '';
+    if (name.isEmpty) continue;
+    for (final team in teams) {
+      final tn = team['name'] ?? '';
+      if (tn.isNotEmpty && (name.contains(tn) || tn.contains(name))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+Future<List<MatchItem>> _notifyMatches() async {
+  final tags = <String>{};
+  if (_notifyMyTeamOnly) {
+    for (final team in myTeams()) {
+      switch (team['league']) {
+        case 'nba':
+          tags.add('nba');
+        case 'cba':
+          tags.add('cba');
+        case 'epl':
+        case 'spain':
+        case 'italy':
+        case 'germany':
+        case 'france':
+          tags.add('epl');
+      }
+    }
+    if (tags.isEmpty) return const [];
+  } else {
+    tags.addAll(['nba', 'cba', 'epl']);
+  }
+  final out = <MatchItem>[];
+  final seen = <String>{};
+  for (final tag in tags) {
+    try {
+      final days = await HupuApi.schedule(tag);
+      for (final (_, matches) in days) {
+        for (final match in matches) {
+          if (match.id.isEmpty || !seen.add(match.id)) continue;
+          if (_notifyMyTeamOnly && !_isMyTeamMatch(match)) continue;
+          out.add(match);
+        }
+      }
+    } catch (_) {}
+  }
+  return out;
+}
+
+String _matchTitle(MatchItem match) {
+  final names =
+      match.sides.map((e) => e['name'] ?? '').where((e) => e.isNotEmpty);
+  return names.length >= 2 ? names.take(2).join(' vs ') : match.competition;
+}
+
+Future<void> _showLocalNotification(String title, String body) async {
+  try {
+    if (Platform.isAndroid) {
+      await nativeChannel.invokeMethod('showNotification', {
+        'title': title,
+        'body': body,
+        'id': (title + body).hashCode & 0x7fffffff,
+      });
+    } else if (Platform.isMacOS) {
+      String esc(String v) => v.replaceAll('\\', '').replaceAll('"', "'");
+      await Process.start('osascript', [
+        '-e',
+        'display notification "${esc(body)}" with title "${esc(title)}"',
+      ]);
+    } else if (Platform.isWindows) {
+      String esc(String v) => v.replaceAll("'", "''");
+      await Process.start('powershell', [
+        '-NoProfile',
+        '-Command',
+        "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms');"
+            "\$n=New-Object System.Windows.Forms.NotifyIcon;"
+            "\$n.Icon=[System.Drawing.SystemIcons]::Information;"
+            "\$n.Visible=\$true;"
+            "\$n.ShowBalloonTip(6000,'${esc(title)}','${esc(body)}',"
+            "[System.Windows.Forms.ToolTipIcon]::Info);"
+            "Start-Sleep -Seconds 7;\$n.Dispose()",
+      ]);
+    }
+  } catch (_) {}
+}
+
+/// 刷新提醒：重排安卓开赛闹钟 + 检查刚完赛/即将开赛（桌面与完赛）。
+Future<void> refreshMatchNotify() async {
+  if (!_notifyKickoff && !_notifyFinal) {
+    if (Platform.isAndroid) {
+      try {
+        await nativeChannel.invokeMethod('cancelNotifications');
+      } catch (_) {}
+    }
+    return;
+  }
+  final matches = await _notifyMatches();
+  if (matches.isEmpty) return;
+  final now = DateTime.now();
+
+  if (_notifyKickoff && Platform.isAndroid) {
+    final alarms = <Map<String, Object>>[];
+    for (final match in matches) {
+      final start = match.startTime;
+      if (start == null) continue;
+      final at = start.subtract(const Duration(minutes: 10));
+      if (!at.isAfter(now)) continue;
+      if (_inNightDnd(at)) continue;
+      alarms.add({
+        'id': match.id.hashCode & 0x7fffffff,
+        'at': at.millisecondsSinceEpoch,
+        'title': '比赛提醒',
+        'body': '${_matchTitle(match)} 10分钟后开赛',
+      });
+      if (alarms.length >= 30) break;
+    }
+    try {
+      await nativeChannel.invokeMethod('scheduleNotifications', alarms);
+    } catch (_) {}
+  }
+
+  // App 运行期间：开赛前 10 分钟窗口内补提醒（桌面端主要靠这条，
+  // 安卓与闹钟用同一去重键防重复）；完赛后提醒比分。
+  final notified = List<String>.from(Store.data['notifiedMatches'] ?? []);
+  var changed = false;
+  for (final match in matches) {
+    final start = match.startTime;
+    if (_notifyKickoff && start != null) {
+      final diff = start.difference(now);
+      final key = 'kickoff:${match.id}';
+      if (diff.inMinutes >= 0 &&
+          diff.inMinutes <= 10 &&
+          !notified.contains(key) &&
+          !_inNightDnd(now)) {
+        notified.add(key);
+        changed = true;
+        // 安卓已排闹钟时不重复弹（闹钟可能已响或即将响）
+        if (!Platform.isAndroid) {
+          await _showLocalNotification(
+              '比赛提醒', '${_matchTitle(match)} 10分钟后开赛');
+        }
+      }
+    }
+    if (_notifyFinal) {
+      final finished = match.statusDesc.contains('结束') ||
+          match.statusDesc.contains('完场') ||
+          match.statusDesc.contains('已结束');
+      final key = 'final:${match.id}';
+      final recent = start != null &&
+          now.difference(start).inHours >= 0 &&
+          now.difference(start).inHours <= 8;
+      if (finished && recent && !notified.contains(key)) {
+        notified.add(key);
+        changed = true;
+        if (!_inNightDnd(now) && match.sides.length >= 2) {
+          final a = match.sides[0];
+          final b = match.sides[1];
+          await _showLocalNotification(
+            '比赛结束',
+            '${a['name']} ${a['score']}:${b['score']} ${b['name']}',
+          );
+        }
+      }
+    }
+  }
+  if (changed) {
+    Store.data['notifiedMatches'] =
+        notified.length > 200 ? notified.sublist(notified.length - 200) : notified;
+    Store.save();
+  }
+}
+
+void startMatchNotify() {
+  // 启动后稍等网络与主队数据就绪再排提醒；之后每 5 分钟检查一次
+  // 完赛比分与新赛程（克制频率，不做高频轮询）。
+  Future<void>.delayed(const Duration(seconds: 8), refreshMatchNotify);
+  _notifyTimer?.cancel();
+  _notifyTimer = Timer.periodic(
+      const Duration(minutes: 5), (_) => refreshMatchNotify());
+}
+
+/// 通知权限申请引导：安卓弹系统授权，被拒后引导去系统设置。
+Future<void> requestNotifyPermission(BuildContext context) async {
+  if (!Platform.isAndroid) {
+    snack(context, '桌面端比赛提醒随 App 运行推送，无需额外授权');
+    return;
+  }
+  var granted = false;
+  try {
+    granted =
+        await nativeChannel.invokeMethod<bool>('requestNotificationPermission') ??
+            false;
+  } catch (_) {}
+  if (!context.mounted) return;
+  if (granted) {
+    snack(context, '通知权限已开启，比赛提醒将按设置推送');
+    refreshMatchNotify();
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: const Text('开启通知权限'),
+      content: const Text(
+          '比赛提醒需要通知权限。只推主队开赛与完赛比分，不推新闻广告。\n\n如已拒绝授权，请到系统设置里为 HupuHub 开启通知。'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('暂不开启')),
+        FilledButton(
+          onPressed: () async {
+            Navigator.pop(context);
+            try {
+              await nativeChannel.invokeMethod('openNotificationSettings');
+            } catch (_) {}
+          },
+          child: const Text('去系统设置'),
+        ),
+      ],
+    ),
+  );
 }
