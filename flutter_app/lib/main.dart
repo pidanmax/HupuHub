@@ -102,6 +102,10 @@ class RollingNumber extends StatelessWidget {
             child: FadeTransition(opacity: anim, child: child),
           ),
         ),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.center,
+          children: [...previous, if (current != null) current],
+        ),
         child: Text(text,
             key: ValueKey(text),
             style: (style ?? const TextStyle())
@@ -5615,7 +5619,9 @@ class _MatchPageState extends State<MatchPage> {
                                           ],
                                         ),
                                         const SizedBox(height: 4),
-                                        Row(
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Row(
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           crossAxisAlignment:
@@ -5623,7 +5629,7 @@ class _MatchPageState extends State<MatchPage> {
                                           children: [
                                             scoreText(
                                                 'awayScore', 'homeScore'),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(width: 8),
                                             Column(
                                               children: [
                                                 if (dateText.isNotEmpty)
@@ -5646,10 +5652,11 @@ class _MatchPageState extends State<MatchPage> {
                                                   ),
                                               ],
                                             ),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(width: 8),
                                             scoreText(
                                                 'homeScore', 'awayScore'),
                                           ],
+                                          ),
                                         ),
                                       ],
                                     ),
