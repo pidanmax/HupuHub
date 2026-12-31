@@ -21,9 +21,10 @@ jobs:
         with: {name: HupuHub-iOS-Unsigned, run-id: 52914579677, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/ios}
       - name: Rename assets
         run: |
+          find dl -type f | head -50
           mkdir -p out
           cp dl/android/*.apk out/HupuHub-1.0.87-android.apk
-          cp dl/windows/*.zip out/HupuHub-1.0.87-windows.zip
+          (cd dl/windows && zip -qr ../../out/HupuHub-1.0.87-windows.zip .)
           cp dl/macos/*.zip out/HupuHub-1.0.87-macos.zip
           cp dl/ios/*.ipa out/HupuHub-1.0.87-ios-unsigned.ipa
           ls -lh out
