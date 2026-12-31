@@ -1,4 +1,4 @@
-# trigger mac v1.0.84 +patch-macos
+# trigger mac v1.0.85 +patch-macos
 name: Flutter Mac Private (temporary)
 on:
   workflow_dispatch:
@@ -86,3 +86,6 @@ jobs:
 # trigger v1.0.48 2026-12-26
 
 # trigger v1.0.57 2026-12-26
+# trigger v1.0.57 2026-12-26
+
+
