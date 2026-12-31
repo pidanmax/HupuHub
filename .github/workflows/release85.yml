@@ -24,7 +24,7 @@ jobs:
           mkdir -p dist/raw
           gh run download "$ANDROID_WIN_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Android --dir dist/raw/android
           gh run download "$ANDROID_WIN_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Windows-Flutter --dir dist/raw/windows
-          gh run download "$MAC_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-macOS-Flutter --dir dist/raw/macos
+          gh run download "$MAC_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Flutter-Mac-Private --dir dist/raw/macos
           gh run download "$IOS_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-iOS-Unsigned --dir dist/raw/ios
           find dist/raw -type f -exec ls -lh {} \;
       - name: Prepare release assets
