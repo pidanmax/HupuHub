@@ -1,0 +1,82 @@
+name: Release v1.0.86
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release86.yml']
+permissions:
+  contents: write
+  actions: read
+env:
+  ANDROID_WIN_RUN: '52904782733'
+  MAC_RUN: '52908501464'
+  IOS_RUN: '52908550132'
+  VERSION: '1.0.86'
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts from successful runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/raw
+          gh run download "$ANDROID_WIN_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Android --dir dist/raw/android
+          gh run download "$ANDROID_WIN_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Windows-Flutter --dir dist/raw/windows
+          gh run download "$MAC_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-Flutter-Mac-Private --dir dist/raw/macos
+          gh run download "$IOS_RUN" --repo "$GITHUB_REPOSITORY" --name HupuHub-iOS-Unsigned --dir dist/raw/ios
+          find dist/raw -type f -exec ls -lh {} \;
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          APK=$(find dist/raw/android -type f -name '*.apk' | head -1)
+          test -n "$APK"
+          cp "$APK" "dist/release/HupuHub-v${VERSION}-Android.apk"
+          (cd dist/raw/windows && zip -r "../../release/HupuHub-v${VERSION}-Windows.zip" . >/dev/null)
+          (cd dist/raw/macos && zip -r "../../release/HupuHub-v${VERSION}-macOS.zip" . >/dev/null)
+          IPA=$(find dist/raw/ios -type f -name '*.ipa' | head -1)
+          test -n "$IPA"
+          cp "$IPA" "dist/release/HupuHub-v${VERSION}-iOS-unsigned.ipa"
+          ls -lh dist/release
+      - name: Create or update GitHub Release (Latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/notes.md <<'EOF'
+          ## HupuHub v1.0.86
+
+          四端同一版本发布：Android、Windows、macOS、iOS（未签名 IPA，需自行签名后安装）。本版在 v1.0.85 基础上优化首页滑动与标签切换体验。
+
+          ### 本次更新
+          - 首页 PageView 保活预加载，左右滑动切换标签时页面状态保留、内容提前加载，切换更顺滑。
+          - 标签进度连续不跳，滑动过程中指示进度平滑跟随，不再出现跳变。
+          - 四端版本号统一更新为 v1.0.86。
+
+          ### 下载
+          | 平台 | 文件 | 说明 |
+          | --- | --- | --- |
+          | Android | `HupuHub-v1.0.86-Android.apk` | 直接安装的 APK |
+          | Windows | `HupuHub-v1.0.86-Windows.zip` | 解压后运行其中的程序 |
+          | macOS | `HupuHub-v1.0.86-macOS.zip` | 解压后打开 HupuHub.app |
+          | iOS | `HupuHub-v1.0.86-iOS-unsigned.ipa` | 未签名 IPA，需自签后安装 |
+
+          ### 安装说明
+          - **Android**：下载 APK 后直接安装；如系统拦截，请在系统设置中允许浏览器或文件管理器「安装未知应用」。覆盖安装可保留原有数据，如遇签名冲突请先备份再卸载重装。
+          - **Windows**：完整解压 ZIP 到一个文件夹，不要直接在压缩包内运行；双击解压目录中的 HupuHub 程序即可。如 SmartScreen 提示，请确认文件来自本 Release 后选择「更多信息 → 仍要运行」。
+          - **macOS**：解压 ZIP 后将 HupuHub.app 移到「应用程序」；首次打开请右键（或按住 Control 点击）选择「打开」。如仍被拦截，到「系统设置 → 隐私与安全性」中允许打开。
+          - **iOS**：本包为未签名 IPA，不能直接安装；请使用自己的证书或 AltStore / SideStore 等自签工具签名后安装，签名有效期与续签方式取决于所用工具。
+
+          ### 说明
+          - 四个平台包均来自 v1.0.86 同一版本代码构建。
+          - 反馈问题时请注明平台、版本号 v1.0.86 与复现步骤，附截图更方便定位。
+          EOF
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v${VERSION}" dist/release/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "v${VERSION}" --repo "$GITHUB_REPOSITORY" --title "HupuHub v${VERSION}" --notes-file /tmp/notes.md --latest
+          else
+            gh release create "v${VERSION}" dist/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HupuHub v${VERSION}" --notes-file /tmp/notes.md --latest
+          fi
+          gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY"
