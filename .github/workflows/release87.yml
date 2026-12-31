@@ -16,15 +16,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {name: HupuHub-Windows-Flutter, run-id: 52913136703, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/windows}
       - uses: actions/download-artifact@v4
-        with: {name: HupuHub-macOS-Flutter, run-id: 52914672922, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/macos}
+        with: {name: HupuHub-Flutter-Mac-Private, run-id: 52914672922, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/macos}
       - uses: actions/download-artifact@v4
-        with: {name: HupuHub-iOS-unsigned, run-id: 52914579677, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/ios}
+        with: {name: HupuHub-iOS-Unsigned, run-id: 52914579677, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/ios}
       - name: Rename assets
         run: |
           mkdir -p out
           cp dl/android/*.apk out/HupuHub-1.0.87-android.apk
           cp dl/windows/*.zip out/HupuHub-1.0.87-windows.zip
-          cp dl/macos/*.dmg out/HupuHub-1.0.87-macos.dmg
+          cp dl/macos/*.zip out/HupuHub-1.0.87-macos.zip
           cp dl/ios/*.ipa out/HupuHub-1.0.87-ios-unsigned.ipa
           ls -lh out
       - name: Create release
