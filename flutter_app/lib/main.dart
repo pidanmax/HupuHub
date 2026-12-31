@@ -206,6 +206,10 @@ ThemeData hupuTheme(bool dark) {
   final fill = dark ? const Color(0xFF17171A) : const Color(0xFFF0F1F3);
   final line = dark ? const Color(0xFF1E1E22) : const Color(0xFFE9EAED);
   return ThemeData(
+    // 安卓不写死 Roboto：默认主题指定 Roboto 会绕过系统 sans-serif
+    // 别名，字体模块把 weight400 映射到 430 也生效不了。改走系统
+    // sans-serif，字重跟随系统/字体模块（2026-12-31 用户实测）。
+    fontFamily: Platform.isAndroid ? 'sans-serif' : null,
     useMaterial3: true,
     brightness: dark ? Brightness.dark : Brightness.light,
     colorScheme: dark
@@ -1683,6 +1687,60 @@ void initWindowMemory() {
   } catch (_) {}
 }
 
+
+/// 正文富文本渲染：哨兵标记还原加粗/链接蓝；段落以 Q：/Q: 开头整段加粗
+/// （官方新闻问答 Q 加粗、回答常规，源数据无 strong 时兜底）。
+List<TextSpan> richSpans(String text, TextStyle base) {
+  final spans = <TextSpan>[];
+  var bold = false, link = false;
+  void add(String t, bool b, bool l) {
+    if (t.isEmpty) return;
+    spans.add(TextSpan(
+      text: t,
+      style: base.copyWith(
+        fontWeight: b ? FontWeight.w700 : base.fontWeight,
+        color: l ? const Color(0xFF2B6CB0) : base.color,
+      ),
+    ));
+  }
+
+  for (final para in text.split('\n')) {
+    final qBold = RegExp(r'^\s*Q\s*[:：]').hasMatch(para);
+    var buf = StringBuffer();
+    void flush() {
+      add(buf.toString(), bold || qBold, link);
+      buf = StringBuffer();
+    }
+
+    for (final ch in para.runes) {
+      if (ch == 1) {
+        flush();
+        bold = true;
+      } else if (ch == 2) {
+        flush();
+        bold = false;
+      } else if (ch == 3) {
+        flush();
+        link = true;
+      } else if (ch == 4) {
+        flush();
+        link = false;
+      } else {
+        buf.writeCharCode(ch);
+      }
+    }
+    flush();
+    spans.add(const TextSpan(text: '\n'));
+  }
+  if (spans.isNotEmpty) spans.removeLast();
+  return spans;
+}
+
+Widget richText(String text, TextStyle style) => SelectableText.rich(
+      TextSpan(children: richSpans(text, style)),
+      style: style,
+    );
+
 // ---------- 根（侧边栏/底部栏 + 快捷键 + 保活） ----------
 class RootPage extends StatefulWidget {
   const RootPage({super.key});
@@ -1692,15 +1750,13 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   int _index = 0;
-  final _history = <int>[]; // 板块访问历史：系统返回回上一界面而非桌面
   Timer? _unreadTimer;
   Timer? _barTimer;
   final _pageCtrl = PageController();
   bool? _lastWide;
 
-  void _go(int n, {bool record = true}) {
+  void _go(int n) {
     if (n == _index) return;
-    if (record) _history.add(_index);
     setState(() => _index = n);
     if (_pageCtrl.hasClients) {
       _pageCtrl.animateToPage(
@@ -1839,17 +1895,10 @@ class _RootPageState extends State<RootPage> {
       child: Focus(
         autofocus: true,
         child: PopScope(
-          // 六板块是单路由 Tab，系统返回默认直接退出到桌面；
-          // 有板块历史先回上一界面，回到首页后再按才退出。
-          canPop: _history.isEmpty && _index == 0,
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            if (_history.isNotEmpty) {
-              _go(_history.removeLast(), record: false);
-            } else if (_index != 0) {
-              _go(0, record: false);
-            }
-          },
+          // 底栏切换不记忆、不进返回栈：主页按返回直接退出 App，
+          // 不再按点过底栏的顺序逐个回切（2026-12-31 用户反馈）。
+          // 子页面是独立路由，返回仍回上一级，不受影响。
+          canPop: true,
           child: Scaffold(
             // 结构恒定（Stack+Row+侧栏容器+Expanded 永远在位），横竖
             // 切换只改宽度/显隐。旧实现 wide 与窄屏是两棵不同结构的树，
@@ -6628,7 +6677,8 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                padding: EdgeInsets.fromLTRB(
+                    12, 6, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
                 child: Row(
                   children: [
                     Expanded(
@@ -9819,9 +9869,9 @@ class _PostPageState extends State<PostPage> {
             ],
             const SizedBox(height: 8),
             if ((c['content'] ?? '').isNotEmpty)
-              SelectableText(
+              richText(
                 c['content'] ?? '',
-                style: const TextStyle(fontSize: 15, height: 1.55),
+                const TextStyle(fontSize: 15, height: 1.55),
               ),
             if ((c['images'] ?? '').isNotEmpty)
               Padding(
@@ -10084,9 +10134,9 @@ class _PostPageState extends State<PostPage> {
                                     ],
                                   ),
                                   const SizedBox(height: 14),
-                                  SelectableText(
+                                  richText(
                                     s(d['content']),
-                                    style: const TextStyle(
+                                    const TextStyle(
                                       fontSize: 16,
                                       height: 1.55,
                                     ),
@@ -10182,7 +10232,14 @@ class _PostPageState extends State<PostPage> {
                     ),
                   ),
             maxWidth: 980),
-        bottomNavigationBar: _replyBar(),
+        // 评论栏随输入法抬高：bottomNavigationBar 默认不随键盘上移，
+        // 被输入法挡住看不到输入内容。按 viewInsets 底部垫高贴键盘上方。
+        bottomNavigationBar: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: _replyBar(),
+        ),
       ),
     );
   }
@@ -10319,6 +10376,7 @@ class _PostPageState extends State<PostPage> {
                                 child: TextField(
                                   controller: _replyCtrl,
                                   focusNode: _replyFocus,
+                                  onTap: () => _barVisible.value = true,
                                   minLines: 1,
                                   maxLines: 4,
                                   decoration: InputDecoration(
