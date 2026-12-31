@@ -6489,7 +6489,8 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                           padding:
                                               const EdgeInsets.only(top: 6),
                                           child: Wrap(
-                                            spacing: 6,
+                                            spacing: 12,
+                                            runSpacing: 12,
                                             children: [
                                               for (final u
                                                   in (c['images'] ?? '')
@@ -6507,9 +6508,9 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                                   child: ClipRRect(
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                            8),
+                                                            12),
                                                     child: netImg(u,
-                                                        w: 90, h: 90),
+                                                        w: 120, h: 120),
                                                   ),
                                                 ),
                                             ],
@@ -9775,19 +9776,27 @@ class _PostPageState extends State<PostPage> {
                 c['content'] ?? '',
                 style: const TextStyle(fontSize: 15, height: 1.55),
               ),
-            for (final img
-                in (c['images'] ?? '').split('|').where((x) => x.isNotEmpty))
+            if ((c['images'] ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => ImagePage(img)),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: netImg(img),
-                  ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final img in (c['images'] ?? '')
+                        .split('|')
+                        .where((x) => x.isNotEmpty))
+                      GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ImagePage(img)),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: netImg(img, w: 120, h: 120),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             const SizedBox(height: 8),
