@@ -117,6 +117,15 @@ String portraitUrl(String u) {
   return url;
 }
 
+/// 富文本保留粗细/链接：<strong>/<b> 与 <a> 先换成哨兵标记再剥标签，
+/// 渲染层 richSpans 还原加粗与蓝色。旧版 stripHtml 直接剥掉 strong，
+/// 新闻问答 Q 加粗全丢、问答同粗细（2026-12-31 对照官方实查）。
+String stripHtmlRich(String h) => stripHtml(h
+    .replaceAll(RegExp(r'<(strong|b)(\s[^>]*)?>', caseSensitive: false), '\u0001')
+    .replaceAll(RegExp(r'</(strong|b)>', caseSensitive: false), '\u0002')
+    .replaceAll(RegExp(r'<a(\s[^>]*)?>', caseSensitive: false), '\u0003')
+    .replaceAll(RegExp(r'</a>', caseSensitive: false), '\u0004'));
+
 String stripHtml(String h) => h
     .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
     .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
@@ -223,7 +232,7 @@ class Zone {
 /// 证书：杀毒软件 SSL 扫描/代理 MITM 会让握手失败，仅对虎扑及
 /// 相关域名放行坏证书。UA：HttpClient 默认 Dart UA 易被 WAF 拦，
 /// 统一设移动 UA（各接口再按需覆盖）。
-const kAppVersion = '1.0.86';
+const kAppVersion = '1.0.87';
 
 String? _winProxy;
 bool _winProxyLoaded = false;
@@ -917,7 +926,7 @@ class HupuApi {
             'user': s(u['username']),
             'uid': s(u['puid'] ?? u['uid']),
             'avatar': pickAvatar(u),
-            'content': stripHtml(s(o['content'])),
+            'content': stripHtmlRich(s(o['content'])),
             'images': cImgs,
             'lights': s(o['allLightCount'] ?? o['lights'] ?? o['light']),
             'replies': s(o['replies'] ?? o['replyNum']),
@@ -949,7 +958,7 @@ class HupuApi {
         .toList();
     return {
       'title': title,
-      'content': stripHtml(content),
+      'content': stripHtmlRich(content),
       'author': s(author['username']).isEmpty
           ? s(basicAuthor['name'])
           : s(author['username']),
