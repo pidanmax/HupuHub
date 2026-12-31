@@ -9993,11 +9993,28 @@ class _PostPageState extends State<PostPage> {
                                           children: [
                                             CircleAvatar(
                                               radius: 16,
+                                              backgroundColor:
+                                                  const Color(0xFFEA0E20),
                                               backgroundImage:
                                                   s(d['avatar']).isEmpty
                                                       ? null
                                                       : NetImageProvider(
                                                           s(d['avatar'])),
+                                              // 头像实在取不到显示昵称首字，永不空白
+                                              child: s(d['avatar']).isEmpty
+                                                  ? Text(
+                                                      s(d['author']).isEmpty
+                                                          ? '虎'
+                                                          : s(d['author'])
+                                                              .characters
+                                                              .first,
+                                                      style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w700),
+                                                    )
+                                                  : null,
                                             ),
                                             const SizedBox(width: 8),
                                             Text(

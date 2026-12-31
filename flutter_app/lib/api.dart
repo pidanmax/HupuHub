@@ -77,6 +77,20 @@ String normUrl(String u) {
   return u;
 }
 
+/// 头像多字段回退：不同接口头像字段名不一，依次取第一个非空 http 值。
+String pickAvatar(Map<String, dynamic> o) {
+  for (final k in const [
+    'header', 'avatar', 'headImg', 'head', 'headerUrl', 'avatarUrl',
+    'userHeader', 'icon', 'pic', 'photo', 'image', 'logo',
+  ]) {
+    final v = normUrl(s(o[k]).trim());
+    if (v.startsWith('http')) return v;
+  }
+  final nested = m(o['user'] ?? o['author']);
+  if (nested.isNotEmpty) return pickAvatar(nested);
+  return '';
+}
+
 /// 球员照片高清版。实测根源：photo 带 resize,m_lfit,h_88/crop,w_65
 /// 小裁切，big_photo 原图是 1920x1080 横版；旧 hdUrl 只替换 resize,w_
 /// 既去不掉 crop 小图，横版塞进 92x114 竖框 cover 后有效像素更少。
@@ -707,9 +721,22 @@ class HupuApi {
     return out;
   }
 
+  // 官方 App「英雄联盟」大类 23 专区（2026-12-31 逐个实查 topicId，
+  // 手机网页版 /zone 精简分类整类缺失，根源在数据源不在界面过滤）。
+  static const _lolZones = <(int, String)>[
+    (85, '英雄联盟'), (828, 'T1专区'), (822, 'LOL话题讨论'),
+    (811, 'EDG专区'), (814, 'BLG专区'), (817, 'IG专区'),
+    (818, 'JDG专区'), (821, 'OMG专区'), (823, 'RNG专区'),
+    (825, 'TT专区'), (863, 'HLE专区'), (812, 'WBG专区'),
+    (813, 'AL专区'), (815, 'LNG专区'), (816, 'FPX专区'),
+    (819, 'LGD专区'), (820, 'NIP专区'), (824, 'TES专区'),
+    (826, 'UP专区'), (827, 'WE专区'), (829, 'GEN专区'),
+    (830, 'DK专区'), (831, 'KT专区'),
+  ];
+
   static Future<List<(String, List<Zone>)>> zones() async {
     final pp = nextData(await get('https://m.hupu.com/zone'));
-    final out = <(String, List<Zone>)>[];
+    var out = <(String, List<Zone>)>[];
     for (final e in l(pp['data'])) {
       final o = m(e);
       final topics = l(o['topicList'])
@@ -724,7 +751,43 @@ class HupuApi {
           })
           .where((z) => z.topicId > 0)
           .toList();
-      if (topics.isNotEmpty) out.add((s(o['name']), topics));
+      if (topics.isNotEmpty) {
+        // 照官方 App：首类「推荐」（数据源叫热门）
+        final name = s(o['name']) == '热门' ? '推荐' : s(o['name']);
+        out.add((name, topics));
+      }
+    }
+    // 照官方顺序：汽车在数码之前
+    final car = out.indexWhere((c) => c.$1 == '汽车');
+    final digital = out.indexWhere((c) => c.$1 == '数码');
+    if (car >= 0 && digital >= 0 && digital < car) {
+      final item = out.removeAt(car);
+      out.insert(digital, item);
+    }
+    // 补英雄联盟大类：真实图标/帖子数逐个从专区页 zoneData 取，
+    // 并行 + 超时兜底，取不到也不编造（空图标走占位，点进仍是真专区）。
+    if (!out.any((c) => c.$1 == '英雄联盟')) {
+      final lol = await Future.wait(_lolZones.map((z) async {
+        try {
+          final zp = nextData(await get('https://m.hupu.com/zone/${z.$1}')
+              .timeout(const Duration(seconds: 8)));
+          final zd = m(zp['zoneData']);
+          final logo = normUrl(s(zd['logo']));
+          final threads = s(zd['allThreadNum']);
+          return Zone(z.$1, z.$2, logo,
+              threads.isEmpty ? '' : '$threads帖子');
+        } catch (_) {
+          return Zone(z.$1, z.$2,
+              z.$1 == 85
+                  ? 'https://i1.hoopchina.com.cn/marketing-activity/25318-tby5pw.png'
+                  : '',
+              '');
+        }
+      }));
+      final game = out.indexWhere((c) => c.$1 == '游戏');
+      final film = out.indexWhere((c) => c.$1 == '影视娱乐');
+      final at = game >= 0 ? game : (film >= 0 ? film + 1 : out.length);
+      out.insert(at, ('英雄联盟', lol));
     }
     return out;
   }
@@ -853,7 +916,7 @@ class HupuApi {
             'pid': s(o['pid']),
             'user': s(u['username']),
             'uid': s(u['puid'] ?? u['uid']),
-            'avatar': normUrl(s(u['header'])),
+            'avatar': pickAvatar(u),
             'content': stripHtml(s(o['content'])),
             'images': cImgs,
             'lights': s(o['allLightCount'] ?? o['lights'] ?? o['light']),
@@ -890,8 +953,14 @@ class HupuApi {
       'author': s(author['username']).isEmpty
           ? s(basicAuthor['name'])
           : s(author['username']),
-      'authorUid': s(author['puid'] ?? basicAuthor['puid']),
-      'avatar': normUrl(s(author['header'])),
+      'authorUid': s(author['puid'] ?? author['uid'] ?? basicAuthor['puid'] ?? basicAuthor['uid']),
+      // 发帖人头像多字段回退：旧版只取 t_author.header 单点依赖，
+      // 字段为空/改名就静默空白（新闻帖子同详情页，2026-12-31 实查）。
+      'avatar': pickAvatar(author).isNotEmpty
+          ? pickAvatar(author)
+          : pickAvatar(basicAuthor).isNotEmpty
+              ? pickAvatar(basicAuthor)
+              : pickAvatar(detail),
       'time': s(detail['update']),
       'images': imgs,
       'links': links,
