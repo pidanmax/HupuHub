@@ -682,7 +682,8 @@ class _OfficialTabsState extends State<_OfficialTabs> {
           style: TextStyle(
             fontSize: 15 + selT,
             height: 1.2,
-            fontWeight: selT > 0.5 ? FontWeight.w700 : FontWeight.w400,
+            fontWeight: FontWeight.w600,
+            fontVariations: [FontVariation('wght', 400 + 300 * selT)],
             color: Color.lerp(
               base,
               widget.selectedBlack
@@ -1344,8 +1345,10 @@ class _TabSwipeState extends State<TabSwipe>
       widget.onPrev!.call();
       _offset = -width + _offset;
     }
-    tabSwipeProgress.value = 0;
-    _followTabs = false;
+    // 进度相对新选中页连续：新页位移公式 -offset/w 正好衔接切页前进度，
+    // 旧实现清零致下划线/标签栏瞬间跳一格闪烁。
+    _followTabs = true;
+    tabSwipeProgress.value = (-_offset / width).clamp(-1.0, 1.0);
     setState(() {});
     _animateTo(0, velocity: v);
   }
@@ -2636,15 +2639,155 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  int _ch = 2; // 默认 NBA
-  int _myTeamIdx = 0;
+  int _ch = 2;
   List<(String, String, String)> get _chs => visibleChannels();
+  late final PageController _pageCtrl;
+  final _feedKeys = <String, GlobalKey<_ChannelFeedState>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final defId = Store.data['defaultChannel'] as String? ?? 'nba';
+    var idx = _chs.indexWhere((c) => c.$1 == defId);
+    if (idx < 0) idx = _chs.indexWhere((c) => c.$1 == 'nba');
+    if (idx >= 0) _ch = idx;
+    _pageCtrl = PageController(initialPage: _ch);
+    // 标签进度由 PageView 实际位置连续驱动：切页中途 _ch 变更时
+    // page-_ch 同步反向跳变，selected+prog 恒连续，下划线不闪跳。
+    _pageCtrl.addListener(() {
+      if (!_pageCtrl.hasClients || _pageCtrl.page == null) return;
+      tabSwipeProgress.value = (_pageCtrl.page! - _ch).clamp(-1.0, 1.0);
+    });
+  }
+
+  @override
+  void dispose() {
+    tabSwipeProgress.value = 0;
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  void _switchChannel(int n) {
+    if (n < 0 || n >= _chs.length || n == _ch) return;
+    _pageCtrl.animateToPage(n,
+        duration: const Duration(milliseconds: 280), curve: kMotionCurve);
+  }
+
+  void _reloadCurrent() {
+    final id = _chs[_ch.clamp(0, _chs.length - 1)].$1;
+    _feedKeys[id]?.currentState?.reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chs = _chs;
+    _ch = _ch.clamp(0, chs.length - 1);
+    return Scaffold(
+      appBar: topBar(
+        context,
+        '首页',
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.leaderboard_outlined),
+            tooltip: '联赛榜单',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const StandingsPage()),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.menu),
+            tooltip: '频道管理',
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ChannelManagePage()),
+              );
+              if (!mounted) return;
+              setState(() => _ch = _ch.clamp(0, _chs.length - 1));
+              if (_pageCtrl.hasClients &&
+                  (_pageCtrl.page?.round() ?? _ch) != _ch) {
+                _pageCtrl.jumpToPage(_ch);
+              }
+              _reloadCurrent();
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SearchPage()),
+            ),
+          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _reloadCurrent),
+        ],
+      ),
+      body: Column(
+        children: [
+          officialTabs(
+            labels: chs.map((c) => c.$2).toList(),
+            selected: _ch,
+            onDoubleTapSelected: _reloadCurrent,
+            onTap: _switchChannel,
+          ),
+          Expanded(
+            // 真 PageView：拖动时相邻页已渲染跟随，allowImplicitScrolling
+            // 预加载相邻频道；每页 AutomaticKeepAlive 保活，滑回不空白、
+            // 不重载、滚动位置保留。
+            child: PageView.builder(
+              controller: _pageCtrl,
+              allowImplicitScrolling: true,
+              itemCount: chs.length,
+              onPageChanged: (n) {
+                setState(() => _ch = n);
+                if (_pageCtrl.hasClients && _pageCtrl.page != null) {
+                  tabSwipeProgress.value =
+                      (_pageCtrl.page! - _ch).clamp(-1.0, 1.0);
+                }
+              },
+              itemBuilder: (_, n) {
+                final ch = chs[n];
+                return _ChannelFeed(
+                  key: _feedKeys.putIfAbsent(
+                      ch.$1, () => GlobalKey<_ChannelFeedState>()),
+                  channel: ch,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 单频道资讯页：独立状态 + 保活，首页左右滑相邻页预渲染、滑回不丢。
+class _ChannelFeed extends StatefulWidget {
+  final (String, String, String) channel;
+  const _ChannelFeed({super.key, required this.channel});
+  @override
+  State<_ChannelFeed> createState() => _ChannelFeedState();
+}
+
+class _ChannelFeedState extends State<_ChannelFeed>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  int _myTeamIdx = 0;
   List<Post> _posts = [];
   List<MatchItem> _matches = [];
   String _matchDay = '';
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  int _preCount = 0;
+  Object? _error;
+  int _gen = 0;
+  final _scroll = ScrollController();
+  bool _atTop = true;
+  Timer? _liveTimer;
 
-  /// 当天有比赛显示当天，没有显示下一个比赛日（接口从两周前排起，
-  /// 直接取前 12 场全是已结束旧比赛）。
   (String, List<MatchItem>) _pickMatchDay(
     List<(String, List<MatchItem>)> days,
   ) {
@@ -2659,16 +2802,6 @@ class _HomePageState extends State<HomePage> {
     return days.isEmpty ? ('', const []) : days.last;
   }
 
-  bool _loading = true;
-  bool _loadingMore = false;
-  bool _hasMore = true;
-  int _preCount = 0;
-  Object? _error;
-  int _gen = 0;
-  final _scroll = ScrollController();
-  bool _atTop = true; // 赛程栏只在最顶端出现，与底栏显隐解耦
-  Timer? _liveTimer;
-
   @override
   void dispose() {
     _liveTimer?.cancel();
@@ -2679,15 +2812,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    // 默认首页频道（频道管理可自定义）；未设置/已被隐藏时回退 NBA
-    final defId = Store.data['defaultChannel'] as String? ?? 'nba';
-    var idx = _chs.indexWhere((c) => c.$1 == defId);
-    if (idx < 0) idx = _chs.indexWhere((c) => c.$1 == 'nba');
-    if (idx >= 0) _ch = idx;
     _liveTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
       if (!_matches.any((m) => m.live)) return;
-      final (id, _, _) = _chs[_ch.clamp(0, _chs.length - 1)];
-      final mt = _channelTag[id];
+      final mt = _channelTag[widget.channel.$1];
       if (mt == null) return;
       try {
         final days = await HupuApi.schedule(mt);
@@ -2702,24 +2829,13 @@ class _HomePageState extends State<HomePage> {
     });
     _scroll.addListener(() {
       if (!_scroll.hasClients) return;
-      // 根源修复：赛程栏此前绑 bottomBarVisible，停滑 800ms 定时器
-      // 恢复底栏时赛程栏跟着弹出。现只认滚动位置：回到最顶端才出现，
-      // 上滑/停下都不弹出。
       final atTop = _scroll.offset <= 4;
-      if (atTop != _atTop && mounted) {
-        setState(() {
-          _atTop = atTop;
-        });
-      }
+      if (atTop != _atTop && mounted) setState(() => _atTop = atTop);
     });
     _load();
   }
 
-  void _switchChannel(int n) {
-    if (n < 0 || n >= _chs.length || n == _ch) return;
-    setState(() => _ch = n);
-    _load();
-  }
+  void reload() => _load();
 
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
@@ -2729,14 +2845,9 @@ class _HomePageState extends State<HomePage> {
         final team = teams[_myTeamIdx.clamp(0, teams.length - 1)];
         return myTeamNews(team, page: preCount ~/ 20 + 1);
       case 'hot':
-        // 热榜 SSR 恒 30 条无分页，旧实现分页混入 NBA 资讯冒充热榜
         return preCount == 0 ? HupuApi.hot() : Future.value(<Post>[]);
       case 'recommend':
         if (preCount == 0) return HupuApi.homeFeed();
-        // 根源：newsList 无 'recommend' tagCode，实测恒返回空数组，
-        // _hasMore 随即变 false 显示「没有更多了」。推荐分页改由各
-        // 频道资讯按 preCount 交错合并（每频道实测分页正常），
-        // 去重在 _loadMore 统一处理，可持续上滑加载。
         final pages = await Future.wait([
           for (final t in ['nba', 'fifa', 'lol', 'cba', 'kog', 'digital'])
             HupuApi.news(t, preCount: preCount).catchError((_) => <Post>[]),
@@ -2749,8 +2860,6 @@ class _HomePageState extends State<HomePage> {
         }
         return out;
       case 'gambia':
-        // 根源：步行街接口分页认 page，cursor 参数被忽略恒返回第一页，
-        // 去重后无新帖表现为上滑无反应。preCount 每页 +20、每页 10 条。
         final (posts, _) = await HupuApi.walkingStreet(
           page: preCount ~/ 10 + 1,
         );
@@ -2764,7 +2873,7 @@ class _HomePageState extends State<HomePage> {
     if (_loading || _loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     final gen = _gen;
-    final (id, _, tag) = _chs[_ch.clamp(0, _chs.length - 1)];
+    final (id, _, tag) = widget.channel;
     try {
       final next = _preCount + 20;
       final more = await _fetchPage(id, tag, next);
@@ -2774,8 +2883,6 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _posts = [..._posts, ...fresh];
         _preCount = next;
-        // 无新帖即停：部分频道 preCount 被接口忽略恒返回同页，
-        // 只看条数会永远「上滑加载更多」且反复请求
         _hasMore = fresh.isNotEmpty && more.length >= 6;
         _loadingMore = false;
       });
@@ -2791,13 +2898,14 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _load() async {
     final gen = ++_gen;
+    // 已有内容刷新时保留旧列表，不闪骨架/空白
     setState(() {
-      _loading = true;
-      _error = null;
+      _loading = _posts.isEmpty;
+      if (_posts.isEmpty) _error = null;
       _preCount = 0;
       _hasMore = true;
     });
-    final (id, _, tag) = _chs[_ch.clamp(0, _chs.length - 1)];
+    final (id, _, tag) = widget.channel;
     try {
       final posts = await _fetchPage(id, tag, 0);
       var matches = <MatchItem>[];
@@ -2810,7 +2918,6 @@ class _HomePageState extends State<HomePage> {
         } catch (_) {}
       }
       if (!mounted || gen != _gen) return;
-      // 图片预加载
       for (final p in posts.take(10)) {
         if (p.img.isNotEmpty) {
           precacheImage(NetImageProvider(p.img), context).catchError((_) {});
@@ -2821,11 +2928,12 @@ class _HomePageState extends State<HomePage> {
         _matches = matches;
         _matchDay = matchDay;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (mounted && gen == _gen) {
         setState(() {
-          _error = e;
+          if (_posts.isEmpty) _error = e;
           _loading = false;
         });
       }
@@ -2918,192 +3026,131 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: topBar(
-        context,
-        '首页',
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.leaderboard_outlined),
-            tooltip: '联赛榜单',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const StandingsPage()),
+    super.build(context);
+    final (id, name, _) = widget.channel;
+    return Column(
+      children: [
+        if (id == 'myteam') _myTeamBar(context),
+        if (_matches.isNotEmpty)
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            height: _atTop ? 104 : 0,
+            clipBehavior: Clip.hardEdge,
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? const Color(0xFF050505)
+                  : Colors.white,
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.menu),
-            tooltip: '频道管理',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ChannelManagePage()),
-              );
-              if (!mounted) return;
-              final idx = _chs.indexWhere((c) => c.$1 == 'nba');
-              setState(() => _ch = _ch.clamp(0, _chs.length - 1));
-              if (idx >= 0 && _posts.isEmpty) _ch = idx;
-              _load();
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SearchPage()),
-            ),
-          ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
-        ],
-      ),
-      // 回顶统一双击顶栏（全端），不再设红色回顶 FAB。
-      body: Column(
-        children: [
-          officialTabs(
-            labels: _chs.map((c) => c.$2).toList(),
-            selected: _ch.clamp(0, _chs.length - 1),
-            onDoubleTapSelected: _load,
-            onTap: _switchChannel,
-          ),
-          if (_chs[_ch.clamp(0, _chs.length - 1)].$1 == 'myteam')
-            _myTeamBar(context),
-          if (_matches.isNotEmpty)
-            // 赛程栏只在列表最顶端出现，上滑隐藏、停下不弹出
-            Builder(
-              builder: (_) => AnimatedContainer(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                height: _atTop ? 104 : 0,
-                clipBehavior: Clip.hardEdge,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF050505)
-                      : Colors.white,
-                ),
-                child: OverflowBox(
-                  alignment: Alignment.topCenter,
-                  maxHeight: 104,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 2),
-                    child: SizedBox(
-                      height: 96,
-                      child: Row(
-                        children: [
-                          // 左侧赛程按钮：点进全部赛程
-                          InkWell(
-                            onTap: () {
-                              final (id, name, _) =
-                                  _chs[_ch.clamp(0, _chs.length - 1)];
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => SchedulePage(
-                                    _channelTag[id] ?? 'nba',
-                                    title: '$name赛程',
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              maxHeight: 104,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: SizedBox(
+                  height: 96,
+                  child: Row(
+                    children: [
+                      InkWell(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SchedulePage(
+                              _channelTag[id] ?? 'nba',
+                              title: '$name赛程',
+                            ),
+                          ),
+                        ),
+                        child: SizedBox(
+                          width: 58,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.calendar_month_outlined,
+                                color: Color(kRed),
+                                size: 22,
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                '赛程',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(kRed),
+                                ),
+                              ),
+                              if (_matchDay.isNotEmpty)
+                                Text(
+                                  _matchDay.split(' ').first,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: Color(0xFF868D96),
                                   ),
                                 ),
-                              );
-                            },
-                            child: SizedBox(
-                              width: 58,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(
-                                    Icons.calendar_month_outlined,
-                                    color: Color(kRed),
-                                    size: 22,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    '赛程',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(kRed),
-                                    ),
-                                  ),
-                                  if (_matchDay.isNotEmpty)
-                                    Text(
-                                      _matchDay.split(' ').first,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF868D96),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                            ],
                           ),
-                          Container(
-                            width: 0.5,
-                            margin: const EdgeInsets.symmetric(vertical: 10),
-                            color: const Color(0xFFE9EAED),
-                          ),
-                          Expanded(
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              physics: const BouncingScrollPhysics(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              itemCount: _matches.length,
-                              itemBuilder: (_, n) =>
-                                  MatchCard(_matches[n], compact: true),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      Container(
+                        width: 0.5,
+                        margin: const EdgeInsets.symmetric(vertical: 10),
+                        color: const Color(0xFFE9EAED),
+                      ),
+                      Expanded(
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          itemCount: _matches.length,
+                          itemBuilder: (_, n) =>
+                              MatchCard(_matches[n], compact: true),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          Expanded(
-            child: TabSwipe(
-              onPrev: () => _switchChannel(_ch - 1),
-              onNext: () => _switchChannel(_ch + 1),
-              child: _loading
-                  ? skeletonList()
-                  : _error != null
-                      ? errorRetry(_error!, _load)
-                      : _posts.isEmpty
-                          ? (_chs[_ch.clamp(0, _chs.length - 1)].$1 ==
-                                      'myteam' &&
-                                  myTeams().isEmpty
-                              ? _myTeamGuide(context)
-                              : errorRetry('该频道暂无内容', _load))
-                          : RefreshIndicator(
-                              onRefresh: _load,
-                              color: const Color(kRed),
-                              child: NotificationListener<ScrollNotification>(
-                                onNotification: (n) {
-                                  if (n.metrics.pixels >
-                                      n.metrics.maxScrollExtent - 1400) {
-                                    _loadMore();
-                                  }
-                                  return false;
-                                },
-                                child: postFeed(
-                                  _posts,
-                                  controller: _scroll,
-                                  footer: Padding(
-                                    padding: const EdgeInsets.all(20),
-                                    child: Center(
-                                      child: _loadingMore
-                                          ? const CircularProgressIndicator()
-                                          : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
-                                    ),
-                                  ),
+          ),
+        Expanded(
+          child: _loading
+              ? skeletonList()
+              : _error != null
+                  ? errorRetry(_error!, _load)
+                  : _posts.isEmpty
+                      ? (id == 'myteam' && myTeams().isEmpty
+                          ? _myTeamGuide(context)
+                          : errorRetry('该频道暂无内容', _load))
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          color: const Color(kRed),
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (n) {
+                              if (n.metrics.pixels >
+                                  n.metrics.maxScrollExtent - 1400) {
+                                _loadMore();
+                              }
+                              return false;
+                            },
+                            child: postFeed(
+                              _posts,
+                              controller: _scroll,
+                              footer: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Center(
+                                  child: _loadingMore
+                                      ? const CircularProgressIndicator()
+                                      : Text(_hasMore ? '上滑加载更多' : '没有更多了'),
                                 ),
                               ),
                             ),
-            ),
-          ),
-        ],
-      ),
+                          ),
+                        ),
+        ),
+      ],
     );
   }
 }
