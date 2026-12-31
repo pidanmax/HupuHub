@@ -1,0 +1,77 @@
+name: Release v1.0.84
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release84.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+env:
+  ANDROID_WIN_RUN: '52517448833'
+  MAC_RUN: '52529568745'
+  IOS_RUN: '52529231558'
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Android
+          run-id: ${{ env.ANDROID_WIN_RUN }}
+          github-token: ${{ github.token }}
+          path: dl/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Windows-Flutter
+          run-id: ${{ env.ANDROID_WIN_RUN }}
+          github-token: ${{ github.token }}
+          path: dl/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-Flutter-Mac-Private
+          run-id: ${{ env.MAC_RUN }}
+          github-token: ${{ github.token }}
+          path: dl/mac
+      - uses: actions/download-artifact@v4
+        with:
+          name: HupuHub-iOS-Unsigned
+          run-id: ${{ env.IOS_RUN }}
+          github-token: ${{ github.token }}
+          path: dl/ios
+      - name: Package
+        run: |
+          set -e
+          mkdir -p out
+          cp dl/android/*.apk out/HupuHub-v1.0.84-android.apk
+          (cd dl/windows && zip -qr ../../out/HupuHub-v1.0.84-windows.zip .)
+          cp dl/mac/*.zip out/HupuHub-v1.0.84-macos.zip 2>/dev/null || (cd dl/mac && zip -qr ../../out/HupuHub-v1.0.84-macos.zip .)
+          cp dl/ios/*.ipa out/HupuHub-v1.0.84-ios-unsigned.ipa 2>/dev/null || (cd dl/ios && zip -qr ../../out/HupuHub-v1.0.84-ios-unsigned.zip .)
+          ls -lh out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.84
+          name: HupuHub v1.0.84
+          make_latest: 'true'
+          files: out/*
+          body: |
+            ## HupuHub v1.0.84
+            四端更新：Android / Windows / macOS / iOS（未签名 IPA，需自签）。本版汇总 v1.0.81–v1.0.84 全部更新。
+            ### 本次更新
+            - 技术统计按首发 / 替补 / 未上场分区展示，球员状态一目了然。
+            - 底栏支持常驻 / 隐藏选项，可按习惯设置。
+            - 评分页未上场球员显示未上场胶囊，评分照常可评。
+            - 比赛提醒推送：只推主队开赛 / 完赛，不推新闻广告。
+            - 标题加粗开关，可自行开启或关闭标题加粗。
+            - 红点屏蔽，可屏蔽不需要的红点提示。
+            - 主题与字号设置保存，重启后保持所选主题和字号。
+            - 消息页动画优化，页面切换更流畅。
+            - 置顶专题按官方逻辑展示，专题页与官方保持一致。
+            - 比分牌重叠修复，解决比分牌元素重叠问题。
+            - 动效优化，多处过渡动画更自然。
+            - 版本显示与更新匹配修复，版本号与更新检测更准确。
+            ### 下载
+            - Android: HupuHub-v1.0.84-android.apk
+            - Windows: HupuHub-v1.0.84-windows.zip（解压后运行）
+            - macOS: HupuHub-v1.0.84-macos.zip（首次打开如被拦截，右键打开或在系统设置中允许）
+            - iOS: HupuHub-v1.0.84-ios-unsigned.ipa（未签名，需自签安装）
