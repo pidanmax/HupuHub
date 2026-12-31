@@ -806,6 +806,46 @@ Widget officialBadge(String text) => Container(
       ),
     );
 
+/// 不透明整页推入转场：旧 MaterialPageRoute 中间帧新旧页文字重叠拖影
+/// （专题页真机反馈）。新页带不透明背景整页滑入，旧页同步左移变暗，
+/// 中间帧零重叠。
+Route<T> pushRoute<T>(Widget page) => PageRouteBuilder<T>(
+      opaque: true,
+      transitionDuration: const Duration(milliseconds: 280),
+      reverseTransitionDuration: const Duration(milliseconds: 240),
+      pageBuilder: (_, __, ___) => ColoredBox(
+        color: Colors.transparent,
+        child: page,
+      ),
+      transitionsBuilder: (context, anim, secondary, child) {
+        final curved = CurvedAnimation(parent: anim, curve: kMotionCurve);
+        final bg = Theme.of(context).scaffoldBackgroundColor;
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: SlideTransition(
+                position: Tween(
+                  begin: Offset.zero,
+                  end: const Offset(-0.18, 0),
+                ).animate(CurvedAnimation(
+                  parent: secondary,
+                  curve: kMotionCurve,
+                )),
+                child: ColoredBox(color: bg),
+              ),
+            ),
+            SlideTransition(
+              position: Tween(
+                begin: const Offset(1, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ColoredBox(color: bg, child: child),
+            ),
+          ],
+        );
+      },
+    );
+
 class PostCard extends StatelessWidget {
   final Post post;
   final bool fill;
@@ -820,9 +860,8 @@ class PostCard extends StatelessWidget {
         hoverColor: const Color(kRed).withValues(alpha: 0.04),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(
-            // 热榜话题无帖子详情，点进搜索该话题的相关帖子
-            builder: (_) => post.tid.startsWith('subject:')
+          pushRoute(
+            post.tid.startsWith('subject:')
                 ? SubjectPage(post)
                 : post.tid.startsWith('hot:') ||
                         post.tid.startsWith('search:')
@@ -6450,7 +6489,8 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                           padding:
                                               const EdgeInsets.only(top: 6),
                                           child: Wrap(
-                                            spacing: 6,
+                                            spacing: 12,
+                                            runSpacing: 12,
                                             children: [
                                               for (final u
                                                   in (c['images'] ?? '')
@@ -6468,9 +6508,9 @@ class _ScoreItemPageState extends State<ScoreItemPage> {
                                                   child: ClipRRect(
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                            8),
+                                                            12),
                                                     child: netImg(u,
-                                                        w: 90, h: 90),
+                                                        w: 120, h: 120),
                                                   ),
                                                 ),
                                             ],
@@ -8611,7 +8651,10 @@ class ImagePage extends StatelessWidget {
 /// 专题内容页（置顶专题条 type=SUBJECT）：官方专题无公开详情接口
 /// （实测 news/v2 下 subject/topic/detail 等均无此资源），故原生专题页：
 /// 头图+标题+时间+评论/点亮，下方专题相关资讯（同频道资讯流剔除
-/// 本条与活动卡）+ 标题相关讨论（内部取数，不跳搜索页、不空白）。
+/// 官方专题页（v1.0.84 按官方逻辑重做）：头图+专题徽标+标题+时间+
+/// 评论/点亮数，下方 groups 分组（组标题=比赛比分）专题内资讯列表，
+/// 条目带来源（组标题）/时间/评论数，帖子条进帖子、MATCH 条进比赛页。
+/// 数据走官方 subjectNews 接口，不拼同频道流、不跳搜索。
 class SubjectPage extends StatefulWidget {
   final Post post;
   const SubjectPage(this.post, {super.key});
@@ -8620,12 +8663,12 @@ class SubjectPage extends StatefulWidget {
 }
 
 class _SubjectPageState extends State<SubjectPage> {
-  List<Post> _related = [];
+  Map<String, dynamic> _d = {};
   bool _loading = true;
   Object? _error;
-  String get _channel {
+  String get _newsId {
     final parts = widget.post.tid.split(':');
-    return parts.length > 2 && parts[2].isNotEmpty ? parts[2] : 'nba';
+    return parts.length > 1 ? parts[1] : '';
   }
 
   @override
@@ -8640,21 +8683,10 @@ class _SubjectPageState extends State<SubjectPage> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        HupuApi.news(_channel).catchError((_) => <Post>[]),
-        HupuApi.search(widget.post.title).catchError((_) => <Post>[]),
-      ]);
-      final seen = <String>{widget.post.tid};
-      final out = <Post>[];
-      for (final p in [...results[1], ...results[0]]) {
-        if (p.tid.startsWith('subject:') || p.tid.startsWith('search:')) {
-          continue;
-        }
-        if (seen.add(p.tid)) out.add(p);
-      }
+      final d = await HupuApi.subjectNews(_newsId);
       if (mounted) {
         setState(() {
-          _related = out;
+          _d = d;
           _loading = false;
         });
       }
@@ -8668,9 +8700,72 @@ class _SubjectPageState extends State<SubjectPage> {
     }
   }
 
+  Post _itemPost(Map<String, dynamic> o, String groupTitle) {
+    final link = s(o['link']);
+    var tid = s(o['tid']);
+    if (tid.isEmpty) {
+      tid = RegExp(r'(?:bbs/topic/|bbs/)(\d{5,})').firstMatch(link)?.group(1) ??
+          '';
+    }
+    if (tid.isEmpty && s(o['linkType']).toUpperCase() == 'MATCH') {
+      final mid =
+          RegExp(r'matchId=(\d+)').firstMatch(link)?.group(1) ?? '';
+      if (mid.isNotEmpty) tid = 'match:$mid:$groupTitle';
+    }
+    return Post(
+      tid,
+      s(o['title']).trim(),
+      img: normUrl(s(o['img'])),
+      author: groupTitle,
+      replies: i(o['replies']),
+      lights: i(o['lights']),
+      recommend: i(o['lights']),
+      time: s(o['publishTime']).length > 16
+          ? s(o['publishTime']).substring(0, 16)
+          : s(o['publishTime']),
+    );
+  }
+
+  void _openMatch(Post p) {
+    // tid=match:<matchId>:<组标题 如 凯尔特人134-120骑士>
+    final rest = p.tid.substring(6);
+    final sep = rest.indexOf(':');
+    final mid = sep > 0 ? rest.substring(0, sep) : rest;
+    final group = sep > 0 ? rest.substring(sep + 1) : '';
+    final mm =
+        RegExp(r'^(.+?)(\d+)-(\d+)(.+)$').firstMatch(group.trim());
+    final sides = mm == null
+        ? <Map<String, String>>[]
+        : [
+            {'name': mm.group(1)!, 'logo': '', 'score': mm.group(2)!},
+            {'name': mm.group(4)!, 'logo': '', 'score': mm.group(3)!},
+          ];
+    Navigator.push(
+      context,
+      pushRoute(MatchPage(MatchItem(
+        mid,
+        '已结束',
+        'NBA常规赛',
+        p.time,
+        sides,
+        '',
+        '',
+        '',
+        '',
+        businessType: 'basketball',
+        subBusinessType: 'basketball',
+      ))),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final post = widget.post;
+    final title = s(_d['title']).isEmpty ? post.title : s(_d['title']);
+    final img = normUrl(s(_d['img'])).isEmpty ? post.img : normUrl(s(_d['img']));
+    final replies = _d.isEmpty ? post.replies : i(_d['replies']);
+    final lights = _d.isEmpty ? post.lights : i(_d['lights']);
+    final groups = l(_d['groups']);
     return Scaffold(
       appBar: AppBar(title: const Text('专题')),
       body: RefreshIndicator(
@@ -8679,19 +8774,32 @@ class _SubjectPageState extends State<SubjectPage> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            if (post.img.isNotEmpty)
+            if (img.isNotEmpty)
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: AspectRatio(
                   aspectRatio: 16 / 9,
-                  child: netImg(post.img, w: 720, h: 405),
+                  child: netImg(img, w: 720, h: 405),
                 ),
               ),
             const SizedBox(height: 14),
-            officialBadge('专题'),
+            Row(
+              children: [
+                officialBadge(
+                    s(_d['signboard']).isEmpty ? '专题' : s(_d['signboard'])),
+                if (i(_d['newsCount']) > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '共 ${i(_d['newsCount'])} 条资讯',
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF868D96)),
+                  ),
+                ],
+              ],
+            ),
             const SizedBox(height: 8),
             Text(
-              post.title,
+              title,
               style: const TextStyle(
                 fontSize: 21,
                 height: 1.4,
@@ -8702,17 +8810,12 @@ class _SubjectPageState extends State<SubjectPage> {
             Text(
               [
                 if (post.time.isNotEmpty) post.time,
-                '评论 ${post.replies}',
-                '点亮 ${post.lights}',
+                '评论 $replies',
+                '点亮 $lights',
               ].join('  ·  '),
               style: const TextStyle(fontSize: 12.5, color: Color(0xFF868D96)),
             ),
             const SizedBox(height: 20),
-            const Text(
-              '专题相关资讯',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
@@ -8723,23 +8826,85 @@ class _SubjectPageState extends State<SubjectPage> {
                 padding: const EdgeInsets.symmetric(vertical: 32),
                 child: Column(
                   children: [
-                    Text('加载失败：${friendlyError(_error!)}'),
+                    Text('专题加载失败：${friendlyError(_error!)}'),
                     const SizedBox(height: 12),
                     FilledButton(onPressed: _load, child: const Text('重试')),
                   ],
                 ),
               )
-            else if (_related.isEmpty)
+            else if (groups.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: Text('暂无相关资讯，下拉刷新试试')),
+                child: Center(child: Text('专题暂无资讯，下拉刷新试试')),
               )
             else
-              for (final p in _related)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: PostCard(p),
-                ),
+              for (final g in groups) ...[
+                if (s(m(g)['title']).isNotEmpty) ...[
+                  Text(
+                    s(m(g)['title']),
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                for (final e in l(m(g)['news']))
+                  Builder(builder: (context) {
+                    final p = _itemPost(m(e), s(m(g)['title']));
+                    if (p.tid.isEmpty || p.title.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    if (p.tid.startsWith('match:')) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _openMatch(p),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 13, 16, 12),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        officialBadge('比赛评分'),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          p.title,
+                                          style: const TextStyle(
+                                              fontSize: 16.5, height: 1.38),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          [p.author, p.time]
+                                              .where((x) => x.isNotEmpty)
+                                              .join('  ·  '),
+                                          style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Color(0xFF868D96)),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.chevron_right,
+                                      color: Color(0xFF8A9099)),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: PostCard(p),
+                    );
+                  }),
+                const SizedBox(height: 14),
+              ],
           ],
         ),
       ),
@@ -9611,19 +9776,27 @@ class _PostPageState extends State<PostPage> {
                 c['content'] ?? '',
                 style: const TextStyle(fontSize: 15, height: 1.55),
               ),
-            for (final img
-                in (c['images'] ?? '').split('|').where((x) => x.isNotEmpty))
+            if ((c['images'] ?? '').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: GestureDetector(
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => ImagePage(img)),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: netImg(img),
-                  ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final img in (c['images'] ?? '')
+                        .split('|')
+                        .where((x) => x.isNotEmpty))
+                      GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ImagePage(img)),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: netImg(img, w: 120, h: 120),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             const SizedBox(height: 8),
