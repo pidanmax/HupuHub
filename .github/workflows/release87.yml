@@ -1,0 +1,43 @@
+name: Release v1.0.87
+on:
+  push:
+    branches: [macos-swift]
+    paths: ['.github/workflows/release87.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-Android, run-id: 52913136703, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/android}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-Windows-Flutter, run-id: 52913136703, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/windows}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-macOS-Flutter, run-id: 52914672922, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/macos}
+      - uses: actions/download-artifact@v4
+        with: {name: HupuHub-iOS-unsigned, run-id: 52914579677, github-token: "${{ secrets.GITHUB_TOKEN }}", path: dl/ios}
+      - name: Rename assets
+        run: |
+          mkdir -p out
+          cp dl/android/*.apk out/HupuHub-1.0.87-android.apk
+          cp dl/windows/*.zip out/HupuHub-1.0.87-windows.zip
+          cp dl/macos/*.dmg out/HupuHub-1.0.87-macos.dmg
+          cp dl/ios/*.ipa out/HupuHub-1.0.87-ios-unsigned.ipa
+          ls -lh out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## 本次更新 (v1.0.87)
+          - 评论框抬高
+          - 字体字重跟随问答粗细
+          - 返回不记忆底栏
+          - 一套 Flutter 代码，Android / Windows / macOS / iOS 四端
+          - iOS 为未签名 IPA，需用 AltStore / SideStore / Sideloadly 自签安装
+          - macOS 首次打开如被拦截：右键→打开，或「系统设置→隐私与安全性→仍要打开」
+          EOF
+          gh release create v1.0.87 out/* --repo ${{ github.repository }} --title "HupuHub v1.0.87" --notes-file notes.md --latest
