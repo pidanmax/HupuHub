@@ -1202,7 +1202,8 @@ void scrollPageToTop(BuildContext context) {
       if (st is ScrollableState) {
         final pos = st.position;
         final ro = e.renderObject;
-        if (pos.axis == Axis.vertical &&
+        if ((ModalRoute.of(e)?.isCurrent ?? true) &&
+            pos.axis == Axis.vertical &&
             pos.hasContentDimensions &&
             pos.pixels > 0 &&
             ro is RenderBox &&
@@ -1238,6 +1239,7 @@ PreferredSizeWidget topBar(
   BuildContext context,
   String title, {
   List<Widget>? actions,
+  VoidCallback? onDoubleTap,
 }) {
   return PreferredSize(
     preferredSize: const Size.fromHeight(46),
@@ -1248,7 +1250,11 @@ PreferredSizeWidget topBar(
         final now = DateTime.now();
         if (now.difference(_lastTopBarTap).inMilliseconds < 350) {
           _lastTopBarTap = DateTime.fromMillisecondsSinceEpoch(0);
-          scrollPageToTop(context);
+          if (onDoubleTap != null) {
+            onDoubleTap();
+          } else {
+            scrollPageToTop(context);
+          }
         } else {
           _lastTopBarTap = now;
         }
@@ -2724,7 +2730,7 @@ class _HomePageState extends State<HomePage> {
 
   void _reloadCurrent() {
     final id = _chs[_ch.clamp(0, _chs.length - 1)].$1;
-    _feedKeys[id]?.currentState?.reload();
+    _feedKeys[id]?.currentState?.scrollTopAndReload();
   }
 
   @override
@@ -2735,6 +2741,7 @@ class _HomePageState extends State<HomePage> {
       appBar: topBar(
         context,
         '首页',
+        onDoubleTap: _reloadCurrent,
         actions: [
           IconButton(
             icon: const Icon(Icons.leaderboard_outlined),
@@ -2885,6 +2892,15 @@ class _ChannelFeedState extends State<_ChannelFeed>
   }
 
   void reload() => _load();
+
+  void scrollTopAndReload() {
+    if (_scroll.hasClients && _scroll.offset > 0) {
+      _scroll.animateTo(0,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic);
+    }
+    _load();
+  }
 
   Future<List<Post>> _fetchPage(String id, String tag, int preCount) async {
     switch (id) {
