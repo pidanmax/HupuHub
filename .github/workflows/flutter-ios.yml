@@ -7,6 +7,7 @@ on:
 jobs:
   ios:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -29,6 +30,11 @@ jobs:
           # rewrite Contents.json so filename/idiom/scale/size all match.
           cat assets/icon-b64/ios-icon.part*.b64 | base64 -D > assets/ios-icon.png
           test -s assets/ios-icon.png
+        # pubspec.yaml declares assets/icon.png (in-app icon), which is
+        # NOT ios-icon.png. Decode it too or the asset bundle build fails
+        # with 'Error: unable to find directory entry in pubspec.yaml'.
+        cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png
+        test -s assets/icon.png
           ICONSET=ios/Runner/Assets.xcassets/AppIcon.appiconset
           rm -f "$ICONSET"/*.png
           python3 - <<'PY'
@@ -109,6 +115,7 @@ jobs:
           grep -c "DEVELOPMENT_TEAM = ABCDE12345" ios/Runner.xcodeproj/project.pbxproj
           grep "^version:" pubspec.yaml
       - name: Build iOS unsigned
+        timeout-minutes: 15
         working-directory: flutter_app
         run: |
           flutter pub get
