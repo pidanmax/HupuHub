@@ -21,8 +21,8 @@ jobs:
           flutter create --platforms=ios --project-name hupuhub --org com.hupuhub .
           rm -rf lib && cp -R /tmp/hupuhub-lib-backup lib
           cp /tmp/hupuhub-pubspec.yaml pubspec.yaml
-          cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png || true
-          for s in 20 29 40 58 60 76 80 87 120 152 167 180 1024; do sips -z $s $s assets/icon.png --out ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-$s.png >/dev/null || true; done
+          cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png
+          python3 ../flutter/ci/generate-ios-icons.py assets/icon.png ios/Runner/Assets.xcassets/AppIcon.appiconset
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName HupuHub" ios/Runner/Info.plist || true
           grep "^version:" pubspec.yaml
       - name: Build iOS unsigned
