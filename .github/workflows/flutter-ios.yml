@@ -76,6 +76,31 @@ jobs:
           PY
           ls -la "$ICONSET"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName HupuHub" ios/Runner/Info.plist || true
+          # v1.0.89 unsigned fix: flutter build --no-codesign alone now
+          # fails on current macos-latest/Xcode with 'Signing for "Runner"
+          # requires a development team' (build cmd unchanged from v1.0.88,
+          # environment drift). Force no-signing in every build config.
+          python3 - <<'PYEOF'
+          import pathlib, re
+          pbx = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+          text = pbx.read_text()
+          keys = ["CODE_SIGNING_ALLOWED", "CODE_SIGNING_REQUIRED",
+                  "CODE_SIGN_IDENTITY", "CODE_SIGN_STYLE", "DEVELOPMENT_TEAM"]
+          for k in keys:
+              text = re.sub(rf"^\s*{k} = [^;]*;\n", "", text, flags=re.M)
+          inject = (
+              "\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n"
+              "\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n"
+              '\t\t\t\tCODE_SIGN_IDENTITY = "";\n'
+              "\t\t\t\tCODE_SIGN_STYLE = Manual;\n"
+              '\t\t\t\tDEVELOPMENT_TEAM = "";\n'
+          )
+          text, n = re.subn(r"(buildSettings = \{\n)", r"\1" + inject, text)
+          assert n >= 3, f"only {n} buildSettings blocks patched"
+          pbx.write_text(text)
+          print(f"no-signing patch ok: {n} buildSettings blocks")
+          PYEOF
+          grep -c "CODE_SIGNING_ALLOWED = NO" ios/Runner.xcodeproj/project.pbxproj
           grep "^version:" pubspec.yaml
       - name: Build iOS unsigned
         working-directory: flutter_app
