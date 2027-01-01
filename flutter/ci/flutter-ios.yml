@@ -20,8 +20,61 @@ jobs:
           flutter create --platforms=ios --project-name hupuhub --org com.hupuhub .
           rm -rf lib && cp -R /tmp/hupuhub-lib-backup lib
           cp /tmp/hupuhub-pubspec.yaml pubspec.yaml
-          cat assets/icon-b64/icon.part*.b64 | base64 -D > assets/icon.png || true
-          for s in 20 29 40 58 60 76 80 87 120 152 167 180 1024; do sips -z $s $s assets/icon.png --out ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-$s.png >/dev/null || true; done
+          # v1.0.89 fix: old script generated Icon-App-<px>.png, but the
+          # flutter-create Contents.json references Icon-App-20x20@1x.png
+          # style names, so generated icons were orphans and the default
+          # Flutter blue logo shipped in the IPA. Now decode the full-bleed
+          # no-alpha 1024 icon, delete every default icon, generate each
+          # size under the exact filename Contents.json references, and
+          # rewrite Contents.json so filename/idiom/scale/size all match.
+          cat assets/icon-b64/ios-icon.part*.b64 | base64 -D > assets/ios-icon.png
+          test -s assets/ios-icon.png
+          ICONSET=ios/Runner/Assets.xcassets/AppIcon.appiconset
+          rm -f "$ICONSET"/*.png
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          iconset = pathlib.Path("ios/Runner/Assets.xcassets/AppIcon.appiconset")
+          entries = [
+              ("iphone", "20x20", "2x", 40),
+              ("iphone", "20x20", "3x", 60),
+              ("iphone", "29x29", "1x", 29),
+              ("iphone", "29x29", "2x", 58),
+              ("iphone", "29x29", "3x", 87),
+              ("iphone", "40x40", "2x", 80),
+              ("iphone", "40x40", "3x", 120),
+              ("iphone", "60x60", "2x", 120),
+              ("iphone", "60x60", "3x", 180),
+              ("ipad", "20x20", "1x", 20),
+              ("ipad", "20x20", "2x", 40),
+              ("ipad", "29x29", "1x", 29),
+              ("ipad", "29x29", "2x", 58),
+              ("ipad", "40x40", "1x", 40),
+              ("ipad", "40x40", "2x", 80),
+              ("ipad", "76x76", "1x", 76),
+              ("ipad", "76x76", "2x", 152),
+              ("ipad", "83.5x83.5", "2x", 167),
+              ("ios-marketing", "1024x1024", "1x", 1024),
+          ]
+          images = []
+          for idiom, size, scale, px in entries:
+              name = f"Icon-App-{size}@{scale}.png"
+              subprocess.run(
+                  ["sips", "-z", str(px), str(px), "assets/ios-icon.png",
+                   "--out", str(iconset / name)],
+                  check=True, stdout=subprocess.DEVNULL)
+              assert (iconset / name).stat().st_size > 0, name
+              images.append({"size": size, "idiom": idiom,
+                             "filename": name, "scale": scale})
+          contents = {"images": images,
+                      "info": {"version": 1, "author": "xcode"}}
+          (iconset / "Contents.json").write_text(
+              json.dumps(contents, indent=2) + "\n")
+          referenced = {img["filename"] for img in images}
+          on_disk = {p.name for p in iconset.glob("*.png")}
+          assert referenced == on_disk, (referenced, on_disk)
+          print("AppIcon set ok:", len(images), "entries")
+          PY
+          ls -la "$ICONSET"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName HupuHub" ios/Runner/Info.plist || true
           grep "^version:" pubspec.yaml
       - name: Build iOS unsigned
@@ -29,6 +82,31 @@ jobs:
         run: |
           flutter pub get
           flutter build ios --release --no-codesign
+      - name: Verify AppIcon in built app
+        run: |
+          set -euo pipefail
+          APP=$(find flutter_app/build/ios/iphoneos -maxdepth 1 -name "*.app" | head -1)
+          test -n "$APP"
+          ICON="$APP/AppIcon60x60@2x.png"
+          ls -la "$APP"/AppIcon*.png
+          test -f "$ICON"
+          W=$(sips -g pixelWidth "$ICON" | awk '/pixelWidth/{print $2}')
+          H=$(sips -g pixelHeight "$ICON" | awk '/pixelHeight/{print $2}')
+          echo "AppIcon60x60@2x.png ${W}x${H} $(stat -f%z "$ICON") bytes"
+          test "$W" = "120" && test "$H" = "120"
+          sips -s format bmp "$ICON" --out /tmp/appicon-check.bmp >/dev/null
+          python3 - <<'PY'
+          import struct
+          data = open("/tmp/appicon-check.bmp", "rb").read()
+          offset = struct.unpack_from("<I", data, 10)[0]
+          bpp = struct.unpack_from("<H", data, 28)[0]
+          assert bpp in (24, 32), f"unexpected bmp bpp {bpp}"
+          b, g, r = data[offset], data[offset + 1], data[offset + 2]
+          print(f"corner pixel RGB=({r},{g},{b})")
+          assert abs(r - 0xEA) <= 12 and abs(g - 0x0E) <= 12 and abs(b - 0x20) <= 12, \
+              "AppIcon corner is not HupuHub red #EA0E20 - default icon shipped?"
+          print("AppIcon pixel check ok: red corner, not default Flutter logo")
+          PY
       - name: Package IPA
         run: |
           set -euo pipefail
